@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 900" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <rect width="1400" height="900" fill="#ffffff"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2c5aa0"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker>
+  </defs>
+  <style>
+    .t{font-size:26px;font-weight:700;fill:#1a1a1a}
+    .s{font-size:14px;fill:#555}
+    .h{font-size:16px;font-weight:700;fill:#1a1a1a}
+    .n{font-size:12.5px;fill:#333}
+    .pw{stroke:#c0392b;stroke-width:3.2;fill:none}
+    .sg{stroke:#2c5aa0;stroke-width:2.2;fill:none}
+    .ct{stroke:#555;stroke-width:1.6;fill:none;stroke-dasharray:5 4}
+    .bx{fill:#f7f7f4;stroke:#333;stroke-width:1.4}
+    .pb{fill:#fdecea;stroke:#c0392b;stroke-width:1.4}
+    .mb{fill:#e8eef8;stroke:#2c5aa0;stroke-width:1.6}
+    .lbl{font-size:12px;fill:#c0392b;font-weight:600}
+    .lbb{font-size:12px;fill:#2c5aa0;font-weight:600}
+  </style>
+  <text x="30" y="44" class="t">Spotify Display V2 keychain: operating architecture</text>
+  <text x="30" y="68" class="s">Power flows left to right (red). Data hangs off the ESP32-S3 module (blue). Grey dashed = control / status. Rev 0.1 schematic, 2026-11-26.</text>
+
+  <rect x="30" y="110" width="150" height="86" rx="8" class="pb"/>
+  <text x="45" y="136" class="h">USB-C  J1</text><text x="45" y="156" class="n">5 V in, 5.1k CC (sink)</text><text x="45" y="174" class="n">D+/D- to MCU</text>
+  <rect x="215" y="110" width="140" height="86" rx="8" class="pb"/>
+  <text x="230" y="136" class="h">ESD  U1</text><text x="230" y="156" class="n">USBLC6-2SC6</text><text x="230" y="174" class="n">on D+, D-, VBUS</text>
+  <rect x="395" y="96" width="220" height="114" rx="8" class="pb"/>
+  <text x="410" y="122" class="h">Charger  U2  BQ24074</text><text x="410" y="142" class="n">power path: runs from USB</text><text x="410" y="160" class="n">USB500 in, 250 mA charge</text><text x="410" y="178" class="n">CHG / PGOOD to GPIO16/17</text><text x="410" y="196" class="n">TS = fixed 10k (no NTC yet)</text>
+  <rect x="660" y="110" width="200" height="86" rx="8" class="pb"/>
+  <text x="675" y="136" class="h">Buck-boost  U4</text><text x="675" y="156" class="n">TPS63802, 3.3 V, 2 A</text><text x="675" y="174" class="n">EN = power switch SW1</text>
+  <rect x="900" y="110" width="160" height="86" rx="8" class="pb"/>
+  <text x="915" y="136" class="h">3V3 rail</text><text x="915" y="156" class="n">module, SD, panel IO,</text><text x="915" y="174" class="n">touch, LED (gated)</text>
+  <rect x="395" y="250" width="220" height="74" rx="8" class="pb"/>
+  <text x="410" y="276" class="h">LiPo  J2 (JST PH)</text><text x="410" y="296" class="n">403035-503035, own PCM</text><text x="410" y="314" class="n">VBAT 3.0-4.2 V</text>
+  <rect x="660" y="250" width="200" height="74" rx="8" class="pb"/>
+  <text x="675" y="276" class="h">Fuel gauge  U3</text><text x="675" y="296" class="n">MAX17048 on VBAT</text><text x="675" y="314" class="n">I2C + ALRT to MCU</text>
+
+  <path class="pw" d="M180,153 L213,153" marker-end="url(#a)"/>
+  <path class="pw" d="M355,153 L393,153" marker-end="url(#a)"/><text x="360" y="143" class="lbl">VBUS</text>
+  <path class="pw" d="M615,153 L658,153" marker-end="url(#a)"/><text x="618" y="174" class="lbl">VSYS</text>
+  <path class="pw" d="M860,153 L898,153" marker-end="url(#a)"/><text x="866" y="143" class="lbl">3V3</text>
+  <path class="pw" d="M505,210 L505,248" marker-end="url(#a)"/><path class="pw" d="M490,248 L490,212" marker-end="url(#a)"/><text x="518" y="234" class="lbl">VBAT</text>
+  <path class="pw" d="M615,287 L658,287" marker-end="url(#a)"/>
+  <path class="pw" d="M637,153 L637,90 L1140,90 L1140,418" marker-end="url(#a)"/><text x="900" y="84" class="lbl">VSYS to panel VBAT (BV6802 on the flex makes the AMOLED rails)</text>
+
+  <rect x="470" y="430" width="320" height="200" rx="10" class="mb"/>
+  <text x="488" y="460" class="h">ESP32-S3-WROOM-2-N32R16V  U5</text>
+  <text x="488" y="482" class="n">32 MB octal flash, 16 MB octal PSRAM (1.8 V inside)</text>
+  <text x="488" y="502" class="n">BLE to the phone app (protocol unchanged)</text>
+  <text x="488" y="522" class="n">pre-certified radio: antenna end at board top-left</text>
+  <text x="488" y="550" class="n">GPIO0 = side button SW2 + boot strap</text>
+  <text x="488" y="570" class="n">EN = 10k / 1 uF RC; UART TX/RX, EN, BOOT on test pads</text>
+  <text x="488" y="590" class="n">native USB on GPIO19/20 (22 ohm series)</text>
+  <text x="488" y="610" class="n">GPIO47/48 are 1.8 V here: left unused</text>
+  <path class="pw" d="M980,196 L980,400 L700,400 L700,428" marker-end="url(#a)"/>
+
+  <rect x="1000" y="420" width="370" height="150" rx="8" class="bx"/>
+  <text x="1015" y="446" class="h">AMOLED panel  J3 (24p 0.3 mm FPC)</text>
+  <text x="1015" y="466" class="n">OSPTEK AM200Q460460LK, 460 x 460, CO5300</text>
+  <text x="1015" y="486" class="n">QSPI on GPIO9-14 (IOMUX, full speed)</text>
+  <text x="1015" y="506" class="n">RST 21, TE 8, VCI_EN 7 (100k pull-down)</text>
+  <text x="1015" y="526" class="n">touch CST820 on shared I2C, INT 5, RST 6</text>
+  <text x="1015" y="546" class="n">connector part TBD: copy the demo kit's</text>
+  <path class="sg" d="M790,470 L998,470" marker-end="url(#b)"/><text x="820" y="462" class="lbb">QSPI x4 + CS + CLK</text>
+  <path class="ct" d="M790,500 L998,500" marker-end="url(#g)"/><text x="820" y="494" class="n">RST, TE, EN, touch INT/RST</text>
+
+  <rect x="1000" y="610" width="370" height="96" rx="8" class="bx"/>
+  <text x="1015" y="636" class="h">SD NAND  U6 (soldered)</text>
+  <text x="1015" y="656" class="n">CSNP4GCR01-AMW 512 MB (proto) / 2 GB (product)</text>
+  <text x="1015" y="676" class="n">4-bit SDMMC on GPIO38-42 + GPIO2, 10k pull-ups</text>
+  <text x="1015" y="696" class="n">album-art cache: same SD code as today</text>
+  <path class="sg" d="M790,600 L900,600 L900,656 L998,656" marker-end="url(#b)"/><text x="820" y="592" class="lbb">SDMMC 4-bit</text>
+
+  <rect x="30" y="430" width="380" height="110" rx="8" class="bx"/>
+  <text x="45" y="456" class="h">Shared I2C (GPIO18 SDA / GPIO3 SCL, 4.7k)</text>
+  <text x="45" y="478" class="n">fuel gauge U3 (0x36) + panel touch CST820</text>
+  <text x="45" y="498" class="n">pull-ups on 3V3: bus idles low when off, so</text>
+  <text x="45" y="518" class="n">the gauge sleeps while the switch is off</text>
+  <path class="sg" d="M410,485 L468,485" marker-end="url(#b)"/>
+  <path class="sg" d="M760,324 L760,350 L250,350 L250,428" marker-end="url(#b)"/>
+
+  <rect x="30" y="580" width="380" height="110" rx="8" class="bx"/>
+  <text x="45" y="606" class="h">Status LED  D1 (WS2812B-2020)</text>
+  <text x="45" y="628" class="n">data GPIO15 via 33 ohm; supply gated by P-FET Q1</text>
+  <text x="45" y="648" class="n">(GPIO1 low = on) to cut its ~1 mA idle in sleep</text>
+  <text x="45" y="668" class="n">left edge, under the case window</text>
+  <path class="ct" d="M468,620 L412,620" marker-end="url(#g)"/>
+
+  <path class="ct" d="M505,196 L505,228 L330,228 L330,560 L468,560" marker-end="url(#g)"/><text x="336" y="556" class="n">CHG, PGOOD</text>
+
+  <text x="30" y="752" class="h">Floorplan policy (38 x 39 mm, 4 layers, 0.8 mm; parts on the battery side)</text>
+  <text x="30" y="776" class="n">[SPEC] Espressif: antenna end flush with the top edge, no copper under it on any layer (keepout zone).  [TARGET] decoupling on the module 3V3 pin within 3 mm.</text>
+  <text x="30" y="796" class="n">[SPEC] TI TPS63802: C5, C6/C7 and L1 in the shortest loop; FB divider away from L1.  [TARGET] U2/U3 exposed pads stitched to the In1 GND plane.</text>
+  <text x="30" y="816" class="n">Layers: F.Cu parts + routing  |  In1 solid GND (no traces)  |  In2 routing + 3V3 pour  |  B.Cu routing + GND pour (faces the panel).</text>
+  <text x="30" y="836" class="n">Corridors: QSPI runs straight down from the module's bottom row to J3; SD runs right to U6; USB runs from the module's left column to J1 through U1.</text>
+  <text x="30" y="856" class="n">[TBD-MEASURE] antenna range with the AMOLED 1.5 mm above it; panel flex bend over the USB-C body; battery plug exit at the bottom-right.</text>
+  <g transform="translate(1180,730)">
+    <rect x="0" y="0" width="152" height="156" fill="#fafafa" stroke="#333"/>
+    <rect x="17" y="0" width="72" height="29" fill="#fff3c4" stroke="#b08a00"/><text x="22" y="18" class="n">antenna</text>
+    <rect x="17" y="29" width="72" height="73" fill="#e8eef8" stroke="#2c5aa0"/><text x="44" y="70" class="n">U5</text>
+    <rect x="112" y="0" width="28" height="14" fill="#fdecea" stroke="#c0392b"/><text x="100" y="27" class="n">SW1</text>
+    <rect x="94" y="45" width="26" height="36" fill="#eee" stroke="#555"/><text x="97" y="68" class="n">U6</text>
+    <rect x="124" y="74" width="26" height="30" fill="#fdecea" stroke="#c0392b"/><text x="126" y="94" class="n">U2</text>
+    <rect x="50" y="106" width="52" height="18" fill="#eee" stroke="#555"/><text x="68" y="120" class="n">J3</text>
+    <rect x="57" y="128" width="38" height="28" fill="#fdecea" stroke="#c0392b"/><text x="67" y="146" class="n">J1</text>
+    <rect x="114" y="114" width="38" height="40" fill="#fdecea" stroke="#c0392b"/><text x="124" y="138" class="n">J2</text>
+    <rect x="0" y="106" width="16" height="22" fill="#eee" stroke="#555"/><text x="-34" y="121" class="n">SW2</text>
+    <rect x="0" y="132" width="12" height="12" fill="#eee" stroke="#555"/><text x="-32" y="143" class="n">LED</text>
+  </g>
+</svg>

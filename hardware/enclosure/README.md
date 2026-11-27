@@ -125,3 +125,6 @@ errors. It has not been run in Fusion and nothing has been printed. Values marke
 
 V2 adds a magnet mount or an iPod-nano-style clip on the back. That waits on V1 fit
 feedback.
+
+A custom board around a 2.0" square AMOLED is planned in [`../pcb/README.md`](../pcb/README.md);
+it needs its own, thinner case.

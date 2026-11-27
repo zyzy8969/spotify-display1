@@ -1,0 +1,3 @@
+Baseline: 62 components, 71 nets; Final: 62 components, 71 nets
+  changed component U6: Component(value='CSNP4GCR01-AMW 512MB', footprint='spotify_display:LGA-8_L6.0-W8.0-P1.27-TL', device='spotify_display:CSNP4GCR01-AMW') -> Component(value='MKDV16GCL-STP 2GB', footprint='spotify_display:LGA-8_SDNAND_6.0x8.0_6.6x8.0_P1.27', device='spotify_display:MKDV16GCL-STP')
+FAIL: connectivity drift detected.

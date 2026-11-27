@@ -1,0 +1,531 @@
+{
+  "analyzer_type": "cross_analysis",
+  "schema_version": "1.4.0",
+  "inputs": {
+    "source_files": [
+      ".pcba-workflow\\05-pcba-review\\analysis\\schematic.json",
+      ".pcba-workflow\\05-pcba-review\\analysis\\pcb.json"
+    ],
+    "source_hashes": {
+      ".pcba-workflow\\05-pcba-review\\analysis\\schematic.json": "1fc562a4f9da3cc74af2d6cf032725c9102cb3cd584f145133c12e7b5546f58e",
+      ".pcba-workflow\\05-pcba-review\\analysis\\pcb.json": "1d17e906f7e920c673634575db05c23224af22bd9cd0a2418e3e416e3be74d33"
+    },
+    "run_id": "20261126T232218Z-bbf7f7",
+    "config_hash": null,
+    "upstream_artifacts": {
+      "schematic": {
+        "path": ".pcba-workflow\\05-pcba-review\\analysis\\schematic.json",
+        "sha256": "1fc562a4f9da3cc74af2d6cf032725c9102cb3cd584f145133c12e7b5546f58e",
+        "schema_version": "1.4.0",
+        "run_id": "20261126T232218Z-bbf7f7"
+      },
+      "pcb": {
+        "path": ".pcba-workflow\\05-pcba-review\\analysis\\pcb.json",
+        "sha256": "1d17e906f7e920c673634575db05c23224af22bd9cd0a2418e3e416e3be74d33",
+        "schema_version": "1.4.0",
+        "run_id": "20261126T232218Z-bbf7f7"
+      }
+    }
+  },
+  "compat": {
+    "minimum_consumer_version": "1.4.0",
+    "deprecated_fields": [],
+    "experimental_fields": []
+  },
+  "diagnostics": [],
+  "elapsed_s": 0.037,
+  "summary": {
+    "total_findings": 6,
+    "by_severity": {
+      "error": 1,
+      "warning": 4,
+      "info": 1
+    }
+  },
+  "findings": [
+    {
+      "detector": "check_decoupling_adequacy",
+      "rule_id": "DA-001",
+      "category": "power_integrity",
+      "summary": "Rail VBUS: 1 caps for 2 ICs",
+      "description": "Power rail VBUS has 1 decoupling cap(s) for 2 IC(s). Best practice: at least one 100nF per IC.",
+      "components": [],
+      "nets": [
+        "VBUS"
+      ],
+      "pins": [],
+      "severity": "info",
+      "confidence": "heuristic",
+      "evidence_source": "topology",
+      "recommendation": "Add 1 more 100nF caps on VBUS.",
+      "fix_params": {
+        "type": "add_component",
+        "components": [
+          {
+            "type": "capacitor",
+            "value": "100n",
+            "net_from": "VBUS",
+            "net_to": "GND"
+          }
+        ],
+        "basis": "One 100nF per IC power pin pair minimum"
+      },
+      "report_context": {
+        "section": "Power Integrity",
+        "impact": "Increased power supply noise and EMI",
+        "standard_ref": ""
+      },
+      "schema_era": "v3.0",
+      "finding_id": "cross_analysis:DA-001:vbus",
+      "stages": [
+        "pre_fab"
+      ]
+    },
+    {
+      "detector": "check_critical_net_routing",
+      "rule_id": "NR-001",
+      "category": "signal_routing",
+      "summary": "usb net /USB_DP_MCU: 1.8mm from board edge",
+      "description": "High-speed usb net /USB_DP_MCU is routed 1.8mm from the board edge. Signals near edges radiate more effectively.",
+      "components": [],
+      "nets": [
+        "/USB_DP_MCU"
+      ],
+      "pins": [],
+      "severity": "warning",
+      "confidence": "deterministic",
+      "evidence_source": "topology",
+      "recommendation": "Re-route /USB_DP_MCU at least 2.0mm from board edges.",
+      "report_context": {
+        "section": "Signal Routing",
+        "impact": "Increased EMI radiation and susceptibility",
+        "standard_ref": ""
+      },
+      "schema_era": "v3.0",
+      "finding_id": "cross_analysis:NR-001:/usb_dp_mcu",
+      "stages": [
+        "layout"
+      ]
+    },
+    {
+      "detector": "check_critical_net_routing",
+      "rule_id": "NR-001",
+      "category": "signal_routing",
+      "summary": "usb net /USB_DN: 0.8mm from board edge",
+      "description": "High-speed usb net /USB_DN is routed 0.8mm from the board edge. Signals near edges radiate more effectively.",
+      "components": [],
+      "nets": [
+        "/USB_DN"
+      ],
+      "pins": [],
+      "severity": "error",
+      "confidence": "deterministic",
+      "evidence_source": "topology",
+      "recommendation": "Re-route /USB_DN at least 2.0mm from board edges.",
+      "report_context": {
+        "section": "Signal Routing",
+        "impact": "Increased EMI radiation and susceptibility",
+        "standard_ref": ""
+      },
+      "schema_era": "v3.0",
+      "finding_id": "cross_analysis:NR-001:/usb_dn",
+      "stages": [
+        "layout"
+      ]
+    },
+    {
+      "detector": "check_critical_net_routing",
+      "rule_id": "NR-001",
+      "category": "signal_routing",
+      "summary": "usb net /USB_DN_MCU: 1.7mm from board edge",
+      "description": "High-speed usb net /USB_DN_MCU is routed 1.7mm from the board edge. Signals near edges radiate more effectively.",
+      "components": [],
+      "nets": [
+        "/USB_DN_MCU"
+      ],
+      "pins": [],
+      "severity": "warning",
+      "confidence": "deterministic",
+      "evidence_source": "topology",
+      "recommendation": "Re-route /USB_DN_MCU at least 2.0mm from board edges.",
+      "report_context": {
+        "section": "Signal Routing",
+        "impact": "Increased EMI radiation and susceptibility",
+        "standard_ref": ""
+      },
+      "schema_era": "v3.0",
+      "finding_id": "cross_analysis:NR-001:/usb_dn_mcu",
+      "stages": [
+        "layout"
+      ]
+    },
+    {
+      "detector": "check_return_path_enhanced",
+      "rule_id": "RP-002",
+      "category": "return_path",
+      "summary": "i2c net /I2C_SCL crosses 3V3 plane gap",
+      "description": "i2c signal /I2C_SCL crosses a gap in 3V3 plane on layer F.Cu.",
+      "components": [],
+      "nets": [
+        "/I2C_SCL",
+        "3V3"
+      ],
+      "pins": [],
+      "severity": "warning",
+      "confidence": "heuristic",
+      "evidence_source": "topology",
+      "recommendation": "Re-route /I2C_SCL to avoid the 3V3 plane gap, or bridge with a stitching capacitor.",
+      "report_context": {
+        "section": "Return Path",
+        "impact": "Increased EMI from enlarged return path loop",
+        "standard_ref": ""
+      },
+      "schema_era": "v3.0",
+      "finding_id": "cross_analysis:RP-002:/i2c_scl",
+      "stages": [
+        "layout"
+      ]
+    },
+    {
+      "detector": "check_plane_splits",
+      "rule_id": "PS-002",
+      "category": "plane_integrity",
+      "summary": "3V3 plane split: 2 islands, 3 signals crossing",
+      "description": "3V3 plane has 2 disconnected islands. Signals crossing: /CTP_INT, /CTP_RST, /I2C_SCL.",
+      "components": [],
+      "nets": [
+        "3V3",
+        "/CTP_INT",
+        "/CTP_RST",
+        "/I2C_SCL"
+      ],
+      "pins": [],
+      "severity": "warning",
+      "confidence": "heuristic",
+      "evidence_source": "topology",
+      "recommendation": "Bridge the plane gap with copper pour or stitching vias. If zones were modified after the last fill, run KiCad Edit \u2192 Fill All Zones (B) and re-run the analyzer first \u2014 stale zone fills are a common cause of apparent plane splits.",
+      "report_context": {
+        "section": "Plane Integrity",
+        "impact": "Return path discontinuity increases EMI",
+        "standard_ref": ""
+      },
+      "schema_era": "v3.0",
+      "finding_id": "cross_analysis:PS-002:3v3",
+      "stages": [
+        "layout"
+      ]
+    }
+  ],
+  "assessments": [],
+  "checks_run": [
+    {
+      "check": "CC-001",
+      "ran": true,
+      "reason_skipped": null,
+      "items_examined": 3,
+      "findings": 0
+    },
+    {
+      "check": "EG-001",
+      "ran": true,
+      "reason_skipped": null,
+      "items_examined": 3,
+      "findings": 0
+    },
+    {
+      "check": "DA-001",
+      "ran": true,
+      "reason_skipped": null,
+      "items_examined": 5,
+      "findings": 1
+    },
+    {
+      "check": "XV-001..003",
+      "ran": true,
+      "reason_skipped": null,
+      "items_examined": 62,
+      "findings": 0
+    },
+    {
+      "check": "XV-004",
+      "ran": true,
+      "reason_skipped": null,
+      "items_examined": 0,
+      "findings": 0
+    },
+    {
+      "check": "NR-001",
+      "ran": true,
+      "reason_skipped": null,
+      "items_examined": 712,
+      "findings": 3
+    },
+    {
+      "check": "RP-002",
+      "ran": true,
+      "reason_skipped": null,
+      "items_examined": 712,
+      "findings": 1
+    },
+    {
+      "check": "TW-001",
+      "ran": false,
+      "reason_skipped": "no power regulator current estimates in schematic analysis",
+      "items_examined": 0,
+      "findings": 0
+    },
+    {
+      "check": "PS-002",
+      "ran": true,
+      "reason_skipped": null,
+      "items_examined": 69,
+      "findings": 1
+    },
+    {
+      "check": "VS-002",
+      "ran": true,
+      "reason_skipped": null,
+      "items_examined": 117,
+      "findings": 0
+    },
+    {
+      "check": "DP-005",
+      "ran": false,
+      "reason_skipped": "no differential pairs classified in schematic net_classifications",
+      "items_examined": 0,
+      "findings": 0
+    }
+  ],
+  "trust_summary": {
+    "total_findings": 6,
+    "trust_level": "mixed",
+    "by_confidence": {
+      "deterministic": 3,
+      "heuristic": 3,
+      "datasheet_backed": 0
+    },
+    "by_evidence_source": {
+      "datasheet": 0,
+      "topology": 6,
+      "heuristic_rule": 0,
+      "symbol_footprint": 0,
+      "bom": 0,
+      "geometry": 0,
+      "api_lookup": 0
+    },
+    "provenance_coverage_pct": 0.0
+  },
+  "audience_summary": {
+    "designer": {
+      "total_findings": 6,
+      "by_severity": {
+        "error": 1,
+        "warning": 4,
+        "info": 1
+      },
+      "by_category": {
+        "power_integrity": 1,
+        "signal_routing": 3,
+        "return_path": 1,
+        "plane_integrity": 1
+      },
+      "top_issues": [
+        {
+          "detector": "check_critical_net_routing",
+          "rule_id": "NR-001",
+          "category": "signal_routing",
+          "summary": "usb net /USB_DN: 0.8mm from board edge",
+          "description": "High-speed usb net /USB_DN is routed 0.8mm from the board edge. Signals near edges radiate more effectively.",
+          "components": [],
+          "nets": [
+            "/USB_DN"
+          ],
+          "pins": [],
+          "severity": "error",
+          "confidence": "deterministic",
+          "evidence_source": "topology",
+          "recommendation": "Re-route /USB_DN at least 2.0mm from board edges.",
+          "report_context": {
+            "section": "Signal Routing",
+            "impact": "Increased EMI radiation and susceptibility",
+            "standard_ref": ""
+          },
+          "schema_era": "v3.0",
+          "finding_id": "cross_analysis:NR-001:/usb_dn",
+          "stages": [
+            "layout"
+          ]
+        },
+        {
+          "detector": "check_critical_net_routing",
+          "rule_id": "NR-001",
+          "category": "signal_routing",
+          "summary": "usb net /USB_DP_MCU: 1.8mm from board edge",
+          "description": "High-speed usb net /USB_DP_MCU is routed 1.8mm from the board edge. Signals near edges radiate more effectively.",
+          "components": [],
+          "nets": [
+            "/USB_DP_MCU"
+          ],
+          "pins": [],
+          "severity": "warning",
+          "confidence": "deterministic",
+          "evidence_source": "topology",
+          "recommendation": "Re-route /USB_DP_MCU at least 2.0mm from board edges.",
+          "report_context": {
+            "section": "Signal Routing",
+            "impact": "Increased EMI radiation and susceptibility",
+            "standard_ref": ""
+          },
+          "schema_era": "v3.0",
+          "finding_id": "cross_analysis:NR-001:/usb_dp_mcu",
+          "stages": [
+            "layout"
+          ]
+        },
+        {
+          "detector": "check_critical_net_routing",
+          "rule_id": "NR-001",
+          "category": "signal_routing",
+          "summary": "usb net /USB_DN_MCU: 1.7mm from board edge",
+          "description": "High-speed usb net /USB_DN_MCU is routed 1.7mm from the board edge. Signals near edges radiate more effectively.",
+          "components": [],
+          "nets": [
+            "/USB_DN_MCU"
+          ],
+          "pins": [],
+          "severity": "warning",
+          "confidence": "deterministic",
+          "evidence_source": "topology",
+          "recommendation": "Re-route /USB_DN_MCU at least 2.0mm from board edges.",
+          "report_context": {
+            "section": "Signal Routing",
+            "impact": "Increased EMI radiation and susceptibility",
+            "standard_ref": ""
+          },
+          "schema_era": "v3.0",
+          "finding_id": "cross_analysis:NR-001:/usb_dn_mcu",
+          "stages": [
+            "layout"
+          ]
+        },
+        {
+          "detector": "check_return_path_enhanced",
+          "rule_id": "RP-002",
+          "category": "return_path",
+          "summary": "i2c net /I2C_SCL crosses 3V3 plane gap",
+          "description": "i2c signal /I2C_SCL crosses a gap in 3V3 plane on layer F.Cu.",
+          "components": [],
+          "nets": [
+            "/I2C_SCL",
+            "3V3"
+          ],
+          "pins": [],
+          "severity": "warning",
+          "confidence": "heuristic",
+          "evidence_source": "topology",
+          "recommendation": "Re-route /I2C_SCL to avoid the 3V3 plane gap, or bridge with a stitching capacitor.",
+          "report_context": {
+            "section": "Return Path",
+            "impact": "Increased EMI from enlarged return path loop",
+            "standard_ref": ""
+          },
+          "schema_era": "v3.0",
+          "finding_id": "cross_analysis:RP-002:/i2c_scl",
+          "stages": [
+            "layout"
+          ]
+        },
+        {
+          "detector": "check_plane_splits",
+          "rule_id": "PS-002",
+          "category": "plane_integrity",
+          "summary": "3V3 plane split: 2 islands, 3 signals crossing",
+          "description": "3V3 plane has 2 disconnected islands. Signals crossing: /CTP_INT, /CTP_RST, /I2C_SCL.",
+          "components": [],
+          "nets": [
+            "3V3",
+            "/CTP_INT",
+            "/CTP_RST",
+            "/I2C_SCL"
+          ],
+          "pins": [],
+          "severity": "warning",
+          "confidence": "heuristic",
+          "evidence_source": "topology",
+          "recommendation": "Bridge the plane gap with copper pour or stitching vias. If zones were modified after the last fill, run KiCad Edit \u2192 Fill All Zones (B) and re-run the analyzer first \u2014 stale zone fills are a common cause of apparent plane splits.",
+          "report_context": {
+            "section": "Plane Integrity",
+            "impact": "Return path discontinuity increases EMI",
+            "standard_ref": ""
+          },
+          "schema_era": "v3.0",
+          "finding_id": "cross_analysis:PS-002:3v3",
+          "stages": [
+            "layout"
+          ]
+        }
+      ]
+    },
+    "reviewer": {
+      "total_findings": 5,
+      "by_category": {
+        "signal_routing": 3,
+        "return_path": 1,
+        "plane_integrity": 1
+      },
+      "top_issues": [
+        {
+          "rule_id": "NR-001",
+          "severity": "error",
+          "summary": "usb net /USB_DN: 0.8mm from board edge",
+          "recommendation": "Re-route /USB_DN at least 2.0mm from board edges.",
+          "category": "signal_routing"
+        },
+        {
+          "rule_id": "NR-001",
+          "severity": "warning",
+          "summary": "usb net /USB_DP_MCU: 1.8mm from board edge",
+          "recommendation": "Re-route /USB_DP_MCU at least 2.0mm from board edges.",
+          "category": "signal_routing"
+        },
+        {
+          "rule_id": "NR-001",
+          "severity": "warning",
+          "summary": "usb net /USB_DN_MCU: 1.7mm from board edge",
+          "recommendation": "Re-route /USB_DN_MCU at least 2.0mm from board edges.",
+          "category": "signal_routing"
+        },
+        {
+          "rule_id": "RP-002",
+          "severity": "warning",
+          "summary": "i2c net /I2C_SCL crosses 3V3 plane gap",
+          "recommendation": "Re-route /I2C_SCL to avoid the 3V3 plane gap, or bridge with a stitching capacitor.",
+          "category": "return_path"
+        },
+        {
+          "rule_id": "PS-002",
+          "severity": "warning",
+          "summary": "3V3 plane split: 2 islands, 3 signals crossing",
+          "recommendation": "Bridge the plane gap with copper pour or stitching vias. If zones were modified after the last fill, run KiCad Edit \u2192 Fill All Zones (B) and re-run the analyzer first \u2014 stale zone fills are a common cause of apparent plane splits.",
+          "category": "plane_integrity"
+        }
+      ]
+    },
+    "manager": {
+      "risk_level": "moderate",
+      "blocker_count": 1,
+      "warning_count": 4,
+      "stage_readiness": {
+        "schematic": "pass",
+        "layout": "needs_work",
+        "pre_fab": "pass",
+        "bring_up": "pass"
+      },
+      "one_liner": "1 error, 4 warnings across 3 categories. Layout stage has blockers."
+    }
+  },
+  "capability_mode_ref": {
+    "source": "analysis/capability_mode.json",
+    "run_id": "20261126T232218Z-bbf7f7"
+  }
+}

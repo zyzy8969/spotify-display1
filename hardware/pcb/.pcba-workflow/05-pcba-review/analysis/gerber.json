@@ -1,0 +1,1306 @@
+{
+  "analyzer_type": "gerber",
+  "schema_version": "1.4.0",
+  "directory": ".pcba-workflow/05-pcba-review/fab-draft",
+  "generator": "Pcbnew 10.0.8",
+  "layer_count": 4,
+  "board_dimensions": {
+    "width_mm": 38.1,
+    "height_mm": 39.1,
+    "area_mm2": 1489.7,
+    "source": "gbrjob"
+  },
+  "statistics": {
+    "gerber_files": 26,
+    "drill_files": 1,
+    "total_holes": 127,
+    "total_flashes": 1250,
+    "total_draws": 25118
+  },
+  "completeness": {
+    "found_layers": [
+      "B.Cu",
+      "B.Mask",
+      "B.Paste",
+      "B.SilkS",
+      "Edge.Cuts",
+      "F.Cu",
+      "F.Mask",
+      "F.Paste",
+      "F.SilkS",
+      "In1.Cu",
+      "In2.Cu"
+    ],
+    "expected_layers": [
+      "B.Cu",
+      "B.Mask",
+      "B.Paste",
+      "B.SilkS",
+      "Edge.Cuts",
+      "F.Cu",
+      "F.Mask",
+      "F.Paste",
+      "F.SilkS",
+      "In1.Cu",
+      "In2.Cu"
+    ],
+    "missing": [],
+    "extra": [],
+    "has_pth_drill": true,
+    "has_npth_drill": true,
+    "complete": true,
+    "source": "gbrjob"
+  },
+  "alignment": {
+    "aligned": true,
+    "issues": [],
+    "layer_extents": {
+      "B.Cu": {
+        "width": 37.399,
+        "height": 38.399
+      },
+      "B.Mask": {
+        "width": 30.63,
+        "height": 35.02
+      },
+      "B.Paste": {
+        "width": 0,
+        "height": 0
+      },
+      "B.SilkS": {
+        "width": 21.762,
+        "height": 1.0
+      },
+      "Edge.Cuts": {
+        "width": 38.0,
+        "height": 39.0
+      },
+      "F.Cu": {
+        "width": 37.399,
+        "height": 38.399
+      },
+      "F.Mask": {
+        "width": 36.415,
+        "height": 36.9
+      },
+      "F.Paste": {
+        "width": 36.415,
+        "height": 36.9
+      },
+      "F.SilkS": {
+        "width": 37.6,
+        "height": 40.62
+      },
+      "In1.Cu": {
+        "width": 37.399,
+        "height": 38.399
+      },
+      "In2.Cu": {
+        "width": 37.399,
+        "height": 38.399
+      },
+      "drill_mixed": {
+        "width": 36.451,
+        "height": 35.448
+      }
+    }
+  },
+  "drill_classification": {
+    "vias": {
+      "count": 117,
+      "tools": [
+        {
+          "diameter_mm": 0.25,
+          "count": 62
+        },
+        {
+          "diameter_mm": 0.3,
+          "count": 55
+        }
+      ]
+    },
+    "component_holes": {
+      "count": 10,
+      "tools": [
+        {
+          "diameter_mm": 0.6,
+          "count": 2
+        },
+        {
+          "diameter_mm": 0.8,
+          "count": 4
+        },
+        {
+          "diameter_mm": 0.9,
+          "count": 4
+        }
+      ]
+    },
+    "mounting_holes": {
+      "count": 0,
+      "tools": []
+    },
+    "classification_method": "x2_attributes"
+  },
+  "pad_summary": {
+    "smd_apertures": 251,
+    "via_apertures": 468,
+    "heatsink_apertures": 0,
+    "tht_holes": 10,
+    "smd_source": "x2_aperture_function",
+    "smd_ratio": 0.96
+  },
+  "trace_widths": {
+    "unique_widths_mm": [
+      0.15,
+      0.1798,
+      0.2998,
+      0.35
+    ],
+    "min_trace_mm": 0.15,
+    "max_trace_mm": 0.35,
+    "width_count": 4,
+    "min_feature_mm": 0.15
+  },
+  "component_analysis": {
+    "total_unique": 62,
+    "front_side": 62,
+    "back_side": 0,
+    "component_refs": [
+      "C1",
+      "C10",
+      "C11",
+      "C12",
+      "C13",
+      "C14",
+      "C15",
+      "C2",
+      "C3",
+      "C4",
+      "C5",
+      "C6",
+      "C7",
+      "C8",
+      "C9",
+      "D1",
+      "J1",
+      "J2",
+      "J3",
+      "L1",
+      "Q1",
+      "R1",
+      "R10",
+      "R11",
+      "R12",
+      "R13",
+      "R14",
+      "R15",
+      "R16",
+      "R17",
+      "R18",
+      "R19",
+      "R2",
+      "R20",
+      "R21",
+      "R22",
+      "R23",
+      "R24",
+      "R27",
+      "R28",
+      "R3",
+      "R4",
+      "R5",
+      "R6",
+      "R7",
+      "R8",
+      "R9",
+      "SW1",
+      "SW2",
+      "TP1",
+      "TP2",
+      "TP3",
+      "TP4",
+      "TP5",
+      "TP6",
+      "TP7",
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "has_x2_data": true,
+    "pads_per_component": {
+      "C1": 2,
+      "C10": 2,
+      "C11": 2,
+      "C12": 2,
+      "C13": 2,
+      "C14": 2,
+      "C15": 2,
+      "C2": 2,
+      "C3": 2,
+      "C4": 2,
+      "C5": 2,
+      "C6": 2,
+      "C7": 2,
+      "C8": 2,
+      "C9": 2,
+      "D1": 4,
+      "J1": 18,
+      "J2": 4,
+      "J3": 26,
+      "L1": 2,
+      "Q1": 3,
+      "R1": 2,
+      "R10": 2,
+      "R11": 2,
+      "R12": 2,
+      "R13": 2,
+      "R14": 2,
+      "R15": 2,
+      "R16": 2,
+      "R17": 2,
+      "R18": 2,
+      "R19": 2,
+      "R2": 2,
+      "R20": 2,
+      "R21": 2,
+      "R22": 2,
+      "R23": 2,
+      "R24": 2,
+      "R27": 2,
+      "R28": 2,
+      "R3": 2,
+      "R4": 2,
+      "R5": 2,
+      "R6": 2,
+      "R7": 2,
+      "R8": 2,
+      "R9": 2,
+      "SW1": 9,
+      "SW2": 7,
+      "TP1": 1,
+      "TP2": 1,
+      "TP3": 1,
+      "TP4": 1,
+      "TP5": 1,
+      "TP6": 1,
+      "TP7": 1,
+      "U1": 6,
+      "U2": 17,
+      "U3": 9,
+      "U4": 10,
+      "U5": 49,
+      "U6": 8
+    },
+    "total_pads": 261
+  },
+  "net_analysis": {
+    "total_unique": 70,
+    "named_nets": 50,
+    "unnamed_nets": 20,
+    "power_nets": [
+      "GND",
+      "VBAT",
+      "VBUS"
+    ],
+    "signal_nets": [
+      "/BTN",
+      "/BUCK_EN",
+      "/CC1",
+      "/CC2",
+      "/CHG_N",
+      "/CTP_INT",
+      "/CTP_RST",
+      "/EN",
+      "/FB",
+      "/FG_ALRT",
+      "/I2C_SCL",
+      "/I2C_SDA",
+      "/ILIM",
+      "/ISET",
+      "/ITERM",
+      "/LCD_RST",
+      "/LCD_TE",
+      "/LED_DIN",
+      "/LED_DIN_MCU",
+      "/LED_PWR_N",
+      "/LED_VDD",
+      "/PANEL_EN",
+      "/PGOOD_N",
+      "/QSPI_CLK",
+      "/QSPI_CS",
+      "/QSPI_D0",
+      "/QSPI_D1",
+      "/QSPI_D2",
+      "/QSPI_D3",
+      "/SD_CLK",
+      "/SD_CMD",
+      "/SD_D0",
+      "/SD_D1",
+      "/SD_D2",
+      "/SD_D3",
+      "/SW1",
+      "/SW2",
+      "/TS",
+      "/UART_RX",
+      "/UART_TX",
+      "/USB_DN",
+      "/USB_DN_MCU",
+      "/USB_DP",
+      "/USB_DP_MCU",
+      "3V3",
+      "N/C",
+      "VSYS"
+    ],
+    "total_pins": 242
+  },
+  "gerbers": [
+    {
+      "filename": "spotify_display-B_Adhesive.gba",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Glue,Bot",
+        "FilePolarity": "Positive"
+      }
+    },
+    {
+      "filename": "spotify_display-B_Courtyard.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Other,User"
+      }
+    },
+    {
+      "filename": "spotify_display-B_Cu.gbl",
+      "layer_type": "B.Cu",
+      "units": "mm",
+      "aperture_count": 5,
+      "flash_count": 121,
+      "draw_count": 3939,
+      "region_count": 1,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Copper,L4,Bot",
+        "FilePolarity": "Positive"
+      },
+      "aperture_analysis": {
+        "by_function": {
+          "ComponentPad": 2,
+          "ViaPad": 2,
+          "Conductor": 1
+        },
+        "by_function_flashes": {
+          "ComponentPad": 4,
+          "ViaPad": 117,
+          "Conductor": 0
+        },
+        "conductor_widths_mm": [
+          0.15
+        ],
+        "min_feature_mm": 0.15
+      },
+      "x2_component_count": 1,
+      "x2_net_count": 31,
+      "x2_pin_count": 4
+    },
+    {
+      "filename": "spotify_display-B_Fab.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "AssemblyDrawing,Bot"
+      }
+    },
+    {
+      "filename": "spotify_display-B_Mask.gbs",
+      "layer_type": "B.Mask",
+      "units": "mm",
+      "aperture_count": 4,
+      "flash_count": 10,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Soldermask,Bot",
+        "FilePolarity": "Negative"
+      },
+      "aperture_analysis": {
+        "min_feature_mm": 0.6
+      },
+      "x2_component_count": 3,
+      "x2_net_count": 0,
+      "x2_pin_count": 0
+    },
+    {
+      "filename": "spotify_display-B_Paste.gbp",
+      "layer_type": "B.Paste",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Paste,Bot",
+        "FilePolarity": "Positive"
+      }
+    },
+    {
+      "filename": "spotify_display-B_Silkscreen.gbo",
+      "layer_type": "B.SilkS",
+      "units": "mm",
+      "aperture_count": 1,
+      "flash_count": 0,
+      "draw_count": 165,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Legend,Bot",
+        "FilePolarity": "Positive"
+      },
+      "aperture_analysis": {
+        "min_feature_mm": 0.15
+      }
+    },
+    {
+      "filename": "spotify_display-Edge_Cuts.gm1",
+      "layer_type": "Edge.Cuts",
+      "units": "mm",
+      "aperture_count": 1,
+      "flash_count": 0,
+      "draw_count": 4,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Profile,NP"
+      },
+      "aperture_analysis": {
+        "by_function": {
+          "Profile": 1
+        },
+        "by_function_flashes": {
+          "Profile": 0
+        },
+        "min_feature_mm": 0.1
+      }
+    },
+    {
+      "filename": "spotify_display-F_Adhesive.gta",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Glue,Top",
+        "FilePolarity": "Positive"
+      }
+    },
+    {
+      "filename": "spotify_display-F_Courtyard.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 1,
+      "flash_count": 0,
+      "draw_count": 275,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Other,User"
+      },
+      "aperture_analysis": {
+        "min_feature_mm": 0.05
+      },
+      "x2_component_count": 62,
+      "x2_net_count": 0,
+      "x2_pin_count": 0
+    },
+    {
+      "filename": "spotify_display-F_Cu.gtl",
+      "layer_type": "F.Cu",
+      "units": "mm",
+      "aperture_count": 44,
+      "flash_count": 372,
+      "draw_count": 7380,
+      "region_count": 8,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Copper,L1,Top",
+        "FilePolarity": "Positive"
+      },
+      "aperture_analysis": {
+        "by_function": {
+          "SMDPad": 36,
+          "ComponentPad": 2,
+          "ViaPad": 2,
+          "Conductor": 4
+        },
+        "by_function_flashes": {
+          "SMDPad": 251,
+          "ComponentPad": 4,
+          "ViaPad": 117,
+          "Conductor": 0
+        },
+        "conductor_widths_mm": [
+          0.15,
+          0.1798,
+          0.2998,
+          0.35
+        ],
+        "min_feature_mm": 0.15
+      },
+      "x2_component_count": 62,
+      "x2_net_count": 70,
+      "x2_pin_count": 242
+    },
+    {
+      "filename": "spotify_display-F_Fab.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 8,
+      "flash_count": 0,
+      "draw_count": 5469,
+      "region_count": 2,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "AssemblyDrawing,Top"
+      },
+      "aperture_analysis": {
+        "min_feature_mm": 0.04
+      },
+      "x2_component_count": 47,
+      "x2_net_count": 0,
+      "x2_pin_count": 0
+    },
+    {
+      "filename": "spotify_display-F_Mask.gts",
+      "layer_type": "F.Mask",
+      "units": "mm",
+      "aperture_count": 40,
+      "flash_count": 261,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Soldermask,Top",
+        "FilePolarity": "Negative"
+      },
+      "aperture_analysis": {
+        "min_feature_mm": 0.18
+      },
+      "x2_component_count": 62,
+      "x2_net_count": 0,
+      "x2_pin_count": 0
+    },
+    {
+      "filename": "spotify_display-F_Paste.gtp",
+      "layer_type": "F.Paste",
+      "units": "mm",
+      "aperture_count": 35,
+      "flash_count": 244,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Paste,Top",
+        "FilePolarity": "Positive"
+      },
+      "aperture_analysis": {
+        "min_feature_mm": 0.18
+      },
+      "x2_component_count": 55,
+      "x2_net_count": 0,
+      "x2_pin_count": 0
+    },
+    {
+      "filename": "spotify_display-F_Silkscreen.gto",
+      "layer_type": "F.SilkS",
+      "units": "mm",
+      "aperture_count": 7,
+      "flash_count": 0,
+      "draw_count": 244,
+      "region_count": 2,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Legend,Top",
+        "FilePolarity": "Positive"
+      },
+      "aperture_analysis": {
+        "min_feature_mm": 0.06
+      },
+      "x2_component_count": 62,
+      "x2_net_count": 0,
+      "x2_pin_count": 0
+    },
+    {
+      "filename": "spotify_display-In1_Cu.g1",
+      "layer_type": "In1.Cu",
+      "units": "mm",
+      "aperture_count": 4,
+      "flash_count": 121,
+      "draw_count": 3999,
+      "region_count": 1,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Copper,L2,Inr",
+        "FilePolarity": "Positive"
+      },
+      "aperture_analysis": {
+        "by_function": {
+          "ComponentPad": 2,
+          "ViaPad": 2
+        },
+        "by_function_flashes": {
+          "ComponentPad": 4,
+          "ViaPad": 117
+        },
+        "min_feature_mm": 0.6
+      },
+      "x2_component_count": 1,
+      "x2_net_count": 31,
+      "x2_pin_count": 0
+    },
+    {
+      "filename": "spotify_display-In2_Cu.g2",
+      "layer_type": "In2.Cu",
+      "units": "mm",
+      "aperture_count": 6,
+      "flash_count": 121,
+      "draw_count": 3625,
+      "region_count": 5,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Copper,L3,Inr",
+        "FilePolarity": "Positive"
+      },
+      "aperture_analysis": {
+        "by_function": {
+          "ComponentPad": 2,
+          "ViaPad": 2,
+          "Conductor": 2
+        },
+        "by_function_flashes": {
+          "ComponentPad": 4,
+          "ViaPad": 117,
+          "Conductor": 0
+        },
+        "conductor_widths_mm": [
+          0.15,
+          0.35
+        ],
+        "min_feature_mm": 0.15
+      },
+      "x2_component_count": 1,
+      "x2_net_count": 31,
+      "x2_pin_count": 0
+    },
+    {
+      "filename": "spotify_display-Margin.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Other,User"
+      }
+    },
+    {
+      "filename": "spotify_display-User_1.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Other,User"
+      }
+    },
+    {
+      "filename": "spotify_display-User_2.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Other,User"
+      }
+    },
+    {
+      "filename": "spotify_display-User_3.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Other,User"
+      }
+    },
+    {
+      "filename": "spotify_display-User_4.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Other,User"
+      }
+    },
+    {
+      "filename": "spotify_display-User_Comments.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 6,
+      "flash_count": 0,
+      "draw_count": 18,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Other,Comment"
+      },
+      "aperture_analysis": {
+        "min_feature_mm": 0.2
+      },
+      "x2_component_count": 7,
+      "x2_net_count": 0,
+      "x2_pin_count": 0
+    },
+    {
+      "filename": "spotify_display-User_Drawings.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "OtherDrawing,Comment"
+      }
+    },
+    {
+      "filename": "spotify_display-User_Eco1.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Other,ECO1"
+      }
+    },
+    {
+      "filename": "spotify_display-User_Eco2.gbr",
+      "layer_type": "unknown",
+      "units": "mm",
+      "aperture_count": 0,
+      "flash_count": 0,
+      "draw_count": 0,
+      "region_count": 0,
+      "x2_attributes": {
+        "GenerationSoftware": "KiCad,Pcbnew,10.0.8",
+        "CreationDate": "2026-11-26T18:22:04-05:00",
+        "ProjectId": "spotify_display,73706f74-6966-4795-9f64-6973706c6179,rev?",
+        "SameCoordinates": "Original",
+        "FileFunction": "Other,ECO2"
+      }
+    }
+  ],
+  "drills": [
+    {
+      "filename": "spotify_display.drl",
+      "type": "mixed",
+      "units": "mm",
+      "hole_count": 127,
+      "tools": {
+        "T1": {
+          "diameter_mm": 0.25,
+          "hole_count": 62,
+          "aper_function": "Plated,PTH,ViaDrill"
+        },
+        "T2": {
+          "diameter_mm": 0.3,
+          "hole_count": 55,
+          "aper_function": "Plated,PTH,ViaDrill"
+        },
+        "T3": {
+          "diameter_mm": 0.8,
+          "hole_count": 4,
+          "aper_function": "Plated,PTH,ComponentDrill"
+        },
+        "T4": {
+          "diameter_mm": 0.6,
+          "hole_count": 2,
+          "aper_function": "NonPlated,NPTH,ComponentDrill"
+        },
+        "T5": {
+          "diameter_mm": 0.9,
+          "hole_count": 4,
+          "aper_function": "NonPlated,NPTH,ComponentDrill"
+        }
+      },
+      "layer_span": [
+        1,
+        4
+      ],
+      "x2_attributes": {
+        "CreationDate": "2026-11-26T18:22:05-05:00",
+        "GenerationSoftware": "Kicad,Pcbnew,10.0.8",
+        "FileFunction": "MixedPlating,1,4"
+      }
+    }
+  ],
+  "drill_tools": {
+    "0.25mm": {
+      "diameter_mm": 0.25,
+      "count": 62,
+      "type": "mixed"
+    },
+    "0.3mm": {
+      "diameter_mm": 0.3,
+      "count": 55,
+      "type": "mixed"
+    },
+    "0.8mm": {
+      "diameter_mm": 0.8,
+      "count": 4,
+      "type": "mixed"
+    },
+    "0.6mm": {
+      "diameter_mm": 0.6,
+      "count": 2,
+      "type": "mixed"
+    },
+    "0.9mm": {
+      "diameter_mm": 0.9,
+      "count": 4,
+      "type": "mixed"
+    }
+  },
+  "job_file": {
+    "generator": "Pcbnew 10.0.8",
+    "vendor": "KiCad",
+    "creation_date": "2026-11-26T18:22:04-05:00",
+    "board_width_mm": 38.1,
+    "board_height_mm": 39.1,
+    "layer_count": 4,
+    "board_thickness_mm": 0.8,
+    "finish": "None",
+    "project_name": "spotify_display",
+    "design_rules": [
+      {
+        "layers": "Outer",
+        "PadToPad": 0.1,
+        "PadToTrack": 0.1,
+        "TrackToTrack": 0.1,
+        "MinLineWidth": 0.15,
+        "TrackToRegion": 0.2,
+        "RegionToRegion": 0.2
+      },
+      {
+        "layers": "Inner",
+        "PadToPad": 0.1,
+        "PadToTrack": 0.1,
+        "TrackToTrack": 0.1,
+        "MinLineWidth": 0.15,
+        "TrackToRegion": 0.2,
+        "RegionToRegion": 0.2
+      }
+    ],
+    "expected_files": [
+      {
+        "path": "spotify_display-F_Cu.gtl",
+        "function": "Copper,L1,Top",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-In1_Cu.g1",
+        "function": "Copper,L2,Inr",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-In2_Cu.g2",
+        "function": "Copper,L3,Inr",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-B_Cu.gbl",
+        "function": "Copper,L4,Bot",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-F_Adhesive.gta",
+        "function": "Glue,Top",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-B_Adhesive.gba",
+        "function": "Glue,Bot",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-F_Paste.gtp",
+        "function": "SolderPaste,Top",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-B_Paste.gbp",
+        "function": "SolderPaste,Bot",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-F_Silkscreen.gto",
+        "function": "Legend,Top",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-B_Silkscreen.gbo",
+        "function": "Legend,Bot",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-F_Mask.gts",
+        "function": "SolderMask,Top",
+        "polarity": "Negative"
+      },
+      {
+        "path": "spotify_display-B_Mask.gbs",
+        "function": "SolderMask,Bot",
+        "polarity": "Negative"
+      },
+      {
+        "path": "spotify_display-User_Drawings.gbr",
+        "function": "Other,User",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-User_Comments.gbr",
+        "function": "Other,User",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-User_Eco1.gbr",
+        "function": "Other,User",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-User_Eco2.gbr",
+        "function": "Other,User",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-Edge_Cuts.gm1",
+        "function": "Profile",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-F_Fab.gbr",
+        "function": "AssemblyDrawing,Top",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-B_Fab.gbr",
+        "function": "AssemblyDrawing,Bot",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-User_1.gbr",
+        "function": "Other,User",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-User_2.gbr",
+        "function": "Other,User",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-User_3.gbr",
+        "function": "Other,User",
+        "polarity": "Positive"
+      },
+      {
+        "path": "spotify_display-User_4.gbr",
+        "function": "Other,User",
+        "polarity": "Positive"
+      }
+    ],
+    "stackup": [
+      {
+        "type": "Legend",
+        "name": "Top Silk Screen"
+      },
+      {
+        "type": "SolderPaste",
+        "name": "Top Solder Paste"
+      },
+      {
+        "type": "SolderMask",
+        "name": "Top Solder Mask",
+        "thickness_mm": 0.01
+      },
+      {
+        "type": "Copper",
+        "name": "F.Cu",
+        "thickness_mm": 0.035
+      },
+      {
+        "type": "Dielectric",
+        "name": "F.Cu/In1.Cu",
+        "thickness_mm": 0.2133,
+        "material": "FR4"
+      },
+      {
+        "type": "Copper",
+        "name": "In1.Cu",
+        "thickness_mm": 0.035
+      },
+      {
+        "type": "Dielectric",
+        "name": "In1.Cu/In2.Cu",
+        "thickness_mm": 0.2133,
+        "material": "FR4"
+      },
+      {
+        "type": "Copper",
+        "name": "In2.Cu",
+        "thickness_mm": 0.035
+      },
+      {
+        "type": "Dielectric",
+        "name": "In2.Cu/B.Cu",
+        "thickness_mm": 0.2133,
+        "material": "FR4"
+      },
+      {
+        "type": "Copper",
+        "name": "B.Cu",
+        "thickness_mm": 0.035
+      },
+      {
+        "type": "SolderMask",
+        "name": "Bottom Solder Mask",
+        "thickness_mm": 0.01
+      },
+      {
+        "type": "SolderPaste",
+        "name": "Bottom Solder Paste"
+      },
+      {
+        "type": "Legend",
+        "name": "Bottom Silk Screen"
+      }
+    ]
+  },
+  "findings": [],
+  "assessments": [],
+  "summary": {
+    "total_findings": 0,
+    "by_severity": {
+      "error": 0,
+      "warning": 0,
+      "info": 0
+    }
+  },
+  "trust_summary": {
+    "total_findings": 0,
+    "trust_level": "high",
+    "by_confidence": {
+      "deterministic": 0,
+      "heuristic": 0,
+      "datasheet_backed": 0
+    },
+    "by_evidence_source": {
+      "datasheet": 0,
+      "topology": 0,
+      "heuristic_rule": 0,
+      "symbol_footprint": 0,
+      "bom": 0,
+      "geometry": 0,
+      "api_lookup": 0
+    },
+    "provenance_coverage_pct": null
+  },
+  "inputs": {
+    "source_files": [
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Courtyard.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Cu.gbl",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Fab.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Mask.gbs",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Paste.gbp",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Silkscreen.gbo",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-Edge_Cuts.gm1",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Courtyard.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Cu.gtl",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Fab.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Mask.gts",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Paste.gtp",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Silkscreen.gto",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-In1_Cu.g1",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-In2_Cu.g2",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-job.gbrjob",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-Margin.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_1.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_2.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_3.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_4.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_Comments.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_Drawings.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_Eco1.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_Eco2.gbr",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display.drl"
+    ],
+    "source_hashes": {
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Courtyard.gbr": "d8b5ec63cb2a574386af482dd2310d278292e1b50a744d6c48c29d53b892928e",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Cu.gbl": "547d89240bf8328ba7c4db059bf8c775254a9b64be4f9eba05f4f4a8bb195ef0",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Fab.gbr": "5a08086f339ec36d86cc29db963406464abed74028ab184084058087d0d05597",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Mask.gbs": "004a66d98e37fffdf679759fad65fbfb54404fc394e50af63efd241ac9ee3864",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Paste.gbp": "cb5d7e88d647b64a470986a9d21312446ceca6dd2e3f6536f8096e7c532d2775",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-B_Silkscreen.gbo": "0caa8b9275a8afc6b6773684fa41aadb28a2055691bccb51a708085e029d6415",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-Edge_Cuts.gm1": "94a15b374309d0498f79b5e6f00dfe6d7efb0a2206a9954d0108d244f40638d9",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Courtyard.gbr": "9c96c2fac20e635e503775c49fa5c3fc5ac6cb28e3974e53579bbea8c3a6f6b4",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Cu.gtl": "fdd84fdc4be86577c5fa51cce8ff20b78b991d80c90f98a434d084cfe0c2d24b",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Fab.gbr": "8d7727311db0fde83514946898c5e59ff6f2880ee67764eb24c2158564ff635c",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Mask.gts": "1f9e5338c8c2b5eb63ae5aacaa575f07f4cc7a10e342a0aa69c116c0414ab934",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Paste.gtp": "420c9a82471ae029fde5df3b78da41f53ae1f68edc540058f6e91910521baf29",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-F_Silkscreen.gto": "1f9414689f58ea1eadc68edf7d312ed3b8f4885ff4a303e40a660507220b144c",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-In1_Cu.g1": "9317b8ba2dbf25a909f5d0e712cd3aaa0abeadb2416628456470158746c82766",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-In2_Cu.g2": "914b8c18078b06e69fa05e63e2f948aaab3372d5a9cac3529781d55cc7cf7e65",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-job.gbrjob": "451ff77be283136e69811c14e0228dcc2b5119b01de6ebbdc55a8a7dfdbbdccd",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-Margin.gbr": "d8b5ec63cb2a574386af482dd2310d278292e1b50a744d6c48c29d53b892928e",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_1.gbr": "d8b5ec63cb2a574386af482dd2310d278292e1b50a744d6c48c29d53b892928e",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_2.gbr": "d8b5ec63cb2a574386af482dd2310d278292e1b50a744d6c48c29d53b892928e",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_3.gbr": "d8b5ec63cb2a574386af482dd2310d278292e1b50a744d6c48c29d53b892928e",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_4.gbr": "d8b5ec63cb2a574386af482dd2310d278292e1b50a744d6c48c29d53b892928e",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_Comments.gbr": "6210fe50a8aa87abed3da254de0626d1fce1a7e0978df14fcb8860246717a35d",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_Drawings.gbr": "9c8724b8d35ca942d7d8fddb7e70463474c3bdd603adc130bdae4e2a4be8b3ee",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_Eco1.gbr": "2485853fa0214b733f084487541e528ec222589c37041d3ef67cf5e382f329f3",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display-User_Eco2.gbr": "84a061944c7e808a458efb29f0b5d85c005f8baa6799c7501d6591155a0e5f9b",
+      ".pcba-workflow\\05-pcba-review\\fab-draft\\spotify_display.drl": "2d295c670922354906a034d74b503560b770069ff1977b7ab7e75012ca4d65a5"
+    },
+    "run_id": "20261126T232218Z-bbf7f7",
+    "config_hash": null,
+    "upstream_artifacts": {}
+  },
+  "compat": {
+    "minimum_consumer_version": "1.4.0",
+    "deprecated_fields": [],
+    "experimental_fields": []
+  },
+  "diagnostics": [],
+  "capability_mode_ref": {
+    "source": "analysis/capability_mode.json",
+    "run_id": "20261126T232218Z-bbf7f7"
+  }
+}

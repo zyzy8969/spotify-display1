@@ -1,0 +1,129 @@
+{
+  "schema": "pcb-layout-review-v1",
+  "status": "BLOCKED",
+  "status_reason": "Candidate layout only: sourcing and circuit gates are not PASS, J3 connector is a placeholder, mechanical fit unmeasured.",
+  "board_revision": "0.1 candidate (2026-11-26)",
+  "board_sha256": "4dbce0eaef1e89a364fa7defefe49b5fd97a449bd593d3dc02fad63298d0a5c0",
+  "project_sha256": "0315797fb5de76ddead7219048c5d14ff21075eac8bcdb0409178de917d32256",
+  "connector_stack": {
+    "status": "BLOCKED",
+    "exact_mpn": "",
+    "manufacturer_drawing": "",
+    "footprint_geometry": "BLOCKED",
+    "pad_support": "NOT_APPLICABLE",
+    "sample_measured": false,
+    "dimension_basis": "TBD",
+    "note": "J3 = FPC-24P_P0.30mm_ZIF_PLACEHOLDER; copy the OSPTEK demo kit connector"
+  },
+  "mechanical_assembly": {
+    "status": "USER_REVIEW",
+    "overall_height_basis": "INFERRED",
+    "proxies": [
+      "J2, D1, J3 have no 3D model in the render"
+    ],
+    "open": [
+      "panel flex must pass over the USB-C body to reach J3 (opening faces the bottom edge)",
+      "battery plug J2 exits at the bottom-right edge",
+      "SW2 actuator side and SW1 actuator overhang per JLC models, not drawings"
+    ]
+  },
+  "stackup": [
+    "F.Cu parts + routing",
+    "In1.Cu solid GND (power layer, no traces)",
+    "In2.Cu routing + 3V3 pour",
+    "B.Cu routing + GND pour; 0.8 mm total"
+  ],
+  "placement": {
+    "logical": "USER_REVIEW",
+    "visual_mechanical": "USER_REVIEW"
+  },
+  "fanout": {
+    "dense_connector_power_ground": "PASS"
+  },
+  "connectivity": {
+    "raw_disconnects": 0,
+    "signal_splits": 0,
+    "power_disconnects": 0
+  },
+  "drc": {
+    "real_errors": 0,
+    "counts": {
+      "error:hole_clearance": 4,
+      "warning:connection_width": 1,
+      "warning:silk_edge_clearance": 8,
+      "warning:silk_over_copper": 1
+    },
+    "waivers": [
+      "hole_clearance x4: SW2 (TL3340, JLC footprint) pads 0.07-0.14 mm from its own locating-peg holes; footprint-intrinsic, check against the E-Switch land pattern",
+      "silk_edge_clearance x8: outlines of edge-mounted J1 (USB mouth), SW1 (actuator) and U5 (antenna end) cross the outline on purpose"
+    ]
+  },
+  "layout_checks": {
+    "failures": 0,
+    "warnings": [
+      "connection_width 0.048 mm on a GND stub near U3 (F.Cu)",
+      "schematic parity: SW2 symbol pins 6/7 have no pads (JLC symbol has 7 pins, footprint 5)"
+    ]
+  },
+  "critical_nets": [
+    {
+      "net": "QSPI x6",
+      "status": "USER_REVIEW",
+      "note": "top-layer fan-out module bottom row -> J3, over solid In1 GND"
+    },
+    {
+      "net": "USB_DP/DN",
+      "status": "USER_REVIEW",
+      "note": "USB_DN 0.8 mm from edge; layer change without a stitching via (EMC RP-001)"
+    },
+    {
+      "net": "3V3 plane (In2)",
+      "status": "USER_REVIEW",
+      "note": "pour split into 2 islands by In2 routing; I2C_SCL and 2 others cross the gap"
+    }
+  ],
+  "via_drill_histogram": {
+    "0.25 mm (0.6 mm pad, signal)": "majority",
+    "0.30 mm (0.65 mm pad, power)": "power nets"
+  },
+  "manufacturing_findings": [
+    "no fiducials (FD-001)",
+    "0.10 mm clearance needs the advanced process at JLC (standard 0.127 mm)",
+    "parts within 0.5 mm of the edge: TP5, D1, R12, R13, TP7",
+    "CPL origin is the page origin; set the aux origin at the board corner before release",
+    "no MPNs on the BOM (0/31)"
+  ],
+  "silkscreen": {
+    "status": "USER_REVIEW",
+    "findings": [
+      "designators moved to F.Fab (no room at 0.8 mm); pin-1/polarity marks kept",
+      "J3 pin-1 text clips module pad 22"
+    ]
+  },
+  "renders": {
+    "top": ".pcba-workflow/04-render/render_top.png",
+    "bottom": ".pcba-workflow/04-render/render_bottom.png",
+    "isometric": ".pcba-workflow/04-render/render_iso.png",
+    "layers": [
+      ".pcba-workflow/04-render/layers.png"
+    ]
+  },
+  "analyzers": {
+    "pcb": ".pcba-workflow/05-pcba-review/analysis/pcb.json",
+    "cross": ".pcba-workflow/05-pcba-review/analysis/cross.json",
+    "emc": ".pcba-workflow/05-pcba-review/analysis/emc.json (score 52/100, heuristic)",
+    "gerber": ".pcba-workflow/05-pcba-review/analysis/gerber.json"
+  },
+  "experiment_baseline": {
+    "note": "runs: 1) In1 routed through (rejected: signals cut the GND plane), 2) 0.55 mm vias (rejected: hole clearance 0.23 mm), 3) 0.6/0.65 mm vias + In1 power layer + edge keepout (current best)"
+  },
+  "unresolved": [
+    "exact J3 part",
+    "SW1/SW2 pin maps",
+    "MPNs for every line",
+    "antenna range with the AMOLED above it",
+    "reroute In2 to keep the 3V3 pour whole",
+    "fiducials",
+    "USB pair edge distance"
+  ]
+}

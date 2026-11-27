@@ -1,0 +1,1 @@
+expected = baseline.mapped with U6 replaced by J4 (TF-06A): U6.1->J4.1 D2, U6.2->J4.2 D3, U6.3->J4.5 CLK, U6.5->J4.3 CMD, U6.6->J4.7 D0, U6.7->J4.8 D1, U6.8->J4.4 3V3, U6.4->J4.6 GND (+ shell J4.10-13 GND); J4.G (card detect) open

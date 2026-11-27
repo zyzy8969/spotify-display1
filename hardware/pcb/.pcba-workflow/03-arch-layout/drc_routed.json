@@ -1,0 +1,390 @@
+{
+    "$schema": "https://schemas.kicad.org/drc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-11-26T18:19:12",
+    "ignored_checks": [
+        {
+            "description": "Footprint has no courtyard defined",
+            "key": "missing_courtyard"
+        },
+        {
+            "description": "Track endpoint not centered on via",
+            "key": "track_not_centered_on_via"
+        },
+        {
+            "description": "Tuning profile track geometries",
+            "key": "tuning_profile_track_geometries"
+        },
+        {
+            "description": "Footprint doesn't match symbol's footprint filters",
+            "key": "footprint_filters_mismatch"
+        },
+        {
+            "description": "Footprint component type doesn't match footprint pads",
+            "key": "footprint_type_mismatch"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning"
+    ],
+    "kicad_version": "10.0.8",
+    "schematic_parity": [
+        {
+            "description": "No pad found for pin 6 in schematic",
+            "items": [
+                {
+                    "description": "Footprint SW2",
+                    "pos": {
+                        "x": 102.4,
+                        "y": 129.0
+                    },
+                    "uuid": "7e5b60e2-7189-483b-b281-0de089b182f3"
+                }
+            ],
+            "severity": "warning",
+            "type": "net_conflict"
+        },
+        {
+            "description": "No pad found for pin 7 in schematic",
+            "items": [
+                {
+                    "description": "Footprint SW2",
+                    "pos": {
+                        "x": 102.4,
+                        "y": 129.0
+                    },
+                    "uuid": "7e5b60e2-7189-483b-b281-0de089b182f3"
+                }
+            ],
+            "severity": "warning",
+            "type": "net_conflict"
+        }
+    ],
+    "source": "spotify_display.kicad_pcb",
+    "unconnected_items": [],
+    "violations": [
+        {
+            "description": "Hole clearance violation (board setup constraints hole clearance 0.2500 mm; actual 0.0651 mm)",
+            "items": [
+                {
+                    "description": "Pad 1 [/BTN] of SW2 on F.Cu",
+                    "pos": {
+                        "x": 103.38,
+                        "y": 127.77
+                    },
+                    "uuid": "5791ec5c-f6ca-4d6d-b457-b6726524de42"
+                },
+                {
+                    "description": "NPTH pad of SW2",
+                    "pos": {
+                        "x": 102.47,
+                        "y": 126.88
+                    },
+                    "uuid": "cbd44a26-25b2-456e-a958-28438fc6e173"
+                }
+            ],
+            "severity": "error",
+            "type": "hole_clearance"
+        },
+        {
+            "description": "Hole clearance violation (board setup constraints hole clearance 0.2500 mm; actual 0.0651 mm)",
+            "items": [
+                {
+                    "description": "Pad 3 [GND] of SW2 on F.Cu",
+                    "pos": {
+                        "x": 103.38,
+                        "y": 130.23
+                    },
+                    "uuid": "1f78e24b-015e-4c0c-96dc-6d2d443a6d6e"
+                },
+                {
+                    "description": "NPTH pad of SW2",
+                    "pos": {
+                        "x": 102.47,
+                        "y": 131.12
+                    },
+                    "uuid": "b0df6865-b69f-4785-85f5-aac6194c7b19"
+                }
+            ],
+            "severity": "error",
+            "type": "hole_clearance"
+        },
+        {
+            "description": "Hole clearance violation (board setup constraints hole clearance 0.2500 mm; actual 0.1400 mm)",
+            "items": [
+                {
+                    "description": "Pad 4 [unconnected-(SW2-Pad4)] of SW2 on F.Cu",
+                    "pos": {
+                        "x": 101.43,
+                        "y": 131.12
+                    },
+                    "uuid": "3ba48fad-ab08-44f1-aab1-e5e756359072"
+                },
+                {
+                    "description": "NPTH pad of SW2",
+                    "pos": {
+                        "x": 102.47,
+                        "y": 131.12
+                    },
+                    "uuid": "b0df6865-b69f-4785-85f5-aac6194c7b19"
+                }
+            ],
+            "severity": "error",
+            "type": "hole_clearance"
+        },
+        {
+            "description": "Hole clearance violation (board setup constraints hole clearance 0.2500 mm; actual 0.1400 mm)",
+            "items": [
+                {
+                    "description": "Pad 5 [unconnected-(SW2-Pad5)] of SW2 on F.Cu",
+                    "pos": {
+                        "x": 101.43,
+                        "y": 126.88
+                    },
+                    "uuid": "92edc874-3bea-42c2-8db4-1f090a43a862"
+                },
+                {
+                    "description": "NPTH pad of SW2",
+                    "pos": {
+                        "x": 102.47,
+                        "y": 126.88
+                    },
+                    "uuid": "cbd44a26-25b2-456e-a958-28438fc6e173"
+                }
+            ],
+            "severity": "error",
+            "type": "hole_clearance"
+        },
+        {
+            "description": "Copper connection too narrow (board setup constraints minimum connection width 0.1000 mm; actual 0.0480 mm) (F.Cu)",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.4892 mm",
+                    "pos": {
+                        "x": 126.25,
+                        "y": 128.74
+                    },
+                    "uuid": "02c2f238-ea49-4eb1-9f16-19f426092838"
+                },
+                {
+                    "description": "Track [GND] on F.Cu, length 0.1792 mm",
+                    "pos": {
+                        "x": 126.1233,
+                        "y": 128.1241
+                    },
+                    "uuid": "29bb8273-cc08-4d41-8714-f3c12a97cfd5"
+                }
+            ],
+            "severity": "warning",
+            "type": "connection_width"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Segment on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 100.0
+                    },
+                    "uuid": "9f904fc6-d1ce-4e5f-beb0-91593003035a"
+                },
+                {
+                    "description": "Segment of U5 on F.Silkscreen",
+                    "pos": {
+                        "x": 104.2,
+                        "y": 100.01
+                    },
+                    "uuid": "a4e77671-fc10-4946-a2ee-1315a9400e78"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Segment on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 100.0
+                    },
+                    "uuid": "9f904fc6-d1ce-4e5f-beb0-91593003035a"
+                },
+                {
+                    "description": "Segment of U5 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.2,
+                        "y": 100.01
+                    },
+                    "uuid": "ec104c19-fed6-4709-b67d-ad0b137efeb4"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Segment on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 100.0
+                    },
+                    "uuid": "9f904fc6-d1ce-4e5f-beb0-91593003035a"
+                },
+                {
+                    "description": "Segment of U5 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.22,
+                        "y": 106.83
+                    },
+                    "uuid": "bb5a0777-5882-4904-bf53-9c865f9fd67a"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Segment on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 100.0
+                    },
+                    "uuid": "9f904fc6-d1ce-4e5f-beb0-91593003035a"
+                },
+                {
+                    "description": "Circle of U5 on F.Silkscreen",
+                    "pos": {
+                        "x": 104.2,
+                        "y": 100.0
+                    },
+                    "uuid": "4c68b706-cb39-4b97-a47b-e5b8f4f72709"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Segment on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 100.0
+                    },
+                    "uuid": "9f904fc6-d1ce-4e5f-beb0-91593003035a"
+                },
+                {
+                    "description": "Segment of SW1 on F.Silkscreen",
+                    "pos": {
+                        "x": 130.17,
+                        "y": 99.07
+                    },
+                    "uuid": "416ddd23-9b1e-4ee6-b83d-a487eb918474"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Segment on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 100.0
+                    },
+                    "uuid": "9f904fc6-d1ce-4e5f-beb0-91593003035a"
+                },
+                {
+                    "description": "Segment of SW1 on F.Silkscreen",
+                    "pos": {
+                        "x": 131.45,
+                        "y": 100.67
+                    },
+                    "uuid": "2e0a415f-64e9-4b0d-9da3-1bb2b9b23bd6"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Segment on Edge.Cuts",
+                    "pos": {
+                        "x": 138.0,
+                        "y": 139.0
+                    },
+                    "uuid": "8e328bcc-4b8c-4d06-9918-69c0edb08a02"
+                },
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 114.53,
+                        "y": 139.69
+                    },
+                    "uuid": "54eea188-1834-4ec6-b9c0-f770d3791d62"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Segment on Edge.Cuts",
+                    "pos": {
+                        "x": 138.0,
+                        "y": 139.0
+                    },
+                    "uuid": "8e328bcc-4b8c-4d06-9918-69c0edb08a02"
+                },
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 123.47,
+                        "y": 139.69
+                    },
+                    "uuid": "ec7b2de7-d1c4-4e52-8517-f01ac98f9304"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask",
+            "items": [
+                {
+                    "description": "Footprint text of J3 (1)",
+                    "pos": {
+                        "x": 115.55,
+                        "y": 126.25
+                    },
+                    "uuid": "940df2fb-3346-487b-ab2c-b0924c04d23e"
+                },
+                {
+                    "description": "Pad 22 [/QSPI_D2] of U5 on F.Cu",
+                    "pos": {
+                        "x": 115.1,
+                        "y": 125.3
+                    },
+                    "uuid": "2969094b-8672-4684-9b67-4783e9113e4a"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_over_copper"
+        }
+    ]
+}

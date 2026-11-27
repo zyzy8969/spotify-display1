@@ -1,0 +1,93 @@
+{
+  "analyzer_type": "thermal",
+  "schema_version": "1.4.0",
+  "inputs": {
+    "source_files": [
+      ".pcba-workflow\\05-pcba-review\\analysis\\schematic.json",
+      ".pcba-workflow\\05-pcba-review\\analysis\\pcb.json"
+    ],
+    "source_hashes": {
+      ".pcba-workflow\\05-pcba-review\\analysis\\schematic.json": "1fc562a4f9da3cc74af2d6cf032725c9102cb3cd584f145133c12e7b5546f58e",
+      ".pcba-workflow\\05-pcba-review\\analysis\\pcb.json": "1d17e906f7e920c673634575db05c23224af22bd9cd0a2418e3e416e3be74d33"
+    },
+    "run_id": "20261126T232218Z-bbf7f7",
+    "config_hash": null,
+    "upstream_artifacts": {
+      "schematic": {
+        "path": ".pcba-workflow\\05-pcba-review\\analysis\\schematic.json",
+        "sha256": "1fc562a4f9da3cc74af2d6cf032725c9102cb3cd584f145133c12e7b5546f58e",
+        "schema_version": "1.4.0",
+        "run_id": "20261126T232218Z-bbf7f7"
+      },
+      "pcb": {
+        "path": ".pcba-workflow\\05-pcba-review\\analysis\\pcb.json",
+        "sha256": "1d17e906f7e920c673634575db05c23224af22bd9cd0a2418e3e416e3be74d33",
+        "schema_version": "1.4.0",
+        "run_id": "20261126T232218Z-bbf7f7"
+      }
+    }
+  },
+  "compat": {
+    "minimum_consumer_version": "1.4.0",
+    "deprecated_fields": [],
+    "experimental_fields": []
+  },
+  "diagnostics": [],
+  "summary": {
+    "total_findings": 0,
+    "components_assessed": 0,
+    "components_skipped": 2,
+    "active": 0,
+    "suppressed": 0,
+    "by_severity": {
+      "error": 0,
+      "warning": 0,
+      "info": 0
+    },
+    "thermal_score": null,
+    "skipped_reason": "No components had quantifiable power dissipation data (missing MPNs or no datasheet extraction cache)",
+    "total_board_dissipation_w": 0,
+    "components_analyzed": 0,
+    "components_above_85c": 0,
+    "components_above_tjmax": 0,
+    "ambient_c": 25.0
+  },
+  "findings": [],
+  "assessments": [],
+  "elapsed_s": 0.0,
+  "skipped_components": [
+    {
+      "ref": "U2",
+      "value": "BQ24074RGTR",
+      "reason": "no_vout"
+    },
+    {
+      "ref": "U4",
+      "value": "TPS63802DLAR",
+      "reason": "below_min_pdiss"
+    }
+  ],
+  "trust_summary": {
+    "total_findings": 0,
+    "trust_level": "high",
+    "by_confidence": {
+      "deterministic": 0,
+      "heuristic": 0,
+      "datasheet_backed": 0
+    },
+    "by_evidence_source": {
+      "datasheet": 0,
+      "topology": 0,
+      "heuristic_rule": 0,
+      "symbol_footprint": 0,
+      "bom": 0,
+      "geometry": 0,
+      "api_lookup": 0
+    },
+    "provenance_coverage_pct": null
+  },
+  "capability_mode_ref": {
+    "source": "analysis/capability_mode.json",
+    "run_id": "20261126T232218Z-bbf7f7"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "schematic-visual-audit-v1",
+  "status": "PASS",
+  "source_type": "KiCad 10 schematic, generated",
+  "adapter": "tools/gen_schematic.py (netlist) -> tools/gen_schematic_humanized.py (layout); kicad-cli sch export netlist --format kicadxml; compare_connectivity.py",
+  "authoritative_sources": ["hardware/pcb/tools/gen_schematic.py", "hardware/pcb/tools/gen_schematic_humanized.py", "hardware/pcb/spotify_display.kicad_sch"],
+  "baseline_connectivity": ".pcba-workflow/01-netlist-like/baseline.xml (62 components, 71 nets)",
+  "final_connectivity": ".pcba-workflow/02-humanized/after.xml (62 components, 71 nets)",
+  "connectivity_result": "PASS",
+  "connectivity_note": "Exact match on 242 net pin memberships after one intended rename: power rails /3V3 /GND /VBAT /VBUS /VSYS became global power-symbol nets 3V3 GND VBAT VBUS VSYS. Raw comparison lists only those 5 renames.",
+  "erc_or_lint": {"before": "87 pin_to_pin warnings + 1 lib_symbol_mismatch, 0 errors", "after": "87 pin_to_pin warnings + 1 lib_symbol_mismatch, 0 errors (unchanged)"},
+  "protected_artifacts_unchanged": true,
+  "protected_artifacts_note": "No .kicad_pcb existed before this stage.",
+  "sheets": [{"name": "Spotify Display V2 board (single A2 sheet, 8 functional blocks)", "full_page_render": ".pcba-workflow/02-humanized/schematic-humanized.png", "status": "PASS"}],
+  "dense_crops": [
+    {"region": "USB-C J1 + ESD U1 (paired D+/D- rows)", "render": ".pcba-workflow/02-humanized/crop_usb.png", "status": "PASS"},
+    {"region": "Charger U2 ladder + fuel gauge U3 pull-ups", "render": ".pcba-workflow/02-humanized/crop_charger.png", "status": "PASS"},
+    {"region": "Buck-boost U4, L1 jogs, FB divider, SW1", "render": ".pcba-workflow/02-humanized/crop_buck.png", "status": "PASS"},
+    {"region": "ESP32 module U5 support (EN RC, USB series R, BOOT)", "render": ".pcba-workflow/02-humanized/crop_mcu.png", "status": "PASS"},
+    {"region": "Row 1 after fixes", "render": ".pcba-workflow/02-humanized/crop_row1.png", "status": "PASS"},
+    {"region": "Row 2-3 after fixes", "render": ".pcba-workflow/02-humanized/crop_row2.png", "status": "PASS"}
+  ],
+  "remaining_limitations": [
+    "Module, panel FPC and SD NAND signals cross blocks by net label (by design: long connections).",
+    "U4 is drawn rotated 90 degrees; its top GND pin uses an upward GND symbol.",
+    "Readability only: this is not circuit approval (circuit gate is separate)."
+  ],
+  "final_snapshot": ".pcba-workflow/02-humanized/schematic-humanized.pdf"
+}

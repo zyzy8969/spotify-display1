@@ -1,0 +1,2 @@
+Baseline: 62 components, 72 nets; Final: 62 components, 72 nets
+PASS: connectivity matches exactly (247 net pin memberships).

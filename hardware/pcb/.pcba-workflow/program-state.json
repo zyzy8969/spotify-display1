@@ -1,0 +1,84 @@
+{
+  "schema": "pcba-program-state-v1",
+  "project_id": "Spotify Display V2 keychain",
+  "updated_at": "2026-11-27T00:12:06.763809+00:00",
+  "stages": {
+    "product_definition": {
+      "status": "USER_REVIEW",
+      "evidence": [
+        "hardware/pcb/README.md (owner answers 2026-11-25; cost target and quantity not recorded)"
+      ]
+    },
+    "sourcing": {
+      "status": "BLOCKED",
+      "evidence": [
+        "bom/bom.csv 2026-11-26: 30/31 lines with MPN+LCSC; open: J3 connector TBD, U6 CSNP4GCR01-AMW 0 stock (consign), datasheets not synced"
+      ]
+    },
+    "circuit": {
+      "status": "BLOCKED",
+      "evidence": []
+    },
+    "schematic_visual": {
+      "status": "PASS",
+      "evidence": [
+        ".pcba-workflow/schematic-visual-audit.json"
+      ]
+    },
+    "placement": {
+      "status": "BLOCKED",
+      "evidence": [
+        "requires sourcing PASS; candidate placement in .pcba-workflow/03-arch-layout"
+      ]
+    },
+    "routing": {
+      "status": "BLOCKED",
+      "evidence": [
+        "candidate routed: 0 unconnected, 0 real DRC; EMC/plane findings open; upstream gates not PASS"
+      ]
+    },
+    "manufacturing_release": {
+      "status": "BLOCKED",
+      "evidence": [
+        "draft outputs only; no MPNs, no fiducials, CPL origin not set"
+      ]
+    },
+    "assembly_placement": {
+      "status": "BLOCKED",
+      "evidence": []
+    },
+    "order": {
+      "status": "BLOCKED",
+      "evidence": []
+    }
+  },
+  "artifacts": {
+    "board_variants": {
+      "v1": "spotify_display.kicad_pcb (512 MB CSNP4GCR01-AMW)",
+      "v2": "spotify_display_v2.kicad_pcb (2 GB MKDV16GCL-STP; same copper as v1)",
+      "microsd": "spotify_display_microsd.kicad_pcb (HRO TF-06A socket)",
+      "evidence": ".pcba-workflow/06-variants/<variant>/"
+    }
+  },
+  "risks": [],
+  "approvals": {
+    "design_critical_substitution": "PENDING",
+    "assembly_placement": "PENDING",
+    "final_price": "PENDING",
+    "payment": "PENDING"
+  },
+  "approval_evidence": {
+    "design_critical_substitution": [],
+    "assembly_placement": [],
+    "final_price": [],
+    "payment": []
+  },
+  "manual_browser_edits_present": false,
+  "invalidation_log": [
+    {
+      "date": "2026-11-26",
+      "change": "U6 footprint -> shared LGA-8_SDNAND_6.0x8.0_6.6x8.0_P1.27 (pads unchanged); v2 + microsd variants added",
+      "invalidates": "microsd placement/routing are new candidates; v1/v2 routing evidence unchanged (copper identical)"
+    }
+  ]
+}

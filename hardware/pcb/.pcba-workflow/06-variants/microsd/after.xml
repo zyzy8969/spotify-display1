@@ -1,0 +1,2837 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<export version="E">
+  <design>
+    <source>C:\Users\Zyan\Desktop\spotify-display1\hardware\pcb\spotify_display_microsd.kicad_sch</source>
+    <date>2026-11-26T19:04:56</date>
+    <tool>Eeschema 10.0.8</tool>
+    <sheet number="1" name="/" tstamps="/">
+      <title_block>
+        <title>Spotify Display V2 board</title>
+        <company/>
+        <rev>0.2 humanized</rev>
+        <date/>
+        <source>spotify_display_microsd.kicad_sch</source>
+        <comment number="1" value="Drawn by tools/gen_schematic_humanized.py from the gen_schematic.py netlist"/>
+        <comment number="2" value="Power flows left to right on the top row; MCU, panel, storage and LED below"/>
+        <comment number="3" value="Variant: microSD card socket"/>
+        <comment number="4" value=""/>
+        <comment number="5" value=""/>
+        <comment number="6" value=""/>
+        <comment number="7" value=""/>
+        <comment number="8" value=""/>
+        <comment number="9" value=""/>
+      </title_block>
+    </sheet>
+  </design>
+  <components>
+    <comp ref="C1">
+      <value>4.7uF</value>
+      <footprint>Capacitor_SMD:C_0603_1608Metric</footprint>
+      <fields>
+        <field name="MPN">CL10A475KA8NQNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C69335</field>
+        <field name="BOM Comments">25 V X5R: VBUS input must survive a bad charger (U2 IN is rated 28 V)</field>
+        <field name="Footprint">Capacitor_SMD:C_0603_1608Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL10A475KA8NQNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C69335"/>
+      <property name="BOM Comments" value="25 V X5R: VBUS input must survive a bad charger (U2 IN is rated 28 V)"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>75cd36c2-047a-4357-8b72-b4941adb1d62</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C2">
+      <value>4.7uF</value>
+      <footprint>Capacitor_SMD:C_0603_1608Metric</footprint>
+      <fields>
+        <field name="MPN">CL10A475KA8NQNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C69335</field>
+        <field name="BOM Comments">25 V X5R: VBUS input must survive a bad charger (U2 IN is rated 28 V)</field>
+        <field name="Footprint">Capacitor_SMD:C_0603_1608Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL10A475KA8NQNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C69335"/>
+      <property name="BOM Comments" value="25 V X5R: VBUS input must survive a bad charger (U2 IN is rated 28 V)"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>e4cd03f5-21aa-4ea3-98f5-9231a3ad6967</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C3">
+      <value>4.7uF</value>
+      <footprint>Capacitor_SMD:C_0603_1608Metric</footprint>
+      <fields>
+        <field name="MPN">CL10A475KA8NQNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C69335</field>
+        <field name="BOM Comments">25 V X5R: VBUS input must survive a bad charger (U2 IN is rated 28 V)</field>
+        <field name="Footprint">Capacitor_SMD:C_0603_1608Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL10A475KA8NQNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C69335"/>
+      <property name="BOM Comments" value="25 V X5R: VBUS input must survive a bad charger (U2 IN is rated 28 V)"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>bbfcdebf-8c70-4cfc-a51f-2b92a6921c51</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C4">
+      <value>1uF</value>
+      <footprint>Capacitor_SMD:C_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">CL05A105KA5NQNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C52923</field>
+        <field name="Footprint">Capacitor_SMD:C_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL05A105KA5NQNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C52923"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>5fb868b4-a7b6-402b-9111-4fe5efadf199</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C5">
+      <value>10uF</value>
+      <footprint>Capacitor_SMD:C_0603_1608Metric</footprint>
+      <fields>
+        <field name="MPN">CL10A106KP8NNNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C19702</field>
+        <field name="Footprint">Capacitor_SMD:C_0603_1608Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL10A106KP8NNNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C19702"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>92dbe5c2-57f6-40ec-817e-1cc98055ffb9</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C6">
+      <value>22uF</value>
+      <footprint>Capacitor_SMD:C_0603_1608Metric</footprint>
+      <fields>
+        <field name="MPN">CL10A226MQ8NRNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C59461</field>
+        <field name="BOM Comments">0603 22 uF keeps ~40% at 3.3 V DC bias; consider 0805 next revision</field>
+        <field name="Footprint">Capacitor_SMD:C_0603_1608Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL10A226MQ8NRNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C59461"/>
+      <property name="BOM Comments" value="0603 22 uF keeps ~40% at 3.3 V DC bias; consider 0805 next revision"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>76adb68f-869c-4183-86e8-761ead8b1da9</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C7">
+      <value>22uF</value>
+      <footprint>Capacitor_SMD:C_0603_1608Metric</footprint>
+      <fields>
+        <field name="MPN">CL10A226MQ8NRNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C59461</field>
+        <field name="BOM Comments">0603 22 uF keeps ~40% at 3.3 V DC bias; consider 0805 next revision</field>
+        <field name="Footprint">Capacitor_SMD:C_0603_1608Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL10A226MQ8NRNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C59461"/>
+      <property name="BOM Comments" value="0603 22 uF keeps ~40% at 3.3 V DC bias; consider 0805 next revision"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>879d5ccb-3c97-4107-b89d-813c938ec381</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C8">
+      <value>1uF</value>
+      <footprint>Capacitor_SMD:C_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">CL05A105KA5NQNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C52923</field>
+        <field name="Footprint">Capacitor_SMD:C_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL05A105KA5NQNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C52923"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>b1c6e8e8-b976-42bf-87f3-04fe0f25986d</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C9">
+      <value>22uF</value>
+      <footprint>Capacitor_SMD:C_0603_1608Metric</footprint>
+      <fields>
+        <field name="MPN">CL10A226MQ8NRNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C59461</field>
+        <field name="BOM Comments">0603 22 uF keeps ~40% at 3.3 V DC bias; consider 0805 next revision</field>
+        <field name="Footprint">Capacitor_SMD:C_0603_1608Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL10A226MQ8NRNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C59461"/>
+      <property name="BOM Comments" value="0603 22 uF keeps ~40% at 3.3 V DC bias; consider 0805 next revision"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>237218e9-498c-440b-8dd2-8446270fa296</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C10">
+      <value>100nF</value>
+      <footprint>Capacitor_SMD:C_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">CL05B104KO5NNNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C1525</field>
+        <field name="Footprint">Capacitor_SMD:C_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL05B104KO5NNNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C1525"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>cf712dcf-a513-4fb2-8b49-728d03c24be0</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C11">
+      <value>100nF</value>
+      <footprint>Capacitor_SMD:C_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">CL05B104KO5NNNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C1525</field>
+        <field name="Footprint">Capacitor_SMD:C_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL05B104KO5NNNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C1525"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>7ae4b007-8172-4453-9e66-981a76fbc93e</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C12">
+      <value>10uF</value>
+      <footprint>Capacitor_SMD:C_0603_1608Metric</footprint>
+      <fields>
+        <field name="MPN">CL10A106KP8NNNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C19702</field>
+        <field name="Footprint">Capacitor_SMD:C_0603_1608Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL10A106KP8NNNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C19702"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>ec569d22-b4ed-4a81-acf4-a54e1c21ba08</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C13">
+      <value>100nF</value>
+      <footprint>Capacitor_SMD:C_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">CL05B104KO5NNNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C1525</field>
+        <field name="Footprint">Capacitor_SMD:C_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL05B104KO5NNNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C1525"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>d6b46d0d-d64c-4269-89d7-073c38165273</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C14">
+      <value>10uF</value>
+      <footprint>Capacitor_SMD:C_0603_1608Metric</footprint>
+      <fields>
+        <field name="MPN">CL10A106KP8NNNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C19702</field>
+        <field name="Footprint">Capacitor_SMD:C_0603_1608Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL10A106KP8NNNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C19702"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>eb7f234c-6ff4-46d9-8b26-03df3bb7ffdb</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="C15">
+      <value>1uF</value>
+      <footprint>Capacitor_SMD:C_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">CL05A105KA5NQNC</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C52923</field>
+        <field name="Footprint">Capacitor_SMD:C_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="C" description="Unpolarized capacitor"/>
+      <property name="MPN" value="CL05A105KA5NQNC"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C52923"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="cap capacitor"/>
+      <property name="ki_fp_filters" value="C_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>63b22194-a8aa-4b7e-a381-10a956f2084f</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="D1">
+      <value>WS2812B-2020</value>
+      <footprint>LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm</footprint>
+      <fields>
+        <field name="MPN">WS2812B-2020-V6</field>
+        <field name="Manufacturer">Worldsemi</field>
+        <field name="LCSC">C52917434</field>
+        <field name="BOM Comments">WS2812B-2020 (C965555) is out of stock; V6 is the same 2020 package. Check VDD min vs 3.3 V</field>
+        <field name="Footprint">LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="LED" part="WS2812B-2020" description="RGB LED with integrated controller, 2.0 x 2.0 mm, 12 mA"/>
+      <property name="MPN" value="WS2812B-2020-V6"/>
+      <property name="Manufacturer" value="Worldsemi"/>
+      <property name="LCSC" value="C52917434"/>
+      <property name="BOM Comments" value="WS2812B-2020 (C965555) is out of stock; V6 is the same 2020 package. Check VDD min vs 3.3 V"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="RGB LED NeoPixel Nano addressable"/>
+      <property name="ki_fp_filters" value="LED*WS2812*-2020_PLCC4*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>2f44514d-ad31-4587-b29a-b02792bcaece</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="3"/>
+            <pin num="4"/>
+            <pin num="2"/>
+            <pin num="1"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="J1">
+      <value>TYPE-C-31-M-12</value>
+      <footprint>spotify_display:USB-C_SMD-TYPE-C-31-M-12_1</footprint>
+      <fields>
+        <field name="MPN">TYPE-C-31-M-12</field>
+        <field name="Manufacturer">Korean Hroparts Elec</field>
+        <field name="LCSC">C165948</field>
+        <field name="Footprint">spotify_display:USB-C_SMD-TYPE-C-31-M-12_1</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="spotify_display" part="TYPE-C-31-M-12" description=""/>
+      <property name="MPN" value="TYPE-C-31-M-12"/>
+      <property name="Manufacturer" value="Korean Hroparts Elec"/>
+      <property name="LCSC" value="C165948"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="USB Connectors"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>74f84281-c759-4254-a58e-ab867c1738db</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="A1B12"/>
+            <pin num="A4B9"/>
+            <pin num="B8"/>
+            <pin num="A5"/>
+            <pin num="B7"/>
+            <pin num="A6"/>
+            <pin num="A7"/>
+            <pin num="B6"/>
+            <pin num="A8"/>
+            <pin num="B5"/>
+            <pin num="B4A9"/>
+            <pin num="B1A12"/>
+            <pin num="4"/>
+            <pin num="3"/>
+            <pin num="2"/>
+            <pin num="1"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="J2">
+      <value>Battery S2B-PH-SM4-TB (JST PH 2.0)</value>
+      <footprint>Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal</footprint>
+      <fields>
+        <field name="MPN">S2B-PH-SM4-TB(LF)(SN)</field>
+        <field name="Manufacturer">JST</field>
+        <field name="LCSC">C295747</field>
+        <field name="BOM Comments">Check the cell's lead polarity against pin 1 = VBAT before plugging in</field>
+        <field name="Footprint">Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Connector_Generic" part="Conn_01x02" description="Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"/>
+      <property name="MPN" value="S2B-PH-SM4-TB(LF)(SN)"/>
+      <property name="Manufacturer" value="JST"/>
+      <property name="LCSC" value="C295747"/>
+      <property name="BOM Comments" value="Check the cell's lead polarity against pin 1 = VBAT before plugging in"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="connector"/>
+      <property name="ki_fp_filters" value="Connector*:*_1x??_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>3c43bb9e-83b0-4eca-8ff2-9287f2fc9587</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="J3">
+      <value>AMOLED FPC 24p 0.3mm ZIF (part TBD)</value>
+      <footprint>spotify_display:FPC-24P_P0.30mm_ZIF_PLACEHOLDER</footprint>
+      <fields>
+        <field name="BOM Comments">TBD: copy the 24-pin 0.3 mm FPC connector on the OSPTEK demo kit board</field>
+        <field name="Footprint">spotify_display:FPC-24P_P0.30mm_ZIF_PLACEHOLDER</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Connector_Generic" part="Conn_01x24" description="Generic connector, single row, 01x24, script generated (kicad-library-utils/schlib/autogen/connector/)"/>
+      <property name="BOM Comments" value="TBD: copy the 24-pin 0.3 mm FPC connector on the OSPTEK demo kit board"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="connector"/>
+      <property name="ki_fp_filters" value="Connector*:*_1x??_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>da95397f-a033-4e98-9424-84f200c9969f</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+            <pin num="3"/>
+            <pin num="4"/>
+            <pin num="5"/>
+            <pin num="6"/>
+            <pin num="7"/>
+            <pin num="8"/>
+            <pin num="9"/>
+            <pin num="10"/>
+            <pin num="11"/>
+            <pin num="12"/>
+            <pin num="13"/>
+            <pin num="14"/>
+            <pin num="15"/>
+            <pin num="16"/>
+            <pin num="17"/>
+            <pin num="18"/>
+            <pin num="19"/>
+            <pin num="20"/>
+            <pin num="21"/>
+            <pin num="22"/>
+            <pin num="23"/>
+            <pin num="24"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="J4">
+      <value>TF-06A microSD (push-pull)</value>
+      <footprint>spotify_display:TF-SMD_TF-06A</footprint>
+      <fields>
+        <field name="MPN">TF-06A</field>
+        <field name="Manufacturer">Korean Hroparts Elec</field>
+        <field name="LCSC">C693844</field>
+        <field name="BOM Comments">Push-pull microSD socket, 1.5 mm; card enters from the right board edge, case needs a slot + finger notch</field>
+        <field name="Footprint">spotify_display:TF-SMD_TF-06A</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="spotify_display" part="TF-06A" description=""/>
+      <property name="MPN" value="TF-06A"/>
+      <property name="Manufacturer" value="Korean Hroparts Elec"/>
+      <property name="LCSC" value="C693844"/>
+      <property name="BOM Comments" value="Push-pull microSD socket, 1.5 mm; card enters from the right board edge, case needs a slot + finger notch"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="SIM Card Connectors"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>5011fe74-ace1-4b53-9254-7bd7d1df484f</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+            <pin num="3"/>
+            <pin num="4"/>
+            <pin num="5"/>
+            <pin num="6"/>
+            <pin num="7"/>
+            <pin num="8"/>
+            <pin num="G"/>
+            <pin num="10"/>
+            <pin num="11"/>
+            <pin num="12"/>
+            <pin num="13"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="L1">
+      <value>0.47uH</value>
+      <footprint>Inductor_SMD:L_1008_2520Metric</footprint>
+      <fields>
+        <field name="MPN">WIP252012P-R47ML</field>
+        <field name="Manufacturer">Samsung Electro-Mechanics</field>
+        <field name="LCSC">C964119</field>
+        <field name="BOM Comments">0.47 uH 1008, Isat 4.6 A, 21 mOhm (TPS63802 needs &gt;= 3 A)</field>
+        <field name="Footprint">Inductor_SMD:L_1008_2520Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="L" description="Inductor"/>
+      <property name="MPN" value="WIP252012P-R47ML"/>
+      <property name="Manufacturer" value="Samsung Electro-Mechanics"/>
+      <property name="LCSC" value="C964119"/>
+      <property name="BOM Comments" value="0.47 uH 1008, Isat 4.6 A, 21 mOhm (TPS63802 needs &gt;= 3 A)"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="inductor choke coil reactor magnetic"/>
+      <property name="ki_fp_filters" value="Choke_* *Coil* Inductor_* L_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>5b193f70-f85b-41d0-9cdd-e782d772ed5f</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="Q1">
+      <value>AO3401A</value>
+      <footprint>Package_TO_SOT_SMD:SOT-23</footprint>
+      <fields>
+        <field name="MPN">AO3401A</field>
+        <field name="Manufacturer">Alpha &amp; Omega Semiconductor</field>
+        <field name="LCSC">C15127</field>
+        <field name="Footprint">Package_TO_SOT_SMD:SOT-23</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Transistor_FET" part="AO3401A" description="-4.0A Id, -30V Vds, P-Channel MOSFET, SOT-23"/>
+      <property name="MPN" value="AO3401A"/>
+      <property name="Manufacturer" value="Alpha &amp; Omega Semiconductor"/>
+      <property name="LCSC" value="C15127"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="P-Channel MOSFET"/>
+      <property name="ki_fp_filters" value="SOT?23*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>e5627509-d224-4f0b-9d9d-cedfc13cfe83</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="3"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R1">
+      <value>5.1k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF5101TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25905</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF5101TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25905"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>c02554f0-d20e-47f9-bca2-95adfd1196a9</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R2">
+      <value>5.1k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF5101TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25905</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF5101TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25905"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>dca25cea-1265-43e5-8afb-cc55b30acc9c</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R3">
+      <value>1.5k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1501TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25867</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1501TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25867"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>790376a9-11b3-4e29-befd-6641d4f2b793</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R4">
+      <value>3.57k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">AC0402FR-073K57L</field>
+        <field name="Manufacturer">YAGEO</field>
+        <field name="LCSC">C227040</field>
+        <field name="BOM Comments">UNI-ROYAL 3.57k is out of stock</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="AC0402FR-073K57L"/>
+      <property name="Manufacturer" value="YAGEO"/>
+      <property name="LCSC" value="C227040"/>
+      <property name="BOM Comments" value="UNI-ROYAL 3.57k is out of stock"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>531df96e-43a0-4ec7-ae86-561ee3e50a71</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R5">
+      <value>3k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF3001TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25784</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF3001TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25784"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>af318f8a-6626-4ef8-b3ba-d9ef7ac7a97c</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R6">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>55e7908c-7c7c-4e20-ad2f-a362c0df02d9</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R7">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>c5555bbc-7ce7-4284-8430-dbee2c04293b</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R8">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>58c653ab-353a-4c06-a554-235db54e8bf4</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R9">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>0ac15b23-0c12-4bf4-abf1-8d7b42b1294b</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R10">
+      <value>4.7k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF4701TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25900</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF4701TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25900"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>90469562-23d4-45c1-99cc-9b20e7457205</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R11">
+      <value>4.7k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF4701TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25900</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF4701TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25900"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>248bc96d-bda6-483d-b437-95d707d98e00</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R12">
+      <value>511k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF5113TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C64042</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF5113TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C64042"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>d0a9945b-9aa8-47a0-aec6-2fa461b9077c</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R13">
+      <value>91k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF9102TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C4147</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF9102TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C4147"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>c4b0b4f6-0662-4f2b-acc7-bdf243b0c456</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R14">
+      <value>1M</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1004TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C26083</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1004TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C26083"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>ca5cd92e-3f71-45fe-b570-74d58b35184d</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R15">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>a0e69ec5-5fe1-44f2-9653-b5467790ff3b</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R16">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>42f78ac5-e712-4bdb-a89f-23af068d86d0</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R17">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>692d06b4-172b-4d86-9f06-1526c4e871b0</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R18">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>65d4fe64-8e7a-466a-94a6-4b42301e54b4</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R19">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>de7ff390-7eb5-433e-8940-c3082bb0bfe6</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R20">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>936f1c67-5be9-46fc-a421-39d64b87490d</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R21">
+      <value>10k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1002TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25744</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1002TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25744"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>eb63014c-de24-472e-81ff-738c0b1da4cc</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R22">
+      <value>100k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1003TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25741</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1003TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25741"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>57df4f15-acf3-43d7-ac28-97398928c4e9</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R23">
+      <value>33</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF330JTCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25105</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF330JTCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25105"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>aa6d3531-5dbc-44cd-ae1c-7350b33c536a</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R24">
+      <value>100k</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF1003TCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25741</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF1003TCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25741"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>f4888eba-14f0-4bc9-8c56-7867337df347</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R27">
+      <value>22</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF220JTCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25092</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF220JTCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25092"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>0fca6e6b-4e92-45f4-97ce-e8cae1b0661a</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="R28">
+      <value>22</value>
+      <footprint>Resistor_SMD:R_0402_1005Metric</footprint>
+      <fields>
+        <field name="MPN">0402WGF220JTCE</field>
+        <field name="Manufacturer">UNI-ROYAL</field>
+        <field name="LCSC">C25092</field>
+        <field name="Footprint">Resistor_SMD:R_0402_1005Metric</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Device" part="R" description="Resistor"/>
+      <property name="MPN" value="0402WGF220JTCE"/>
+      <property name="Manufacturer" value="UNI-ROYAL"/>
+      <property name="LCSC" value="C25092"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="R res resistor"/>
+      <property name="ki_fp_filters" value="R_*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>8b2f174a-58bc-4f13-ab0c-fcbdc43691f0</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="SW1">
+      <value>Power (top edge)</value>
+      <footprint>spotify_display:SW-TH_MSK12C02</footprint>
+      <fields>
+        <field name="MPN">MSK12C02</field>
+        <field name="Manufacturer">SHOU HAN</field>
+        <field name="LCSC">C431540</field>
+        <field name="BOM Comments">SMD slide switch; confirm which of pins 1-3 is common</field>
+        <field name="Footprint">spotify_display:SW-TH_MSK12C02</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="spotify_display" part="MSK12C02" description=""/>
+      <property name="MPN" value="MSK12C02"/>
+      <property name="Manufacturer" value="SHOU HAN"/>
+      <property name="LCSC" value="C431540"/>
+      <property name="BOM Comments" value="SMD slide switch; confirm which of pins 1-3 is common"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="Slide Switches"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>86383359-0710-44fb-9efd-0483600ce4cc</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+            <pin num="3"/>
+            <pin num="4"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="SW2">
+      <value>TL3340AF160QG side button (left edge)</value>
+      <footprint>spotify_display:SW-SMD_E-SWITCH_TL3340</footprint>
+      <fields>
+        <field name="MPN">TL3340AF160QG</field>
+        <field name="Manufacturer">E-Switch</field>
+        <field name="LCSC">C2886925</field>
+        <field name="BOM Comments">Low LCSC stock (801); confirm switched pads 1/3 and actuator side</field>
+        <field name="Footprint">spotify_display:SW-SMD_E-SWITCH_TL3340</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="spotify_display" part="TL3340AF160QG" description=""/>
+      <property name="MPN" value="TL3340AF160QG"/>
+      <property name="Manufacturer" value="E-Switch"/>
+      <property name="LCSC" value="C2886925"/>
+      <property name="BOM Comments" value="Low LCSC stock (801); confirm switched pads 1/3 and actuator side"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="Tactile Switches"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>cbb83f34-117f-41db-8cbb-6a0cb10f05a8</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="2"/>
+            <pin num="4"/>
+            <pin num="6"/>
+            <pin num="1"/>
+            <pin num="3"/>
+            <pin num="5"/>
+            <pin num="7"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="TP1">
+      <value>UART_TX</value>
+      <footprint>TestPoint:TestPoint_Pad_D1.0mm</footprint>
+      <fields>
+        <field name="Footprint">TestPoint:TestPoint_Pad_D1.0mm</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Connector" part="TestPoint" description="test point"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="exclude_from_bom"/>
+      <property name="ki_keywords" value="test point tp"/>
+      <property name="ki_fp_filters" value="Pin* Test*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>9a08d9c5-5590-4025-aac3-79413c096e9b</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="TP2">
+      <value>UART_RX</value>
+      <footprint>TestPoint:TestPoint_Pad_D1.0mm</footprint>
+      <fields>
+        <field name="Footprint">TestPoint:TestPoint_Pad_D1.0mm</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Connector" part="TestPoint" description="test point"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="exclude_from_bom"/>
+      <property name="ki_keywords" value="test point tp"/>
+      <property name="ki_fp_filters" value="Pin* Test*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>50dc5c93-e86f-499e-8058-567e7eb0cf63</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="TP3">
+      <value>EN</value>
+      <footprint>TestPoint:TestPoint_Pad_D1.0mm</footprint>
+      <fields>
+        <field name="Footprint">TestPoint:TestPoint_Pad_D1.0mm</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Connector" part="TestPoint" description="test point"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="exclude_from_bom"/>
+      <property name="ki_keywords" value="test point tp"/>
+      <property name="ki_fp_filters" value="Pin* Test*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>5a83e725-298a-4388-a0c8-8af759f6d94b</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="TP4">
+      <value>BTN</value>
+      <footprint>TestPoint:TestPoint_Pad_D1.0mm</footprint>
+      <fields>
+        <field name="Footprint">TestPoint:TestPoint_Pad_D1.0mm</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Connector" part="TestPoint" description="test point"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="exclude_from_bom"/>
+      <property name="ki_keywords" value="test point tp"/>
+      <property name="ki_fp_filters" value="Pin* Test*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>e8371769-82de-4870-aa7a-28fdd353ec22</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="TP5">
+      <value>3V3</value>
+      <footprint>TestPoint:TestPoint_Pad_D1.0mm</footprint>
+      <fields>
+        <field name="Footprint">TestPoint:TestPoint_Pad_D1.0mm</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Connector" part="TestPoint" description="test point"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="exclude_from_bom"/>
+      <property name="ki_keywords" value="test point tp"/>
+      <property name="ki_fp_filters" value="Pin* Test*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>c8bef3af-bff9-46df-ab99-7c240883803b</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="TP6">
+      <value>VBAT</value>
+      <footprint>TestPoint:TestPoint_Pad_D1.0mm</footprint>
+      <fields>
+        <field name="Footprint">TestPoint:TestPoint_Pad_D1.0mm</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Connector" part="TestPoint" description="test point"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="exclude_from_bom"/>
+      <property name="ki_keywords" value="test point tp"/>
+      <property name="ki_fp_filters" value="Pin* Test*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>6f6174d4-93cd-4a90-8352-ca6e214ab382</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="TP7">
+      <value>GND</value>
+      <footprint>TestPoint:TestPoint_Pad_D1.0mm</footprint>
+      <fields>
+        <field name="Footprint">TestPoint:TestPoint_Pad_D1.0mm</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Connector" part="TestPoint" description="test point"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="exclude_from_bom"/>
+      <property name="ki_keywords" value="test point tp"/>
+      <property name="ki_fp_filters" value="Pin* Test*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>0f4ecf5a-f46a-4115-88ae-1d7360fbbee9</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="U1">
+      <value>USBLC6-2SC6</value>
+      <footprint>Package_TO_SOT_SMD:SOT-23-6</footprint>
+      <fields>
+        <field name="MPN">USBLC6-2SC6</field>
+        <field name="Manufacturer">STMicroelectronics</field>
+        <field name="LCSC">C7519</field>
+        <field name="Footprint">Package_TO_SOT_SMD:SOT-23-6</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="Power_Protection" part="USBLC6-2SC6" description="Very low capacitance ESD protection diode, 2 data-line, SOT-23-6"/>
+      <property name="MPN" value="USBLC6-2SC6"/>
+      <property name="Manufacturer" value="STMicroelectronics"/>
+      <property name="LCSC" value="C7519"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="usb ethernet video"/>
+      <property name="ki_fp_filters" value="SOT?23*"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>c7ea4d87-fd74-42fc-9e3f-7134ff2618ca</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="3"/>
+            <pin num="5"/>
+            <pin num="2"/>
+            <pin num="6"/>
+            <pin num="4"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="U2">
+      <value>BQ24074RGTR</value>
+      <footprint>spotify_display:QFN-16_L3.0-W3.0-P0.50-TL-EP1.7</footprint>
+      <fields>
+        <field name="MPN">BQ24074RGTR</field>
+        <field name="Manufacturer">Texas Instruments</field>
+        <field name="LCSC">C54313</field>
+        <field name="Footprint">spotify_display:QFN-16_L3.0-W3.0-P0.50-TL-EP1.7</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="spotify_display" part="BQ24074RGTR" description="USB-Friendly Li-Ion Battery Charger and Power-Path Management IC, 10.5 V OVP, 4.3 V, -40 to 85 degC, 16-pin QFN (RGT), Green (RoHS  no SbBr)"/>
+      <property name="MPN" value="BQ24074RGTR"/>
+      <property name="Manufacturer" value="Texas Instruments"/>
+      <property name="LCSC" value="C54313"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="Battery Management ICs"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>9934061e-9105-474f-b812-f1e2bad94f95</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="13"/>
+            <pin num="12"/>
+            <pin num="15"/>
+            <pin num="16"/>
+            <pin num="1"/>
+            <pin num="2"/>
+            <pin num="3"/>
+            <pin num="10"/>
+            <pin num="11"/>
+            <pin num="9"/>
+            <pin num="7"/>
+            <pin num="6"/>
+            <pin num="5"/>
+            <pin num="14"/>
+            <pin num="4"/>
+            <pin num="17"/>
+            <pin num="8"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="U3">
+      <value>MAX17048G+T10</value>
+      <footprint>spotify_display:TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2</footprint>
+      <fields>
+        <field name="MPN">MAX17048G+T10</field>
+        <field name="Manufacturer">Analog Devices (Maxim)</field>
+        <field name="LCSC">C2682616</field>
+        <field name="BOM Comments">Low LCSC stock (595)</field>
+        <field name="Footprint">spotify_display:TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="spotify_display" part="MAX17048G+T10" description=""/>
+      <property name="MPN" value="MAX17048G+T10"/>
+      <property name="Manufacturer" value="Analog Devices (Maxim)"/>
+      <property name="LCSC" value="C2682616"/>
+      <property name="BOM Comments" value="Low LCSC stock (595)"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="Battery Management ICs"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>13754676-afbb-47c2-8646-75c170db321f</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+            <pin num="3"/>
+            <pin num="4"/>
+            <pin num="9"/>
+            <pin num="8"/>
+            <pin num="7"/>
+            <pin num="6"/>
+            <pin num="5"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="U4">
+      <value>TPS63802DLAR</value>
+      <footprint>spotify_display:VSON-10_L3.0-W2.0-P0.50-TL</footprint>
+      <fields>
+        <field name="MPN">TPS63802DLAR</field>
+        <field name="Manufacturer">Texas Instruments</field>
+        <field name="LCSC">C2845237</field>
+        <field name="Footprint">spotify_display:VSON-10_L3.0-W2.0-P0.50-TL</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="spotify_display" part="TPS63802DLAR" description=""/>
+      <property name="MPN" value="TPS63802DLAR"/>
+      <property name="Manufacturer" value="Texas Instruments"/>
+      <property name="LCSC" value="C2845237"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <property name="ki_keywords" value="DC-DC Converters"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>327e05f6-a812-42ff-9ecd-afdbfbb346a6</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+            <pin num="3"/>
+            <pin num="4"/>
+            <pin num="5"/>
+            <pin num="10"/>
+            <pin num="9"/>
+            <pin num="8"/>
+            <pin num="7"/>
+            <pin num="6"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="U5">
+      <value>ESP32-S3-WROOM-2-N32R16V</value>
+      <footprint>spotify_display:WIRELM-SMD_L25.5-W18.0-P1.27_ESP32-S3-WROOM-2-N32R16V</footprint>
+      <fields>
+        <field name="MPN">ESP32-S3-WROOM-2-N32R16V</field>
+        <field name="Manufacturer">Espressif</field>
+        <field name="LCSC">C42417293</field>
+        <field name="BOM Comments">Low LCSC stock (302); also at DigiKey</field>
+        <field name="Footprint">spotify_display:WIRELM-SMD_L25.5-W18.0-P1.27_ESP32-S3-WROOM-2-N32R16V</field>
+        <field name="Datasheet"/>
+        <field name="Description"/>
+      </fields>
+      <libsource lib="spotify_display" part="ESP32-S3-WROOM-2-N32R16V" description=""/>
+      <property name="MPN" value="ESP32-S3-WROOM-2-N32R16V"/>
+      <property name="Manufacturer" value="Espressif"/>
+      <property name="LCSC" value="C42417293"/>
+      <property name="BOM Comments" value="Low LCSC stock (302); also at DigiKey"/>
+      <property name="Sheetname" value="Root"/>
+      <property name="Sheetfile" value="spotify_display_microsd.kicad_sch"/>
+      <sheetpath names="/" tstamps="/"/>
+      <tstamps>5fd4a1c6-2970-48b1-a24c-dd6ac67f21f0</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="1"/>
+            <pin num="2"/>
+            <pin num="3"/>
+            <pin num="4"/>
+            <pin num="5"/>
+            <pin num="6"/>
+            <pin num="7"/>
+            <pin num="8"/>
+            <pin num="9"/>
+            <pin num="10"/>
+            <pin num="11"/>
+            <pin num="12"/>
+            <pin num="13"/>
+            <pin num="14"/>
+            <pin num="15"/>
+            <pin num="16"/>
+            <pin num="17"/>
+            <pin num="18"/>
+            <pin num="19"/>
+            <pin num="20"/>
+            <pin num="21"/>
+            <pin num="41"/>
+            <pin num="40"/>
+            <pin num="39"/>
+            <pin num="38"/>
+            <pin num="37"/>
+            <pin num="36"/>
+            <pin num="35"/>
+            <pin num="34"/>
+            <pin num="33"/>
+            <pin num="32"/>
+            <pin num="31"/>
+            <pin num="30"/>
+            <pin num="29"/>
+            <pin num="28"/>
+            <pin num="27"/>
+            <pin num="26"/>
+            <pin num="25"/>
+            <pin num="24"/>
+            <pin num="23"/>
+            <pin num="22"/>
+          </pins>
+        </unit>
+      </units>
+    </comp>
+  </components>
+  <libparts>
+    <libpart lib="Connector" part="TestPoint">
+      <description>test point</description>
+      <footprints>
+        <fp>Pin*</fp>
+        <fp>Test*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">TP</field>
+        <field name="Value">TestPoint</field>
+        <field name="Footprint"/>
+        <field name="Datasheet"/>
+        <field name="Description">test point</field>
+      </fields>
+      <pins>
+        <pin num="1" name="1" type="passive"/>
+      </pins>
+    </libpart>
+    <libpart lib="Connector_Generic" part="Conn_01x02">
+      <description>Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)</description>
+      <footprints>
+        <fp>Connector*:*_1x??_*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">J</field>
+        <field name="Value">Conn_01x02</field>
+        <field name="Footprint"/>
+        <field name="Datasheet"/>
+        <field name="Description">Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)</field>
+      </fields>
+      <pins>
+        <pin num="1" name="Pin_1" type="passive"/>
+        <pin num="2" name="Pin_2" type="passive"/>
+      </pins>
+    </libpart>
+    <libpart lib="Connector_Generic" part="Conn_01x24">
+      <description>Generic connector, single row, 01x24, script generated (kicad-library-utils/schlib/autogen/connector/)</description>
+      <footprints>
+        <fp>Connector*:*_1x??_*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">J</field>
+        <field name="Value">Conn_01x24</field>
+        <field name="Footprint"/>
+        <field name="Datasheet"/>
+        <field name="Description">Generic connector, single row, 01x24, script generated (kicad-library-utils/schlib/autogen/connector/)</field>
+      </fields>
+      <pins>
+        <pin num="1" name="Pin_1" type="passive"/>
+        <pin num="2" name="Pin_2" type="passive"/>
+        <pin num="3" name="Pin_3" type="passive"/>
+        <pin num="4" name="Pin_4" type="passive"/>
+        <pin num="5" name="Pin_5" type="passive"/>
+        <pin num="6" name="Pin_6" type="passive"/>
+        <pin num="7" name="Pin_7" type="passive"/>
+        <pin num="8" name="Pin_8" type="passive"/>
+        <pin num="9" name="Pin_9" type="passive"/>
+        <pin num="10" name="Pin_10" type="passive"/>
+        <pin num="11" name="Pin_11" type="passive"/>
+        <pin num="12" name="Pin_12" type="passive"/>
+        <pin num="13" name="Pin_13" type="passive"/>
+        <pin num="14" name="Pin_14" type="passive"/>
+        <pin num="15" name="Pin_15" type="passive"/>
+        <pin num="16" name="Pin_16" type="passive"/>
+        <pin num="17" name="Pin_17" type="passive"/>
+        <pin num="18" name="Pin_18" type="passive"/>
+        <pin num="19" name="Pin_19" type="passive"/>
+        <pin num="20" name="Pin_20" type="passive"/>
+        <pin num="21" name="Pin_21" type="passive"/>
+        <pin num="22" name="Pin_22" type="passive"/>
+        <pin num="23" name="Pin_23" type="passive"/>
+        <pin num="24" name="Pin_24" type="passive"/>
+      </pins>
+    </libpart>
+    <libpart lib="Device" part="C">
+      <description>Unpolarized capacitor</description>
+      <footprints>
+        <fp>C_*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">C</field>
+        <field name="Value">C</field>
+        <field name="Footprint"/>
+        <field name="Datasheet"/>
+        <field name="Description">Unpolarized capacitor</field>
+      </fields>
+      <pins>
+        <pin num="1" name="" type="passive"/>
+        <pin num="2" name="" type="passive"/>
+      </pins>
+    </libpart>
+    <libpart lib="Device" part="L">
+      <description>Inductor</description>
+      <footprints>
+        <fp>Choke_*</fp>
+        <fp>*Coil*</fp>
+        <fp>Inductor_*</fp>
+        <fp>L_*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">L</field>
+        <field name="Value">L</field>
+        <field name="Footprint"/>
+        <field name="Datasheet"/>
+        <field name="Description">Inductor</field>
+      </fields>
+      <pins>
+        <pin num="1" name="1" type="passive"/>
+        <pin num="2" name="2" type="passive"/>
+      </pins>
+    </libpart>
+    <libpart lib="Device" part="R">
+      <description>Resistor</description>
+      <footprints>
+        <fp>R_*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">R</field>
+        <field name="Value">R</field>
+        <field name="Footprint"/>
+        <field name="Datasheet"/>
+        <field name="Description">Resistor</field>
+      </fields>
+      <pins>
+        <pin num="1" name="" type="passive"/>
+        <pin num="2" name="" type="passive"/>
+      </pins>
+    </libpart>
+    <libpart lib="LED" part="WS2812B-2020">
+      <description>RGB LED with integrated controller, 2.0 x 2.0 mm, 12 mA</description>
+      <docs>https://cdn-shop.adafruit.com/product-files/4684/4684_WS2812B-2020_V1.3_EN.pdf</docs>
+      <footprints>
+        <fp>LED*WS2812*-2020_PLCC4*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">D</field>
+        <field name="Value">WS2812B-2020</field>
+        <field name="Footprint">LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm</field>
+        <field name="Datasheet">https://cdn-shop.adafruit.com/product-files/4684/4684_WS2812B-2020_V1.3_EN.pdf</field>
+        <field name="Description">RGB LED with integrated controller, 2.0 x 2.0 mm, 12 mA</field>
+      </fields>
+      <pins>
+        <pin num="1" name="DOUT" type="output"/>
+        <pin num="2" name="VSS" type="power_in"/>
+        <pin num="3" name="DIN" type="input"/>
+        <pin num="4" name="VDD" type="power_in"/>
+      </pins>
+    </libpart>
+    <libpart lib="Power_Protection" part="USBLC6-2SC6">
+      <description>Very low capacitance ESD protection diode, 2 data-line, SOT-23-6</description>
+      <docs>https://www.st.com/resource/en/datasheet/usblc6-2.pdf</docs>
+      <footprints>
+        <fp>SOT?23*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">U</field>
+        <field name="Value">USBLC6-2SC6</field>
+        <field name="Footprint">Package_TO_SOT_SMD:SOT-23-6</field>
+        <field name="Datasheet">https://www.st.com/resource/en/datasheet/usblc6-2.pdf</field>
+        <field name="Description">Very low capacitance ESD protection diode, 2 data-line, SOT-23-6</field>
+      </fields>
+      <pins>
+        <pin num="1" name="I/O1" type="passive"/>
+        <pin num="2" name="GND" type="passive"/>
+        <pin num="3" name="I/O2" type="passive"/>
+        <pin num="4" name="I/O2" type="passive"/>
+        <pin num="5" name="VBUS" type="passive"/>
+        <pin num="6" name="I/O1" type="passive"/>
+      </pins>
+    </libpart>
+    <libpart lib="Transistor_FET" part="AO3401A">
+      <description>-4.0A Id, -30V Vds, P-Channel MOSFET, SOT-23</description>
+      <docs>http://www.aosmd.com/pdfs/datasheet/AO3401A.pdf</docs>
+      <footprints>
+        <fp>SOT?23*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">Q</field>
+        <field name="Value">AO3401A</field>
+        <field name="Footprint">Package_TO_SOT_SMD:SOT-23</field>
+        <field name="Datasheet">http://www.aosmd.com/pdfs/datasheet/AO3401A.pdf</field>
+        <field name="Description">-4.0A Id, -30V Vds, P-Channel MOSFET, SOT-23</field>
+      </fields>
+      <pins>
+        <pin num="1" name="G" type="input"/>
+        <pin num="2" name="S" type="passive"/>
+        <pin num="3" name="D" type="passive"/>
+      </pins>
+    </libpart>
+    <libpart lib="spotify_display" part="BQ24074RGTR">
+      <description>USB-Friendly Li-Ion Battery Charger and Power-Path Management IC, 10.5 V OVP, 4.3 V, -40 to 85 degC, 16-pin QFN (RGT), Green (RoHS  no SbBr)</description>
+      <docs>https://lcsc.com/product-detail/PMIC-Battery-Management_TI_BQ24074RGTR_BQ24074RGTR_C54313.html</docs>
+      <fields>
+        <field name="Reference">U</field>
+        <field name="Value">BQ24074RGTR</field>
+        <field name="Footprint">spotify_display:QFN-16_L3.0-W3.0-P0.50-TL-EP1.7</field>
+        <field name="Datasheet">https://lcsc.com/product-detail/PMIC-Battery-Management_TI_BQ24074RGTR_BQ24074RGTR_C54313.html</field>
+        <field name="Description">USB-Friendly Li-Ion Battery Charger and Power-Path Management IC, 10.5 V OVP, 4.3 V, -40 to 85 degC, 16-pin QFN (RGT), Green (RoHS  no SbBr)</field>
+        <field name="Manufacturer">TI(德州仪器)</field>
+        <field name="MPN">BQ24074RGTR</field>
+        <field name="LCSC Part">C54313</field>
+      </fields>
+      <pins>
+        <pin num="1" name="TS" type="unspecified"/>
+        <pin num="2" name="BAT" type="power_in"/>
+        <pin num="3" name="BAT" type="power_in"/>
+        <pin num="4" name="~{CE}" type="unspecified"/>
+        <pin num="5" name="EN2" type="unspecified"/>
+        <pin num="6" name="EN1" type="unspecified"/>
+        <pin num="7" name="~{PGOOD}" type="unspecified"/>
+        <pin num="8" name="VSS" type="power_in"/>
+        <pin num="9" name="~{CHG}" type="unspecified"/>
+        <pin num="10" name="OUT" type="power_in"/>
+        <pin num="11" name="OUT" type="power_in"/>
+        <pin num="12" name="ILIM" type="unspecified"/>
+        <pin num="13" name="IN" type="power_in"/>
+        <pin num="14" name="TMR" type="unspecified"/>
+        <pin num="15" name="ITERM" type="unspecified"/>
+        <pin num="16" name="ISET" type="unspecified"/>
+        <pin num="17" name="EP" type="power_in"/>
+      </pins>
+    </libpart>
+    <libpart lib="spotify_display" part="ESP32-S3-WROOM-2-N32R16V">
+      <docs>https://www.lcsc.com/datasheet/C42417293.pdf</docs>
+      <fields>
+        <field name="Reference">U</field>
+        <field name="Value">ESP32-S3-WROOM-2-N32R16V</field>
+        <field name="Footprint">spotify_display:WIRELM-SMD_L25.5-W18.0-P1.27_ESP32-S3-WROOM-2-N32R16V</field>
+        <field name="Datasheet">https://www.lcsc.com/datasheet/C42417293.pdf</field>
+        <field name="Description"/>
+        <field name="Manufacturer">ESPRESSIF(乐鑫)</field>
+        <field name="MPN">ESP32-S3-WROOM-2-N32R16V</field>
+        <field name="LCSC Part">C42417293</field>
+      </fields>
+      <pins>
+        <pin num="1" name="GND" type="unspecified"/>
+        <pin num="2" name="3V3" type="unspecified"/>
+        <pin num="3" name="EN" type="unspecified"/>
+        <pin num="4" name="IO4" type="unspecified"/>
+        <pin num="5" name="IO5" type="unspecified"/>
+        <pin num="6" name="IO6" type="unspecified"/>
+        <pin num="7" name="IO7" type="unspecified"/>
+        <pin num="8" name="IO15" type="unspecified"/>
+        <pin num="9" name="IO16" type="unspecified"/>
+        <pin num="10" name="IO17" type="unspecified"/>
+        <pin num="11" name="IO18" type="unspecified"/>
+        <pin num="12" name="IO8" type="unspecified"/>
+        <pin num="13" name="IO19" type="unspecified"/>
+        <pin num="14" name="IO20" type="unspecified"/>
+        <pin num="15" name="IO3" type="unspecified"/>
+        <pin num="16" name="IO46" type="unspecified"/>
+        <pin num="17" name="IO9" type="unspecified"/>
+        <pin num="18" name="IO10" type="unspecified"/>
+        <pin num="19" name="IO11" type="unspecified"/>
+        <pin num="20" name="IO12" type="unspecified"/>
+        <pin num="21" name="IO13" type="unspecified"/>
+        <pin num="22" name="IO14" type="unspecified"/>
+        <pin num="23" name="IO21" type="unspecified"/>
+        <pin num="24" name="IO47" type="unspecified"/>
+        <pin num="25" name="IO48" type="unspecified"/>
+        <pin num="26" name="IO45" type="unspecified"/>
+        <pin num="27" name="IO0" type="unspecified"/>
+        <pin num="28" name="NC" type="unspecified"/>
+        <pin num="29" name="NC" type="unspecified"/>
+        <pin num="30" name="NC" type="unspecified"/>
+        <pin num="31" name="IO38" type="unspecified"/>
+        <pin num="32" name="IO39" type="unspecified"/>
+        <pin num="33" name="IO40" type="unspecified"/>
+        <pin num="34" name="IO41" type="unspecified"/>
+        <pin num="35" name="IO42" type="unspecified"/>
+        <pin num="36" name="RXD0" type="unspecified"/>
+        <pin num="37" name="TXD0" type="unspecified"/>
+        <pin num="38" name="IO2" type="unspecified"/>
+        <pin num="39" name="IO1" type="unspecified"/>
+        <pin num="40" name="GND" type="unspecified"/>
+        <pin num="41" name="EPAD" type="unspecified"/>
+      </pins>
+    </libpart>
+    <libpart lib="spotify_display" part="MAX17048G+T10">
+      <docs>https://www.lcsc.com/datasheet/C2682616.pdf</docs>
+      <fields>
+        <field name="Reference">U</field>
+        <field name="Value">MAX17048G+T10</field>
+        <field name="Footprint">spotify_display:TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2</field>
+        <field name="Datasheet">https://www.lcsc.com/datasheet/C2682616.pdf</field>
+        <field name="Description"/>
+        <field name="Manufacturer">ADI(亚德诺)/MAXIM(美信)</field>
+        <field name="MPN">MAX17048G+T10</field>
+        <field name="LCSC Part">C2682616</field>
+      </fields>
+      <pins>
+        <pin num="1" name="CTG" type="unspecified"/>
+        <pin num="2" name="CELL" type="unspecified"/>
+        <pin num="3" name="VDD" type="unspecified"/>
+        <pin num="4" name="GND" type="unspecified"/>
+        <pin num="5" name="~{ALRT}" type="unspecified"/>
+        <pin num="6" name="QSTRT" type="unspecified"/>
+        <pin num="7" name="SCL" type="unspecified"/>
+        <pin num="8" name="SDA" type="unspecified"/>
+        <pin num="9" name="EP" type="unspecified"/>
+      </pins>
+    </libpart>
+    <libpart lib="spotify_display" part="MSK12C02">
+      <docs>https://lcsc.com/product-detail/Toggle-Switches_SHOU-HAN-MSK12C02_C431540.html</docs>
+      <fields>
+        <field name="Reference">SW</field>
+        <field name="Value">MSK12C02</field>
+        <field name="Footprint">spotify_display:SW-TH_MSK12C02</field>
+        <field name="Datasheet">https://lcsc.com/product-detail/Toggle-Switches_SHOU-HAN-MSK12C02_C431540.html</field>
+        <field name="Description"/>
+        <field name="Manufacturer">SHOU HAN(首韩)</field>
+        <field name="MPN">MSK12C02</field>
+        <field name="LCSC Part">C431540</field>
+      </fields>
+      <pins>
+        <pin num="1" name="1" type="unspecified"/>
+        <pin num="2" name="2" type="unspecified"/>
+        <pin num="3" name="3" type="unspecified"/>
+        <pin num="4" name="4" type="unspecified"/>
+      </pins>
+    </libpart>
+    <libpart lib="spotify_display" part="TF-06A">
+      <docs>https://lcsc.com/product-detail/Card-Sockets-Connectors_Korean-Hroparts-Elec-TF-06A_C693844.html</docs>
+      <fields>
+        <field name="Reference">J</field>
+        <field name="Value">TF-06A</field>
+        <field name="Footprint">spotify_display:TF-SMD_TF-06A</field>
+        <field name="Datasheet">https://lcsc.com/product-detail/Card-Sockets-Connectors_Korean-Hroparts-Elec-TF-06A_C693844.html</field>
+        <field name="Description"/>
+        <field name="Manufacturer">Korean Hroparts Elec</field>
+        <field name="MPN">TF-06A</field>
+        <field name="LCSC Part">C693844</field>
+      </fields>
+      <pins>
+        <pin num="1" name="DAT2" type="unspecified"/>
+        <pin num="2" name="CD/DAT3" type="unspecified"/>
+        <pin num="3" name="CMD" type="unspecified"/>
+        <pin num="4" name="VDD" type="unspecified"/>
+        <pin num="5" name="CLK" type="unspecified"/>
+        <pin num="6" name="VSS" type="unspecified"/>
+        <pin num="7" name="DAT0" type="unspecified"/>
+        <pin num="8" name="DAT1" type="unspecified"/>
+        <pin num="10" name="SHELL" type="unspecified"/>
+        <pin num="11" name="SHELL" type="unspecified"/>
+        <pin num="12" name="SHELL" type="unspecified"/>
+        <pin num="13" name="SHELL" type="unspecified"/>
+        <pin num="G" name="CD_SW" type="unspecified"/>
+      </pins>
+    </libpart>
+    <libpart lib="spotify_display" part="TL3340AF160QG">
+      <docs>https://www.lcsc.com/datasheet/C2886925.pdf</docs>
+      <fields>
+        <field name="Reference">SW</field>
+        <field name="Value">TL3340AF160QG</field>
+        <field name="Footprint">spotify_display:SW-SMD_E-SWITCH_TL3340</field>
+        <field name="Datasheet">https://www.lcsc.com/datasheet/C2886925.pdf</field>
+        <field name="Description"/>
+        <field name="Manufacturer">E-Switch</field>
+        <field name="MPN">TL3340AF160QG</field>
+        <field name="LCSC Part">C2886925</field>
+      </fields>
+      <pins>
+        <pin num="1" name="1" type="unspecified"/>
+        <pin num="2" name="2" type="unspecified"/>
+        <pin num="3" name="3" type="unspecified"/>
+        <pin num="4" name="4" type="unspecified"/>
+        <pin num="5" name="5" type="unspecified"/>
+        <pin num="6" name="6" type="unspecified"/>
+        <pin num="7" name="7" type="unspecified"/>
+      </pins>
+    </libpart>
+    <libpart lib="spotify_display" part="TPS63802DLAR">
+      <docs>https://www.lcsc.com/datasheet/C2845237.pdf</docs>
+      <fields>
+        <field name="Reference">U</field>
+        <field name="Value">TPS63802DLAR</field>
+        <field name="Footprint">spotify_display:VSON-10_L3.0-W2.0-P0.50-TL</field>
+        <field name="Datasheet">https://www.lcsc.com/datasheet/C2845237.pdf</field>
+        <field name="Description"/>
+        <field name="Manufacturer">TI(德州仪器)</field>
+        <field name="MPN">TPS63802DLAR</field>
+        <field name="LCSC Part">C2845237</field>
+      </fields>
+      <pins>
+        <pin num="1" name="EN" type="unspecified"/>
+        <pin num="2" name="MODE" type="unspecified"/>
+        <pin num="3" name="AGND" type="unspecified"/>
+        <pin num="4" name="FB" type="unspecified"/>
+        <pin num="5" name="PG" type="unspecified"/>
+        <pin num="6" name="VOUT" type="unspecified"/>
+        <pin num="7" name="L2" type="unspecified"/>
+        <pin num="8" name="GND" type="unspecified"/>
+        <pin num="9" name="L1" type="unspecified"/>
+        <pin num="10" name="VIN" type="unspecified"/>
+      </pins>
+    </libpart>
+    <libpart lib="spotify_display" part="TYPE-C-31-M-12">
+      <docs>https://lcsc.com/product-detail/USB-Type-C_Korean-Hroparts-Elec-TYPE-C-31-M-12_C165948.html</docs>
+      <fields>
+        <field name="Reference">USBC</field>
+        <field name="Value">TYPE-C-31-M-12</field>
+        <field name="Footprint">spotify_display:USB-C_SMD-TYPE-C-31-M-12_1</field>
+        <field name="Datasheet">https://lcsc.com/product-detail/USB-Type-C_Korean-Hroparts-Elec-TYPE-C-31-M-12_C165948.html</field>
+        <field name="Description"/>
+        <field name="Manufacturer">韩国韩荣</field>
+        <field name="MPN">TYPE-C-31-M-12</field>
+        <field name="LCSC Part">C165948</field>
+      </fields>
+      <pins>
+        <pin num="1" name="EH" type="unspecified"/>
+        <pin num="2" name="EH" type="unspecified"/>
+        <pin num="3" name="EH" type="unspecified"/>
+        <pin num="4" name="EH" type="unspecified"/>
+        <pin num="A1B12" name="GND" type="unspecified"/>
+        <pin num="A4B9" name="VBUS" type="unspecified"/>
+        <pin num="A5" name="CC1" type="unspecified"/>
+        <pin num="A6" name="DP1" type="unspecified"/>
+        <pin num="A7" name="DN1" type="unspecified"/>
+        <pin num="A8" name="SBU1" type="unspecified"/>
+        <pin num="B1A12" name="GND" type="unspecified"/>
+        <pin num="B4A9" name="VBUS" type="unspecified"/>
+        <pin num="B5" name="CC2" type="unspecified"/>
+        <pin num="B6" name="DP2" type="unspecified"/>
+        <pin num="B7" name="DN2" type="unspecified"/>
+        <pin num="B8" name="SBU2" type="unspecified"/>
+      </pins>
+    </libpart>
+  </libparts>
+  <libraries>
+    <library logical="Connector">
+      <uri>${KICAD10_SYMBOL_DIR}/Connector.kicad_sym</uri>
+    </library>
+    <library logical="Connector_Generic">
+      <uri>${KICAD10_SYMBOL_DIR}/Connector_Generic.kicad_sym</uri>
+    </library>
+    <library logical="Device">
+      <uri>${KICAD10_SYMBOL_DIR}/Device.kicad_sym</uri>
+    </library>
+    <library logical="LED">
+      <uri>${KICAD10_SYMBOL_DIR}/LED.kicad_sym</uri>
+    </library>
+    <library logical="Power_Protection">
+      <uri>${KICAD10_SYMBOL_DIR}/Power_Protection.kicad_sym</uri>
+    </library>
+    <library logical="Transistor_FET">
+      <uri>${KICAD10_SYMBOL_DIR}/Transistor_FET.kicad_sym</uri>
+    </library>
+    <library logical="spotify_display">
+      <uri>${KIPRJMOD}/lib/spotify_display.kicad_sym</uri>
+    </library>
+  </libraries>
+  <nets>
+    <net code="1" name="/BTN" class="Default">
+      <node ref="R16" pin="2" pintype="passive"/>
+      <node ref="SW2" pin="1" pinfunction="1_1" pintype="unspecified"/>
+      <node ref="TP4" pin="1" pinfunction="1_1" pintype="passive"/>
+      <node ref="U5" pin="27" pinfunction="IO0_27" pintype="unspecified"/>
+    </net>
+    <net code="2" name="/BUCK_EN" class="Default">
+      <node ref="R14" pin="1" pintype="passive"/>
+      <node ref="SW1" pin="2" pinfunction="2_2" pintype="unspecified"/>
+      <node ref="U4" pin="1" pinfunction="EN_1" pintype="unspecified"/>
+    </net>
+    <net code="3" name="/CC1" class="Default">
+      <node ref="J1" pin="A5" pinfunction="CC1_A5" pintype="unspecified"/>
+      <node ref="R1" pin="1" pintype="passive"/>
+    </net>
+    <net code="4" name="/CC2" class="Default">
+      <node ref="J1" pin="B5" pinfunction="CC2_B5" pintype="unspecified"/>
+      <node ref="R2" pin="1" pintype="passive"/>
+    </net>
+    <net code="5" name="/CHG_N" class="Default">
+      <node ref="R7" pin="2" pintype="passive"/>
+      <node ref="U2" pin="9" pinfunction="~{CHG}_9" pintype="unspecified"/>
+      <node ref="U5" pin="9" pinfunction="IO16_9" pintype="unspecified"/>
+    </net>
+    <net code="6" name="/CTP_INT" class="Default">
+      <node ref="J3" pin="17" pinfunction="Pin_17_17" pintype="passive"/>
+      <node ref="U5" pin="5" pinfunction="IO5_5" pintype="unspecified"/>
+    </net>
+    <net code="7" name="/CTP_RST" class="Default">
+      <node ref="J3" pin="18" pinfunction="Pin_18_18" pintype="passive"/>
+      <node ref="U5" pin="6" pinfunction="IO6_6" pintype="unspecified"/>
+    </net>
+    <net code="8" name="/EN" class="Default">
+      <node ref="C8" pin="1" pintype="passive"/>
+      <node ref="R15" pin="2" pintype="passive"/>
+      <node ref="TP3" pin="1" pinfunction="1_1" pintype="passive"/>
+      <node ref="U5" pin="3" pinfunction="EN_3" pintype="unspecified"/>
+    </net>
+    <net code="9" name="/FB" class="Default">
+      <node ref="R12" pin="2" pintype="passive"/>
+      <node ref="R13" pin="1" pintype="passive"/>
+      <node ref="U4" pin="4" pinfunction="FB_4" pintype="unspecified"/>
+    </net>
+    <net code="10" name="/FG_ALRT" class="Default">
+      <node ref="R9" pin="2" pintype="passive"/>
+      <node ref="U3" pin="5" pinfunction="~{ALRT}_5" pintype="unspecified"/>
+      <node ref="U5" pin="4" pinfunction="IO4_4" pintype="unspecified"/>
+    </net>
+    <net code="11" name="/I2C_SCL" class="Default">
+      <node ref="J3" pin="19" pinfunction="Pin_19_19" pintype="passive"/>
+      <node ref="R11" pin="2" pintype="passive"/>
+      <node ref="U3" pin="7" pinfunction="SCL_7" pintype="unspecified"/>
+      <node ref="U5" pin="15" pinfunction="IO3_15" pintype="unspecified"/>
+    </net>
+    <net code="12" name="/I2C_SDA" class="Default">
+      <node ref="J3" pin="20" pinfunction="Pin_20_20" pintype="passive"/>
+      <node ref="R10" pin="2" pintype="passive"/>
+      <node ref="U3" pin="8" pinfunction="SDA_8" pintype="unspecified"/>
+      <node ref="U5" pin="11" pinfunction="IO18_11" pintype="unspecified"/>
+    </net>
+    <net code="13" name="/ILIM" class="Default">
+      <node ref="R3" pin="1" pintype="passive"/>
+      <node ref="U2" pin="12" pinfunction="ILIM_12" pintype="unspecified"/>
+    </net>
+    <net code="14" name="/ISET" class="Default">
+      <node ref="R4" pin="1" pintype="passive"/>
+      <node ref="U2" pin="16" pinfunction="ISET_16" pintype="unspecified"/>
+    </net>
+    <net code="15" name="/ITERM" class="Default">
+      <node ref="R5" pin="1" pintype="passive"/>
+      <node ref="U2" pin="15" pinfunction="ITERM_15" pintype="unspecified"/>
+    </net>
+    <net code="16" name="/LCD_RST" class="Default">
+      <node ref="J3" pin="8" pinfunction="Pin_8_8" pintype="passive"/>
+      <node ref="U5" pin="23" pinfunction="IO21_23" pintype="unspecified"/>
+    </net>
+    <net code="17" name="/LCD_TE" class="Default">
+      <node ref="J3" pin="9" pinfunction="Pin_9_9" pintype="passive"/>
+      <node ref="U5" pin="12" pinfunction="IO8_12" pintype="unspecified"/>
+    </net>
+    <net code="18" name="/LED_DIN" class="Default">
+      <node ref="D1" pin="3" pinfunction="DIN_3" pintype="input"/>
+      <node ref="R23" pin="2" pintype="passive"/>
+    </net>
+    <net code="19" name="/LED_DIN_MCU" class="Default">
+      <node ref="R23" pin="1" pintype="passive"/>
+      <node ref="U5" pin="8" pinfunction="IO15_8" pintype="unspecified"/>
+    </net>
+    <net code="20" name="/LED_PWR_N" class="Default">
+      <node ref="Q1" pin="1" pinfunction="G_1" pintype="input"/>
+      <node ref="R22" pin="2" pintype="passive"/>
+      <node ref="U5" pin="39" pinfunction="IO1_39" pintype="unspecified"/>
+    </net>
+    <net code="21" name="/LED_VDD" class="Power">
+      <node ref="C13" pin="1" pintype="passive"/>
+      <node ref="D1" pin="4" pinfunction="VDD_4" pintype="power_in"/>
+      <node ref="Q1" pin="3" pinfunction="D_3" pintype="passive"/>
+    </net>
+    <net code="22" name="/PANEL_EN" class="Default">
+      <node ref="J3" pin="1" pinfunction="Pin_1_1" pintype="passive"/>
+      <node ref="R24" pin="1" pintype="passive"/>
+      <node ref="U5" pin="7" pinfunction="IO7_7" pintype="unspecified"/>
+    </net>
+    <net code="23" name="/PGOOD_N" class="Default">
+      <node ref="R8" pin="2" pintype="passive"/>
+      <node ref="U2" pin="7" pinfunction="~{PGOOD}_7" pintype="unspecified"/>
+      <node ref="U5" pin="10" pinfunction="IO17_10" pintype="unspecified"/>
+    </net>
+    <net code="24" name="/QSPI_CLK" class="Default">
+      <node ref="J3" pin="6" pinfunction="Pin_6_6" pintype="passive"/>
+      <node ref="U5" pin="20" pinfunction="IO12_20" pintype="unspecified"/>
+    </net>
+    <net code="25" name="/QSPI_CS" class="Default">
+      <node ref="J3" pin="7" pinfunction="Pin_7_7" pintype="passive"/>
+      <node ref="U5" pin="18" pinfunction="IO10_18" pintype="unspecified"/>
+    </net>
+    <net code="26" name="/QSPI_D0" class="Default">
+      <node ref="J3" pin="5" pinfunction="Pin_5_5" pintype="passive"/>
+      <node ref="U5" pin="19" pinfunction="IO11_19" pintype="unspecified"/>
+    </net>
+    <net code="27" name="/QSPI_D1" class="Default">
+      <node ref="J3" pin="4" pinfunction="Pin_4_4" pintype="passive"/>
+      <node ref="U5" pin="21" pinfunction="IO13_21" pintype="unspecified"/>
+    </net>
+    <net code="28" name="/QSPI_D2" class="Default">
+      <node ref="J3" pin="3" pinfunction="Pin_3_3" pintype="passive"/>
+      <node ref="U5" pin="22" pinfunction="IO14_22" pintype="unspecified"/>
+    </net>
+    <net code="29" name="/QSPI_D3" class="Default">
+      <node ref="J3" pin="2" pinfunction="Pin_2_2" pintype="passive"/>
+      <node ref="U5" pin="17" pinfunction="IO9_17" pintype="unspecified"/>
+    </net>
+    <net code="30" name="/SD_CLK" class="Default">
+      <node ref="J4" pin="5" pinfunction="CLK_5" pintype="unspecified"/>
+      <node ref="U5" pin="32" pinfunction="IO39_32" pintype="unspecified"/>
+    </net>
+    <net code="31" name="/SD_CMD" class="Default">
+      <node ref="J4" pin="3" pinfunction="CMD_3" pintype="unspecified"/>
+      <node ref="R17" pin="2" pintype="passive"/>
+      <node ref="U5" pin="31" pinfunction="IO38_31" pintype="unspecified"/>
+    </net>
+    <net code="32" name="/SD_D0" class="Default">
+      <node ref="J4" pin="7" pinfunction="DAT0_7" pintype="unspecified"/>
+      <node ref="R18" pin="2" pintype="passive"/>
+      <node ref="U5" pin="33" pinfunction="IO40_33" pintype="unspecified"/>
+    </net>
+    <net code="33" name="/SD_D1" class="Default">
+      <node ref="J4" pin="8" pinfunction="DAT1_8" pintype="unspecified"/>
+      <node ref="R19" pin="2" pintype="passive"/>
+      <node ref="U5" pin="34" pinfunction="IO41_34" pintype="unspecified"/>
+    </net>
+    <net code="34" name="/SD_D2" class="Default">
+      <node ref="J4" pin="1" pinfunction="DAT2_1" pintype="unspecified"/>
+      <node ref="R20" pin="2" pintype="passive"/>
+      <node ref="U5" pin="35" pinfunction="IO42_35" pintype="unspecified"/>
+    </net>
+    <net code="35" name="/SD_D3" class="Default">
+      <node ref="J4" pin="2" pinfunction="CD/DAT3_2" pintype="unspecified"/>
+      <node ref="R21" pin="2" pintype="passive"/>
+      <node ref="U5" pin="38" pinfunction="IO2_38" pintype="unspecified"/>
+    </net>
+    <net code="36" name="/SW1" class="Power">
+      <node ref="L1" pin="1" pinfunction="1_1" pintype="passive"/>
+      <node ref="U4" pin="9" pinfunction="L1_9" pintype="unspecified"/>
+    </net>
+    <net code="37" name="/SW2" class="Power">
+      <node ref="L1" pin="2" pinfunction="2_2" pintype="passive"/>
+      <node ref="U4" pin="7" pinfunction="L2_7" pintype="unspecified"/>
+    </net>
+    <net code="38" name="/TS" class="Default">
+      <node ref="R6" pin="1" pintype="passive"/>
+      <node ref="U2" pin="1" pinfunction="TS_1" pintype="unspecified"/>
+    </net>
+    <net code="39" name="/UART_RX" class="Default">
+      <node ref="TP2" pin="1" pinfunction="1_1" pintype="passive"/>
+      <node ref="U5" pin="36" pinfunction="RXD0_36" pintype="unspecified"/>
+    </net>
+    <net code="40" name="/UART_TX" class="Default">
+      <node ref="TP1" pin="1" pinfunction="1_1" pintype="passive"/>
+      <node ref="U5" pin="37" pinfunction="TXD0_37" pintype="unspecified"/>
+    </net>
+    <net code="41" name="/USB_DN" class="Default">
+      <node ref="J1" pin="A7" pinfunction="DN1_A7" pintype="unspecified"/>
+      <node ref="J1" pin="B7" pinfunction="DN2_B7" pintype="unspecified"/>
+      <node ref="R27" pin="2" pintype="passive"/>
+      <node ref="U1" pin="3" pinfunction="I/O2_3" pintype="passive"/>
+      <node ref="U1" pin="4" pinfunction="I/O2_4" pintype="passive"/>
+    </net>
+    <net code="42" name="/USB_DN_MCU" class="Default">
+      <node ref="R27" pin="1" pintype="passive"/>
+      <node ref="U5" pin="13" pinfunction="IO19_13" pintype="unspecified"/>
+    </net>
+    <net code="43" name="/USB_DP" class="Default">
+      <node ref="J1" pin="A6" pinfunction="DP1_A6" pintype="unspecified"/>
+      <node ref="J1" pin="B6" pinfunction="DP2_B6" pintype="unspecified"/>
+      <node ref="R28" pin="2" pintype="passive"/>
+      <node ref="U1" pin="1" pinfunction="I/O1_1" pintype="passive"/>
+      <node ref="U1" pin="6" pinfunction="I/O1_6" pintype="passive"/>
+    </net>
+    <net code="44" name="/USB_DP_MCU" class="Default">
+      <node ref="R28" pin="1" pintype="passive"/>
+      <node ref="U5" pin="14" pinfunction="IO20_14" pintype="unspecified"/>
+    </net>
+    <net code="45" name="3V3" class="Power">
+      <node ref="C10" pin="1" pintype="passive"/>
+      <node ref="C11" pin="1" pintype="passive"/>
+      <node ref="C12" pin="1" pintype="passive"/>
+      <node ref="C15" pin="1" pintype="passive"/>
+      <node ref="C6" pin="1" pintype="passive"/>
+      <node ref="C7" pin="1" pintype="passive"/>
+      <node ref="C9" pin="1" pintype="passive"/>
+      <node ref="J3" pin="14" pinfunction="Pin_14_14" pintype="passive"/>
+      <node ref="J3" pin="22" pinfunction="Pin_22_22" pintype="passive"/>
+      <node ref="J3" pin="23" pinfunction="Pin_23_23" pintype="passive"/>
+      <node ref="J4" pin="4" pinfunction="VDD_4" pintype="unspecified"/>
+      <node ref="Q1" pin="2" pinfunction="S_2" pintype="passive"/>
+      <node ref="R10" pin="1" pintype="passive"/>
+      <node ref="R11" pin="1" pintype="passive"/>
+      <node ref="R12" pin="1" pintype="passive"/>
+      <node ref="R15" pin="1" pintype="passive"/>
+      <node ref="R16" pin="1" pintype="passive"/>
+      <node ref="R17" pin="1" pintype="passive"/>
+      <node ref="R18" pin="1" pintype="passive"/>
+      <node ref="R19" pin="1" pintype="passive"/>
+      <node ref="R20" pin="1" pintype="passive"/>
+      <node ref="R21" pin="1" pintype="passive"/>
+      <node ref="R22" pin="1" pintype="passive"/>
+      <node ref="R7" pin="1" pintype="passive"/>
+      <node ref="R8" pin="1" pintype="passive"/>
+      <node ref="R9" pin="1" pintype="passive"/>
+      <node ref="TP5" pin="1" pinfunction="1_1" pintype="passive"/>
+      <node ref="U4" pin="6" pinfunction="VOUT_6" pintype="unspecified"/>
+      <node ref="U5" pin="2" pinfunction="3V3_2" pintype="unspecified"/>
+    </net>
+    <net code="46" name="GND" class="Power">
+      <node ref="C1" pin="2" pintype="passive"/>
+      <node ref="C10" pin="2" pintype="passive"/>
+      <node ref="C11" pin="2" pintype="passive"/>
+      <node ref="C12" pin="2" pintype="passive"/>
+      <node ref="C13" pin="2" pintype="passive"/>
+      <node ref="C14" pin="2" pintype="passive"/>
+      <node ref="C15" pin="2" pintype="passive"/>
+      <node ref="C2" pin="2" pintype="passive"/>
+      <node ref="C3" pin="2" pintype="passive"/>
+      <node ref="C4" pin="2" pintype="passive"/>
+      <node ref="C5" pin="2" pintype="passive"/>
+      <node ref="C6" pin="2" pintype="passive"/>
+      <node ref="C7" pin="2" pintype="passive"/>
+      <node ref="C8" pin="2" pintype="passive"/>
+      <node ref="C9" pin="2" pintype="passive"/>
+      <node ref="D1" pin="2" pinfunction="VSS_2" pintype="power_in"/>
+      <node ref="J1" pin="1" pinfunction="EH_1" pintype="unspecified"/>
+      <node ref="J1" pin="2" pinfunction="EH_2" pintype="unspecified"/>
+      <node ref="J1" pin="3" pinfunction="EH_3" pintype="unspecified"/>
+      <node ref="J1" pin="4" pinfunction="EH_4" pintype="unspecified"/>
+      <node ref="J1" pin="A1B12" pinfunction="GND_A1B12" pintype="unspecified"/>
+      <node ref="J1" pin="B1A12" pinfunction="GND_B1A12" pintype="unspecified"/>
+      <node ref="J2" pin="2" pinfunction="Pin_2_2" pintype="passive"/>
+      <node ref="J3" pin="10" pinfunction="Pin_10_10" pintype="passive"/>
+      <node ref="J3" pin="16" pinfunction="Pin_16_16" pintype="passive"/>
+      <node ref="J3" pin="21" pinfunction="Pin_21_21" pintype="passive"/>
+      <node ref="J4" pin="10" pinfunction="SHELL_10" pintype="unspecified"/>
+      <node ref="J4" pin="11" pinfunction="SHELL_11" pintype="unspecified"/>
+      <node ref="J4" pin="12" pinfunction="SHELL_12" pintype="unspecified"/>
+      <node ref="J4" pin="13" pinfunction="SHELL_13" pintype="unspecified"/>
+      <node ref="J4" pin="6" pinfunction="VSS_6" pintype="unspecified"/>
+      <node ref="R1" pin="2" pintype="passive"/>
+      <node ref="R13" pin="2" pintype="passive"/>
+      <node ref="R14" pin="2" pintype="passive"/>
+      <node ref="R2" pin="2" pintype="passive"/>
+      <node ref="R24" pin="2" pintype="passive"/>
+      <node ref="R3" pin="2" pintype="passive"/>
+      <node ref="R4" pin="2" pintype="passive"/>
+      <node ref="R5" pin="2" pintype="passive"/>
+      <node ref="R6" pin="2" pintype="passive"/>
+      <node ref="SW1" pin="4" pinfunction="4_4" pintype="unspecified"/>
+      <node ref="SW2" pin="3" pinfunction="3_3" pintype="unspecified"/>
+      <node ref="TP7" pin="1" pinfunction="1_1" pintype="passive"/>
+      <node ref="U1" pin="2" pinfunction="GND_2" pintype="passive"/>
+      <node ref="U2" pin="17" pinfunction="EP_17" pintype="power_in"/>
+      <node ref="U2" pin="4" pinfunction="~{CE}_4" pintype="unspecified"/>
+      <node ref="U2" pin="5" pinfunction="EN2_5" pintype="unspecified"/>
+      <node ref="U2" pin="8" pinfunction="VSS_8" pintype="power_in"/>
+      <node ref="U3" pin="1" pinfunction="CTG_1" pintype="unspecified"/>
+      <node ref="U3" pin="4" pinfunction="GND_4" pintype="unspecified"/>
+      <node ref="U3" pin="6" pinfunction="QSTRT_6" pintype="unspecified"/>
+      <node ref="U3" pin="9" pinfunction="EP_9" pintype="unspecified"/>
+      <node ref="U4" pin="2" pinfunction="MODE_2" pintype="unspecified"/>
+      <node ref="U4" pin="3" pinfunction="AGND_3" pintype="unspecified"/>
+      <node ref="U4" pin="8" pinfunction="GND_8" pintype="unspecified"/>
+      <node ref="U5" pin="1" pinfunction="GND_1" pintype="unspecified"/>
+      <node ref="U5" pin="40" pinfunction="GND_40" pintype="unspecified"/>
+      <node ref="U5" pin="41" pinfunction="EPAD_41" pintype="unspecified"/>
+    </net>
+    <net code="47" name="VBAT" class="Power">
+      <node ref="C3" pin="1" pintype="passive"/>
+      <node ref="C4" pin="1" pintype="passive"/>
+      <node ref="J2" pin="1" pinfunction="Pin_1_1" pintype="passive"/>
+      <node ref="TP6" pin="1" pinfunction="1_1" pintype="passive"/>
+      <node ref="U2" pin="2" pinfunction="BAT_2" pintype="power_in"/>
+      <node ref="U2" pin="3" pinfunction="BAT_3" pintype="power_in"/>
+      <node ref="U3" pin="2" pinfunction="CELL_2" pintype="unspecified"/>
+      <node ref="U3" pin="3" pinfunction="VDD_3" pintype="unspecified"/>
+    </net>
+    <net code="48" name="VBUS" class="Power">
+      <node ref="C1" pin="1" pintype="passive"/>
+      <node ref="J1" pin="A4B9" pinfunction="VBUS_A4B9" pintype="unspecified"/>
+      <node ref="J1" pin="B4A9" pinfunction="VBUS_B4A9" pintype="unspecified"/>
+      <node ref="U1" pin="5" pinfunction="VBUS_5" pintype="passive"/>
+      <node ref="U2" pin="13" pinfunction="IN_13" pintype="power_in"/>
+    </net>
+    <net code="49" name="VSYS" class="Power">
+      <node ref="C14" pin="1" pintype="passive"/>
+      <node ref="C2" pin="1" pintype="passive"/>
+      <node ref="C5" pin="1" pintype="passive"/>
+      <node ref="J3" pin="15" pinfunction="Pin_15_15" pintype="passive"/>
+      <node ref="SW1" pin="1" pinfunction="1_1" pintype="unspecified"/>
+      <node ref="U2" pin="10" pinfunction="OUT_10" pintype="power_in"/>
+      <node ref="U2" pin="11" pinfunction="OUT_11" pintype="power_in"/>
+      <node ref="U2" pin="6" pinfunction="EN1_6" pintype="unspecified"/>
+      <node ref="U4" pin="10" pinfunction="VIN_10" pintype="unspecified"/>
+    </net>
+    <net code="50" name="unconnected-(D1-DOUT-Pad1)" class="Default">
+      <node ref="D1" pin="1" pinfunction="DOUT_1" pintype="output+no_connect"/>
+    </net>
+    <net code="51" name="unconnected-(J1-SBU1-PadA8)" class="Default">
+      <node ref="J1" pin="A8" pinfunction="SBU1_A8" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="52" name="unconnected-(J1-SBU2-PadB8)" class="Default">
+      <node ref="J1" pin="B8" pinfunction="SBU2_B8" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="53" name="unconnected-(J3-Pin_11-Pad11)" class="Default">
+      <node ref="J3" pin="11" pinfunction="Pin_11_11" pintype="passive+no_connect"/>
+    </net>
+    <net code="54" name="unconnected-(J3-Pin_12-Pad12)" class="Default">
+      <node ref="J3" pin="12" pinfunction="Pin_12_12" pintype="passive+no_connect"/>
+    </net>
+    <net code="55" name="unconnected-(J3-Pin_13-Pad13)" class="Default">
+      <node ref="J3" pin="13" pinfunction="Pin_13_13" pintype="passive+no_connect"/>
+    </net>
+    <net code="56" name="unconnected-(J3-Pin_24-Pad24)" class="Default">
+      <node ref="J3" pin="24" pinfunction="Pin_24_24" pintype="passive+no_connect"/>
+    </net>
+    <net code="57" name="unconnected-(J4-CD_SW-PadG)" class="Default">
+      <node ref="J4" pin="G" pinfunction="CD_SW_G" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="58" name="unconnected-(SW1-Pad3)" class="Default">
+      <node ref="SW1" pin="3" pinfunction="3_3" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="59" name="unconnected-(SW2-Pad2)" class="Default">
+      <node ref="SW2" pin="2" pinfunction="2_2" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="60" name="unconnected-(SW2-Pad4)" class="Default">
+      <node ref="SW2" pin="4" pinfunction="4_4" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="61" name="unconnected-(SW2-Pad5)" class="Default">
+      <node ref="SW2" pin="5" pinfunction="5_5" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="62" name="unconnected-(SW2-Pad6)" class="Default">
+      <node ref="SW2" pin="6" pinfunction="6_6" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="63" name="unconnected-(SW2-Pad7)" class="Default">
+      <node ref="SW2" pin="7" pinfunction="7_7" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="64" name="unconnected-(U2-TMR-Pad14)" class="Default">
+      <node ref="U2" pin="14" pinfunction="TMR_14" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="65" name="unconnected-(U4-PG-Pad5)" class="Default">
+      <node ref="U4" pin="5" pinfunction="PG_5" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="66" name="unconnected-(U5-IO45-Pad26)" class="Default">
+      <node ref="U5" pin="26" pinfunction="IO45_26" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="67" name="unconnected-(U5-IO46-Pad16)" class="Default">
+      <node ref="U5" pin="16" pinfunction="IO46_16" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="68" name="unconnected-(U5-IO47-Pad24)" class="Default">
+      <node ref="U5" pin="24" pinfunction="IO47_24" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="69" name="unconnected-(U5-IO48-Pad25)" class="Default">
+      <node ref="U5" pin="25" pinfunction="IO48_25" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="70" name="unconnected-(U5-NC-Pad28)" class="Default">
+      <node ref="U5" pin="28" pinfunction="NC_28" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="71" name="unconnected-(U5-NC-Pad29)" class="Default">
+      <node ref="U5" pin="29" pinfunction="NC_29" pintype="unspecified+no_connect"/>
+    </net>
+    <net code="72" name="unconnected-(U5-NC-Pad30)" class="Default">
+      <node ref="U5" pin="30" pinfunction="NC_30" pintype="unspecified+no_connect"/>
+    </net>
+  </nets>
+</export>
