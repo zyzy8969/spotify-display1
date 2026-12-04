@@ -326,13 +326,11 @@ uint32_t cacheRecoveries = 0;
 // Where a cover's file is (2026-12-04, owner: "make cache system more efficient with subfolders").
 // FAT finds a name by reading the whole folder, so with ~320 long names in /cache every open / exists /
 // rename cost ~330 ms. New files go into 16 subfolders by the key's first hex digit (/cache/0 ... /cache/F,
-// ~20 files each now, 64 at the index's 1024); older flat files move there one at a time while the board
-// is idle (cacheMigrateStep).
-enum CacheWhere : uint8_t { CACHE_IN_SHARD = 0, CACHE_FLAT_V1 = 1, CACHE_FLAT_LEGACY = 2 };
+// ~20 files each now, 64 at the index's 1024). Files left flat in /cache by older firmware are not read
+// (owner: "im going to delet emy cache so no need to move current cached"); Clear cache deletes them.
 struct CacheIndexEntry {
   uint8_t key[16];
   bool used;
-  uint8_t where;  // CacheWhere
 };
 static CacheIndexEntry cacheIndex[CACHE_INDEX_MAX_ENTRIES];
 
@@ -348,7 +346,7 @@ String getCacheFileNameVersioned(const uint8_t* cacheKey, uint8_t version);
 bool parseCacheFilenameToKey(const String& path, uint8_t* outKey, uint8_t* outVersion);
 void buildCacheIndex();
 bool cacheIndexContains(const uint8_t* cacheKey);
-bool cacheIndexInsert(const uint8_t* cacheKey, uint8_t where = 0);  // 0 = CACHE_IN_SHARD
+bool cacheIndexInsert(const uint8_t* cacheKey);
 bool cacheIndexRemove(const uint8_t* cacheKey);
 void clearCacheIndex();
 bool removeCacheFileAndIndex(const String& filename, const uint8_t* cacheKey);
@@ -1948,19 +1946,6 @@ String getCacheShardFileName(const uint8_t* cacheKey) {
   return String("/cache/") + shard + flat.substring(6);  // "/cache/X/v1_<hex>.bin"
 }
 
-// Backward-compatible legacy name (no version prefix).
-String getLegacyCacheFileName(const uint8_t* cacheKey) {
-  char filename[44];
-  sprintf(filename, "/cache/"
-          "%02X%02X%02X%02X%02X%02X%02X%02X"
-          "%02X%02X%02X%02X%02X%02X%02X%02X.bin",
-          cacheKey[0], cacheKey[1], cacheKey[2], cacheKey[3],
-          cacheKey[4], cacheKey[5], cacheKey[6], cacheKey[7],
-          cacheKey[8], cacheKey[9], cacheKey[10], cacheKey[11],
-          cacheKey[12], cacheKey[13], cacheKey[14], cacheKey[15]);
-  return String(filename);
-}
-
 bool parseCacheFilenameToKey(const String& path, uint8_t* outKey, uint8_t* outVersion) {
   String name = path;
   int slash = name.lastIndexOf('/');
@@ -2013,30 +1998,18 @@ static CacheIndexEntry* cacheIndexFind(const uint8_t* cacheKey) {
 
 bool cacheIndexContains(const uint8_t* cacheKey) { return cacheIndexFind(cacheKey) != nullptr; }
 
-// Adds the key (or updates where its file is). False if the index is full.
-bool cacheIndexInsert(const uint8_t* cacheKey, uint8_t where) {
-  if (CacheIndexEntry* e = cacheIndexFind(cacheKey)) {
-    e->where = where;
-    return true;
-  }
+// Adds the key. False if the index is full.
+bool cacheIndexInsert(const uint8_t* cacheKey) {
+  if (cacheIndexFind(cacheKey)) return true;
   for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
     if (!cacheIndex[i].used) {
       memcpy(cacheIndex[i].key, cacheKey, 16);
       cacheIndex[i].used = true;
-      cacheIndex[i].where = where;
       cacheEntryCount++;
       return true;
     }
   }
   return false;
-}
-
-// The file a cover is in, from the index: no SD search. A key not in the index gets its subfolder name.
-String cacheFilePath(const uint8_t* cacheKey) {
-  const CacheIndexEntry* e = cacheIndexFind(cacheKey);
-  if (e && e->where == CACHE_FLAT_V1) return getCacheFileNameVersioned(cacheKey, CACHE_KEY_VERSION);
-  if (e && e->where == CACHE_FLAT_LEGACY) return getLegacyCacheFileName(cacheKey);
-  return getCacheShardFileName(cacheKey);
 }
 
 bool cacheIndexRemove(const uint8_t* cacheKey) {
@@ -2060,18 +2033,18 @@ void buildCacheIndex() {
   }
   // getNextFileName() reads the directory entry without opening each file. openNextFile() opened
   // every cache file and took ~45 ms apiece (337 files = 15 s of boot).
-  auto add = [](const String& name, bool inShard) {
+  auto add = [](const String& name) {
     uint8_t key[16];
     uint8_t version = 0;
-    if (!parseCacheFilenameToKey(name, key, &version) || (version != 0 && version != CACHE_KEY_VERSION)) return;
-    const uint8_t where = inShard ? CACHE_IN_SHARD : (version == 0 ? CACHE_FLAT_LEGACY : CACHE_FLAT_V1);
-    if (!cacheIndexInsert(key, where)) {
+    if (!parseCacheFilenameToKey(name, key, &version) || version != CACHE_KEY_VERSION) return;
+    if (!cacheIndexInsert(key)) {
       Serial.println("WARN: Cache index full; fallback to SD.exists for extra files");
       cacheIndexComplete = false;
     }
   };
   bool haveShard[16] = {false};
   std::vector<String> shardDirs;
+  uint32_t flat = 0;  // covers from older firmware, not read
   for (;;) {
     bool isDir = false;
     String name = root.getNextFileName(&isDir);
@@ -2086,10 +2059,9 @@ void buildCacheIndex() {
       }
       continue;
     }
-    add(name, false);
+    if (name.endsWith(".bin")) flat++;
   }
   root.close();
-  uint32_t flat = cacheEntryCount;
   for (const String& dirPath : shardDirs) {
     File dir = SD.open(dirPath);
     if (!dir || !dir.isDirectory()) {
@@ -2100,44 +2072,20 @@ void buildCacheIndex() {
       bool isDir = false;
       String name = dir.getNextFileName(&isDir);
       if (name.length() == 0) break;
-      if (!isDir) add(name, true);
+      if (!isDir) add(name);
     }
     dir.close();
   }
-  // Missing subfolders: made once (each mkdir searches /cache, slow only while flat files remain).
+  // Missing subfolders: made once.
   for (int i = 0; i < 16; i++) {
     if (!haveShard[i]) {
       const char shard[2] = { "0123456789ABCDEF"[i], 0 };
       SD.mkdir(String("/cache/") + shard);
     }
   }
-  Serial.printf("Cache index: %lu covers, %lu still in the flat folder\n", (unsigned long)cacheEntryCount,
-                (unsigned long)flat);
-}
-
-// Moves one flat cover into its subfolder. loop() calls it while nothing else is going on (see there), so the
-// flat folder empties over time without slowing a song. True if it moved (or dropped) one.
-bool cacheMigrateStep() {
-  for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
-    CacheIndexEntry& e = cacheIndex[i];
-    if (!e.used || e.where == CACHE_IN_SHARD) continue;
-    const String from = e.where == CACHE_FLAT_V1 ? getCacheFileNameVersioned(e.key, CACHE_KEY_VERSION)
-                                                 : getLegacyCacheFileName(e.key);
-    const String to = getCacheShardFileName(e.key);
-    const unsigned long t0 = millis();
-    if (SD.rename(from, to)) {
-      e.where = CACHE_IN_SHARD;
-      Serial.printf("Cache: moved %s into its subfolder (%lums)\n", from.c_str() + 7, millis() - t0);
-    } else if (!SD.exists(from)) {
-      e.used = false;  // gone from the card: forget it
-      if (cacheEntryCount > 0) cacheEntryCount--;
-    } else {
-      e.where = CACHE_IN_SHARD;  // never retry forever: if it really isn't there, a load fails and drops it
-      Serial.printf("Cache: could not move %s\n", from.c_str());
-    }
-    return true;
-  }
-  return false;
+  Serial.printf("Cache index: %lu covers\n", (unsigned long)cacheEntryCount);
+  if (flat) Serial.printf("Cache: %lu old covers outside the subfolders are ignored; Clear cache deletes them\n",
+                          (unsigned long)flat);
 }
 
 bool removeCacheFileAndIndex(const String& filename, const uint8_t* cacheKey) {
@@ -2156,10 +2104,7 @@ bool removeCacheFileAndIndex(const String& filename, const uint8_t* cacheKey) {
 bool isCached(uint8_t* cacheKey) {
   if (cacheIndexContains(cacheKey)) return true;
   if (cacheIndexComplete) return false;
-  if (SD.exists(getCacheShardFileName(cacheKey))) return true;
-  if (SD.exists(getCacheFileNameVersioned(cacheKey, CACHE_KEY_VERSION))) return true;
-  if (SD.exists(getLegacyCacheFileName(cacheKey))) return true;
-  return false;
+  return SD.exists(getCacheShardFileName(cacheKey));
 }
 
 uint32_t computeCRC32(const uint8_t* data, size_t len) {
@@ -2179,7 +2124,7 @@ bool loadFromCache(uint8_t* cacheKey) {
   unsigned long startTime = millis();
 
   // From the index: one open, no exists() search first (each searched the whole folder).
-  String filename = cacheFilePath(cacheKey);
+  String filename = getCacheShardFileName(cacheKey);
   File file = SD.open(filename, FILE_READ);
 
   if (!file) {
@@ -2287,7 +2232,7 @@ bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
 
   // Replacing a cover (rare): the index says whether there is one, and where; if it is full, ask the card.
   if (cacheIndexContains(cacheKey)) {
-    SD.remove(cacheFilePath(cacheKey));
+    SD.remove(getCacheShardFileName(cacheKey));
   } else if (!cacheIndexComplete && SD.exists(filename)) {
     SD.remove(filename);
   }
@@ -2302,7 +2247,7 @@ bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
     }
   }
 
-  if (!cacheIndexInsert(cacheKey, CACHE_IN_SHARD)) cacheIndexComplete = false;
+  if (!cacheIndexInsert(cacheKey)) cacheIndexComplete = false;
   enforceCacheCapacityHook();
   Serial.printf("Cache SAVE: %s (%lums)\n", filename.c_str(), millis() - saveStart);
   return true;
@@ -3634,23 +3579,6 @@ void loop() {
 
   animTick();
   animSaveStep();
-
-  // Old flat covers into their subfolders (2026-12-04), one rename at a time, only after 3 s with nothing
-  // going on, so it never holds up a song. A rename still searches the flat folder (~330 ms at first, less
-  // as it empties); a cache check arriving meanwhile waits at most that long once.
-  {
-    static unsigned long lastBusyMs = 0, lastMigrateMs = 0;
-    static bool migrateDone = false;
-    const bool busy = imageState != WAITING_FOR_SIZE || imageTransferComplete || cacheCheckPending ||
-                      animCacheQueryPending || animReplayPending || animActive || animSaving;
-    if (busy) {
-      lastBusyMs = millis();
-    } else if (!migrateDone && millis() - lastBusyMs > 3000 && millis() - lastMigrateMs > 500) {
-      lastMigrateMs = millis();
-      migrateDone = !cacheMigrateStep();
-      if (migrateDone) Serial.println("Cache: every cover is in its subfolder");
-    }
-  }
 
   // Handle BLE connection state changes
   if (!deviceConnected && oldDeviceConnected) {
