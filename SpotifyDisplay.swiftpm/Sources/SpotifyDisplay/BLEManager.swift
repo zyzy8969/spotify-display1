@@ -129,6 +129,10 @@ final class BLEManager: NSObject, ObservableObject {
     private var drainFallbacks = 0
     /// Write-window waits this transfer.
     private var drainWaits = 0
+    /// Image-characteristic writes with response not yet answered (header, and background chunks).
+    private var imageWriteAcksPending = 0
+    /// Chunks of this transfer sent with response because the app was in the background.
+    private var ackedWrites = 0
     private var boardIdleGen: UInt64 = 0
 
     /// Replies the board still owes for requests this app sent, even after the app stopped waiting
@@ -1205,6 +1209,8 @@ final class BLEManager: NSObject, ObservableObject {
         let airStart = CFAbsoluteTimeGetCurrent()
         drainWaits = 0
         drainFallbacks = 0
+        ackedWrites = 0
+        imageWriteAcksPending = 1
         p.writeValue(header, for: img, type: .withResponse)
 
         try ensureTransferEpoch(epochAtStart)
@@ -1229,6 +1235,22 @@ final class BLEManager: NSObject, ObservableObject {
 
         while offset < total {
             try ensureTransferEpoch(epochAtStart)
+            // In the background iOS freezes the app between Bluetooth events, and writes without response
+            // make none (`peripheralIsReady` is unreliable): the app then only ran on the board's heartbeat,
+            // ~1 KB/s (owner's test, 2026-12-04). So once the write queue is full, send the next chunk with
+            // response: its reply is an event, which wakes the app to queue the next batch. Same bytes to
+            // the board (it takes both kinds of write), so not a protocol change.
+            if useWithoutResponse, !p.canSendWriteWithoutResponse,
+               UIApplication.shared.applicationState != .active {
+                let end = min(offset + writeChunkSize, total)
+                imageWriteAcksPending += 1
+                ackedWrites += 1
+                p.writeValue(payload.subdata(in: offset..<end), for: img, type: .withResponse)
+                offset = end
+                if !storeOnly { transferProgress = Double(offset) / Double(total) }
+                await awaitImageWriteAcks(epochAtStart: epochAtStart)
+                continue
+            }
             if useWithoutResponse {
                 await awaitWriteWindow(peripheral: p, epochAtStart: epochAtStart)
             }
@@ -1247,7 +1269,7 @@ final class BLEManager: NSObject, ObservableObject {
         try ensureTransferEpoch(epochAtStart)
         // Bluetooth only takes a few writes ahead, so the last one handed over is close to the last one sent.
         lastTransferAirMs = ms(since: airStart)
-        log("info    \(header.count + total) B on air in \(lastTransferAirMs ?? 0) ms, \(writeChunkSize) B writes, waited \(drainWaits)x (\(drainFallbacks) missed ready)\(UIApplication.shared.applicationState == .active ? "" : ", bg")", kind: .info)
+        log("info    \(header.count + total) B on air in \(lastTransferAirMs ?? 0) ms, \(writeChunkSize) B writes, waited \(drainWaits)x (\(drainFallbacks) missed ready), \(ackedWrites) acked\(UIApplication.shared.applicationState == .active ? "" : ", bg")", kind: .info)
 
         // Every byte is queued: the board will draw, save and ACK this frame even if we skip now.
         imageAckOwed = true
@@ -1634,6 +1656,28 @@ final class BLEManager: NSObject, ObservableObject {
                     try? await Task.sleep(nanoseconds: 5_000_000)
                     guard self.writeDrainGen == myGen, let pending = self.writeDrainContinuation else { return }
                     self.drainFallbacks += 1
+                    self.writeDrainContinuation = nil
+                    pending.resume()
+                }
+            }
+        }
+    }
+
+    /// Parks the chunk loop until every image write with response has been answered (see the background
+    /// branch in `writeTransfer`). The reply wakes a backgrounded app; a 300 ms re-check covers a lost
+    /// reply while the app is awake. Exits when the epoch changes.
+    private func awaitImageWriteAcks(epochAtStart: UInt64) async {
+        while imageWriteAcksPending > 0, epochAtStart == transferEpoch {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                self.writeDrainContinuation?.resume()
+                self.writeDrainContinuation = c
+                self.writeDrainGen &+= 1
+                let myGen = self.writeDrainGen
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    guard self.writeDrainGen == myGen, let pending = self.writeDrainContinuation else { return }
+                    self.drainFallbacks += 1
+                    self.imageWriteAcksPending = 0  // a reply went missing: carry on
                     self.writeDrainContinuation = nil
                     pending.resume()
                 }
@@ -2102,6 +2146,21 @@ extension BLEManager: CBPeripheralDelegate {
 
             default:
                 break
+            }
+        }
+    }
+
+    /// Replies to writes with response. Only the Image characteristic's matter: they let a backgrounded
+    /// transfer go on (`awaitImageWriteAcks`).
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic,
+                                error: Error?) {
+        let uuid = characteristic.uuid
+        Task { @MainActor in
+            guard let img = self.imageChar, img.uuid == uuid else { return }
+            if self.imageWriteAcksPending > 0 { self.imageWriteAcksPending -= 1 }
+            if self.imageWriteAcksPending == 0 {
+                self.writeDrainContinuation?.resume()
+                self.writeDrainContinuation = nil
             }
         }
     }
