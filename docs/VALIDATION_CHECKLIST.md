@@ -3,6 +3,17 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## Cache subfolders + faster lookup and save (2026-12-04, firmware only)
+
+- [ ] Boot with the old card: serial says `Cache index: <n> covers, <m> still in the flat folder` and boot is
+      not noticeably slower. The covers already on the card still show as cache hits.
+- [ ] Leave it idle: serial shows `Cache: moved … into its subfolder (…ms)` lines, each faster than the one
+      before, then `Cache: every cover is in its subfolder`. Reboot: `0 still in the flat folder`.
+- [ ] New song: `Cache lookup: 0ms` (was 665), `Cache SAVE: … (…ms)` well under 2 s. Cache hit:
+      `Cache HIT: … (load: …ms)` well under the old ~700 ms.
+- [ ] Clear cache in Settings: count goes to 0, the subfolders are empty (check the card on a PC), new songs
+      save again.
+
 ## Background speed + link readout (BLE 1.28, branch feat/jpeg-transfer)
 
 - [ ] Serial after connecting shows `BLE: Requested 15 ms connection interval` and a `BLE link: phy=2M,dle=251,

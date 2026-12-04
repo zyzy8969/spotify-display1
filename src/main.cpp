@@ -323,9 +323,16 @@ uint32_t cacheEntryCount = 0;
 uint32_t cacheCRCErrors = 0;
 uint32_t cacheRecoveries = 0;
 
+// Where a cover's file is (2026-12-04, owner: "make cache system more efficient with subfolders").
+// FAT finds a name by reading the whole folder, so with ~320 long names in /cache every open / exists /
+// rename cost ~330 ms. New files go into 16 subfolders by the key's first hex digit (/cache/0 ... /cache/F,
+// ~20 files each now, 64 at the index's 1024); older flat files move there one at a time while the board
+// is idle (cacheMigrateStep).
+enum CacheWhere : uint8_t { CACHE_IN_SHARD = 0, CACHE_FLAT_V1 = 1, CACHE_FLAT_LEGACY = 2 };
 struct CacheIndexEntry {
   uint8_t key[16];
   bool used;
+  uint8_t where;  // CacheWhere
 };
 static CacheIndexEntry cacheIndex[CACHE_INDEX_MAX_ENTRIES];
 
@@ -341,7 +348,7 @@ String getCacheFileNameVersioned(const uint8_t* cacheKey, uint8_t version);
 bool parseCacheFilenameToKey(const String& path, uint8_t* outKey, uint8_t* outVersion);
 void buildCacheIndex();
 bool cacheIndexContains(const uint8_t* cacheKey);
-bool cacheIndexInsert(const uint8_t* cacheKey);
+bool cacheIndexInsert(const uint8_t* cacheKey, uint8_t where = 0);  // 0 = CACHE_IN_SHARD
 bool cacheIndexRemove(const uint8_t* cacheKey);
 void clearCacheIndex();
 bool removeCacheFileAndIndex(const String& filename, const uint8_t* cacheKey);
@@ -1934,6 +1941,13 @@ String getCacheFileNameVersioned(const uint8_t* cacheKey, uint8_t version) {
   return String(filename);
 }
 
+// Since 2026-12-04: /cache/<first hex digit>/v1_<key>.bin.
+String getCacheShardFileName(const uint8_t* cacheKey) {
+  String flat = getCacheFileNameVersioned(cacheKey, CACHE_KEY_VERSION);  // "/cache/v1_<hex>.bin"
+  const char shard[2] = { "0123456789ABCDEF"[cacheKey[0] >> 4], 0 };
+  return String("/cache/") + shard + flat.substring(6);  // "/cache/X/v1_<hex>.bin"
+}
+
 // Backward-compatible legacy name (no version prefix).
 String getLegacyCacheFileName(const uint8_t* cacheKey) {
   char filename[44];
@@ -1990,26 +2004,39 @@ void clearCacheIndex() {
   cacheEntryCount = 0;
 }
 
-bool cacheIndexContains(const uint8_t* cacheKey) {
+static CacheIndexEntry* cacheIndexFind(const uint8_t* cacheKey) {
   for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
-    if (cacheIndex[i].used && memcmp(cacheIndex[i].key, cacheKey, 16) == 0) {
+    if (cacheIndex[i].used && memcmp(cacheIndex[i].key, cacheKey, 16) == 0) return &cacheIndex[i];
+  }
+  return nullptr;
+}
+
+bool cacheIndexContains(const uint8_t* cacheKey) { return cacheIndexFind(cacheKey) != nullptr; }
+
+// Adds the key (or updates where its file is). False if the index is full.
+bool cacheIndexInsert(const uint8_t* cacheKey, uint8_t where) {
+  if (CacheIndexEntry* e = cacheIndexFind(cacheKey)) {
+    e->where = where;
+    return true;
+  }
+  for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
+    if (!cacheIndex[i].used) {
+      memcpy(cacheIndex[i].key, cacheKey, 16);
+      cacheIndex[i].used = true;
+      cacheIndex[i].where = where;
+      cacheEntryCount++;
       return true;
     }
   }
   return false;
 }
 
-bool cacheIndexInsert(const uint8_t* cacheKey) {
-  if (cacheIndexContains(cacheKey)) return true;
-  for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
-    if (!cacheIndex[i].used) {
-      memcpy(cacheIndex[i].key, cacheKey, 16);
-      cacheIndex[i].used = true;
-      cacheEntryCount++;
-      return true;
-    }
-  }
-  return false;
+// The file a cover is in, from the index: no SD search. A key not in the index gets its subfolder name.
+String cacheFilePath(const uint8_t* cacheKey) {
+  const CacheIndexEntry* e = cacheIndexFind(cacheKey);
+  if (e && e->where == CACHE_FLAT_V1) return getCacheFileNameVersioned(cacheKey, CACHE_KEY_VERSION);
+  if (e && e->where == CACHE_FLAT_LEGACY) return getLegacyCacheFileName(cacheKey);
+  return getCacheShardFileName(cacheKey);
 }
 
 bool cacheIndexRemove(const uint8_t* cacheKey) {
@@ -2033,21 +2060,84 @@ void buildCacheIndex() {
   }
   // getNextFileName() reads the directory entry without opening each file. openNextFile() opened
   // every cache file and took ~45 ms apiece (337 files = 15 s of boot).
+  auto add = [](const String& name, bool inShard) {
+    uint8_t key[16];
+    uint8_t version = 0;
+    if (!parseCacheFilenameToKey(name, key, &version) || (version != 0 && version != CACHE_KEY_VERSION)) return;
+    const uint8_t where = inShard ? CACHE_IN_SHARD : (version == 0 ? CACHE_FLAT_LEGACY : CACHE_FLAT_V1);
+    if (!cacheIndexInsert(key, where)) {
+      Serial.println("WARN: Cache index full; fallback to SD.exists for extra files");
+      cacheIndexComplete = false;
+    }
+  };
+  bool haveShard[16] = {false};
+  std::vector<String> shardDirs;
   for (;;) {
     bool isDir = false;
     String name = root.getNextFileName(&isDir);
     if (name.length() == 0) break;
-    if (isDir) continue;
-    uint8_t key[16];
-    uint8_t version = 0;
-    if (parseCacheFilenameToKey(name, key, &version) && (version == 0 || version == CACHE_KEY_VERSION)) {
-      if (!cacheIndexInsert(key)) {
-        Serial.println("WARN: Cache index full; fallback to SD.exists for extra files");
-        cacheIndexComplete = false;
+    if (isDir) {
+      if (!name.startsWith("/")) name = "/cache/" + name;
+      String leaf = name.substring(name.lastIndexOf('/') + 1);
+      if (leaf.length() == 1 && isxdigit((unsigned char)leaf[0])) {
+        const char c = (char)toupper((unsigned char)leaf[0]);
+        haveShard[c <= '9' ? c - '0' : c - 'A' + 10] = true;
+        shardDirs.push_back(name);
       }
+      continue;
     }
+    add(name, false);
   }
   root.close();
+  uint32_t flat = cacheEntryCount;
+  for (const String& dirPath : shardDirs) {
+    File dir = SD.open(dirPath);
+    if (!dir || !dir.isDirectory()) {
+      if (dir) dir.close();
+      continue;
+    }
+    for (;;) {
+      bool isDir = false;
+      String name = dir.getNextFileName(&isDir);
+      if (name.length() == 0) break;
+      if (!isDir) add(name, true);
+    }
+    dir.close();
+  }
+  // Missing subfolders: made once (each mkdir searches /cache, slow only while flat files remain).
+  for (int i = 0; i < 16; i++) {
+    if (!haveShard[i]) {
+      const char shard[2] = { "0123456789ABCDEF"[i], 0 };
+      SD.mkdir(String("/cache/") + shard);
+    }
+  }
+  Serial.printf("Cache index: %lu covers, %lu still in the flat folder\n", (unsigned long)cacheEntryCount,
+                (unsigned long)flat);
+}
+
+// Moves one flat cover into its subfolder. loop() calls it while nothing else is going on (see there), so the
+// flat folder empties over time without slowing a song. True if it moved (or dropped) one.
+bool cacheMigrateStep() {
+  for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
+    CacheIndexEntry& e = cacheIndex[i];
+    if (!e.used || e.where == CACHE_IN_SHARD) continue;
+    const String from = e.where == CACHE_FLAT_V1 ? getCacheFileNameVersioned(e.key, CACHE_KEY_VERSION)
+                                                 : getLegacyCacheFileName(e.key);
+    const String to = getCacheShardFileName(e.key);
+    const unsigned long t0 = millis();
+    if (SD.rename(from, to)) {
+      e.where = CACHE_IN_SHARD;
+      Serial.printf("Cache: moved %s into its subfolder (%lums)\n", from.c_str() + 7, millis() - t0);
+    } else if (!SD.exists(from)) {
+      e.used = false;  // gone from the card: forget it
+      if (cacheEntryCount > 0) cacheEntryCount--;
+    } else {
+      e.where = CACHE_IN_SHARD;  // never retry forever: if it really isn't there, a load fails and drops it
+      Serial.printf("Cache: could not move %s\n", from.c_str());
+    }
+    return true;
+  }
+  return false;
 }
 
 bool removeCacheFileAndIndex(const String& filename, const uint8_t* cacheKey) {
@@ -2066,6 +2156,7 @@ bool removeCacheFileAndIndex(const String& filename, const uint8_t* cacheKey) {
 bool isCached(uint8_t* cacheKey) {
   if (cacheIndexContains(cacheKey)) return true;
   if (cacheIndexComplete) return false;
+  if (SD.exists(getCacheShardFileName(cacheKey))) return true;
   if (SD.exists(getCacheFileNameVersioned(cacheKey, CACHE_KEY_VERSION))) return true;
   if (SD.exists(getLegacyCacheFileName(cacheKey))) return true;
   return false;
@@ -2087,10 +2178,8 @@ uint32_t computeCRC32(const uint8_t* data, size_t len) {
 bool loadFromCache(uint8_t* cacheKey) {
   unsigned long startTime = millis();
 
-  String filename = getCacheFileNameVersioned(cacheKey, CACHE_KEY_VERSION);
-  if (!SD.exists(filename)) {
-    filename = getLegacyCacheFileName(cacheKey);
-  }
+  // From the index: one open, no exists() search first (each searched the whole folder).
+  String filename = cacheFilePath(cacheKey);
   File file = SD.open(filename, FILE_READ);
 
   if (!file) {
@@ -2141,7 +2230,7 @@ bool loadFromCache(uint8_t* cacheKey) {
     }
   }
   file.close();
-  cacheIndexInsert(cacheKey);
+  if (!cacheIndexContains(cacheKey)) cacheIndexInsert(cacheKey);
 
   unsigned long loadTime = millis() - startTime;
   Serial.printf("Cache HIT: %s (load: %lums)\n", filename.c_str(), loadTime);
@@ -2152,7 +2241,7 @@ bool loadFromCache(uint8_t* cacheKey) {
 bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
   if (!src) src = imageBuffer;
   const unsigned long saveStart = millis();
-  String filename = getCacheFileNameVersioned(cacheKey, CACHE_KEY_VERSION);
+  String filename = getCacheShardFileName(cacheKey);
   // The temp file lives in the card's root, not /cache: every create / remove / exists in /cache searches
   // ~320 long names (~330 ms each), and the old save did five of them (~2 s, owner's log 2026-12-04).
   // Only the final rename into /cache pays that once.
@@ -2196,8 +2285,10 @@ bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
     return false;
   }
 
-  // Replacing a cover (rare): the index says whether there is one; if it is full, ask the card.
-  if (cacheIndexContains(cacheKey) || (!cacheIndexComplete && SD.exists(filename))) {
+  // Replacing a cover (rare): the index says whether there is one, and where; if it is full, ask the card.
+  if (cacheIndexContains(cacheKey)) {
+    SD.remove(cacheFilePath(cacheKey));
+  } else if (!cacheIndexComplete && SD.exists(filename)) {
     SD.remove(filename);
   }
   ledUpdate();
@@ -2211,7 +2302,7 @@ bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
     }
   }
 
-  if (!cacheIndexInsert(cacheKey)) cacheIndexComplete = false;
+  if (!cacheIndexInsert(cacheKey, CACHE_IN_SHARD)) cacheIndexComplete = false;
   enforceCacheCapacityHook();
   Serial.printf("Cache SAVE: %s (%lums)\n", filename.c_str(), millis() - saveStart);
   return true;
@@ -2255,17 +2346,29 @@ void clearCacheDirectory() {
   // this core is the bare name, so SD.remove() failed for every file and the card was never emptied
   // (owner, 2026-11-24: "I have to delete it on the computer").
   std::vector<String> paths;
-  for (;;) {
-    bool isDir = false;
-    String path = root.getNextFileName(&isDir);
-    if (path.length() == 0) break;
-    if (isDir) continue;
-    if (!path.startsWith("/")) path = "/cache/" + path;
-    String lower = path;
-    lower.toLowerCase();
-    if (lower.endsWith(".bin") || lower.endsWith(".tmp")) paths.push_back(path);
-  }
+  std::vector<String> dirs;  // the subfolders (2026-12-04): their files go too, the folders stay
+  auto collect = [&paths](File& dir, const char* prefix, std::vector<String>* subdirs) {
+    for (;;) {
+      bool isDir = false;
+      String path = dir.getNextFileName(&isDir);
+      if (path.length() == 0) break;
+      if (!path.startsWith("/")) path = String(prefix) + path;
+      if (isDir) {
+        if (subdirs) subdirs->push_back(path);
+        continue;
+      }
+      String lower = path;
+      lower.toLowerCase();
+      if (lower.endsWith(".bin") || lower.endsWith(".tmp")) paths.push_back(path);
+    }
+  };
+  collect(root, "/cache/", &dirs);
   root.close();
+  for (const String& d : dirs) {
+    File sub = SD.open(d);
+    if (sub && sub.isDirectory()) collect(sub, (d + "/").c_str(), nullptr);
+    if (sub) sub.close();
+  }
   uint32_t removed = 0, failed = 0;
   for (const String& path : paths) {
     if (SD.remove(path)) {
@@ -3531,6 +3634,23 @@ void loop() {
 
   animTick();
   animSaveStep();
+
+  // Old flat covers into their subfolders (2026-12-04), one rename at a time, only after 3 s with nothing
+  // going on, so it never holds up a song. A rename still searches the flat folder (~330 ms at first, less
+  // as it empties); a cache check arriving meanwhile waits at most that long once.
+  {
+    static unsigned long lastBusyMs = 0, lastMigrateMs = 0;
+    static bool migrateDone = false;
+    const bool busy = imageState != WAITING_FOR_SIZE || imageTransferComplete || cacheCheckPending ||
+                      animCacheQueryPending || animReplayPending || animActive || animSaving;
+    if (busy) {
+      lastBusyMs = millis();
+    } else if (!migrateDone && millis() - lastBusyMs > 3000 && millis() - lastMigrateMs > 500) {
+      lastMigrateMs = millis();
+      migrateDone = !cacheMigrateStep();
+      if (migrateDone) Serial.println("Cache: every cover is in its subfolder");
+    }
+  }
 
   // Handle BLE connection state changes
   if (!deviceConnected && oldDeviceConnected) {

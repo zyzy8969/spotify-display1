@@ -150,7 +150,10 @@ transitionIndex: never renumber). `main.cpp`'s `runTransition()` is the board wr
 resync, `TRANSITION_START:<index>:<seed>:<expectedMs>:<oldBlack>` notify (BLE_PROTOCOL 1.13, sent from
 `loop()`), then `tx_run` with an `esp_random()` seed, timed per index for the next `expectedMs`.
 
-Cache: 16-byte MD5 key from the app, stored as `/cache/v1_<key>.bin` with a CRC32 trailer.
+Cache: 16-byte MD5 key from the app, stored as `/cache/<first hex digit>/v1_<key>.bin` with a CRC32 trailer
+(16 subfolders since 2026-12-04: FAT searches a whole folder per open, ~330 ms with ~320 files in one).
+Older flat `/cache/v1_<key>.bin` files still load and are moved into their subfolder while the board is idle;
+the index records where each file is, so a lookup never searches the card.
 An in-memory index (`cacheIndex`, up to 1024 entries) is built at startup to avoid SD scans.
 Writes are temp-write-then-rename; CRC mismatch deletes the file and reports a miss so the
 client falls back to a full transfer. Firmware owns filename/version semantics — the app's key
