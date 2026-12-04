@@ -326,7 +326,7 @@ struct VideoTrimmer: UIViewControllerRepresentable {
         let editor = UIVideoEditorController()
         editor.videoPath = path
         editor.videoMaximumDuration = maxSeconds
-        editor.videoQuality = .typeMedium  // frames end up 120 px; no need for full quality
+        editor.videoQuality = .typeMedium  // 480 x 360: enough for 240 px frames (BLE 1.31)
         editor.delegate = context.coordinator
         return editor
     }

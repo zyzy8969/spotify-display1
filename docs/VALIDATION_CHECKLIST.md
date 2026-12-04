@@ -3,6 +3,20 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## Full-size GIFs + JPEG quality (BLE 1.31, branch feat/l2cap, 2026-12-04)
+
+- [ ] Boot serial: `Animation buffers: ok, 4608 KB for GIF JPEGs`.
+- [ ] A 15 s video GIF: the app makes it (180 frames), sends it (Live log size and time; serial `Expecting
+      animation, 180 frames 240x240`), the keychain plays it full-size, sharp (no doubled pixels), loops cleanly
+      back to frame 0, and its speed looks right (big full-screen changes may run a little slow: say how slow).
+- [ ] A GIPHY GIF: full-size, plays.
+- [ ] A saved (starred) 240 GIF from before a reopen of the app: shows again; a saved 120 px GIF from before
+      this build: still shows (doubled, as before).
+- [ ] Cover over a playing GIF, then the GIF again (replay from memory), and a video GIF from the SD card.
+- [ ] Start a new GIF while one plays: the old one holds still while the new one arrives, no reboot.
+- [ ] Covers at JPEG 0.95: look cleaner than before on gradients/text; serial cover sizes (`Expecting N bytes
+      (jpeg)`) roughly 1.4-1.6x the old 15-40 KB, still well under 1 s over the channel.
+
 ## L2CAP image transfers (BLE 1.30, branch feat/l2cap, 2026-12-04)
 
 - [ ] After connecting, Live log: `open L2CAP channel (PSM 0x81)` then `L2CAP channel open`; serial

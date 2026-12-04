@@ -102,8 +102,13 @@ static uint16_t* composeBuffer = nullptr;
 // board never says CAPS:anim.
 #define ANIM_MAGIC 0x4D494E41u  // "ANIM" as bytes
 #define ANIM_HEADER_LEN 16
-#define ANIM_MAX_FRAMES 96
+#define ANIM_MAX_FRAMES 192  // 1.31: 15 s at 12 fps (180) plus room; was 96
 #define ANIM_MAX_RAW (2u * 1024u * 1024u)
+// BLE_PROTOCOL 1.31: full-size (240x240) JPEG GIFs, up to 15 s (owner, 2026-12-04). 180 decoded frames would
+// be 20 MB, so these keep only their JPEGs (animPacked, this big) and decode each frame as it plays, one frame
+// ahead, into a single slot of animFrames ("streamed"). 120 px and deflate GIFs work as before.
+#define ANIM_MAX_PACKED (4608u * 1024u)  // 4.5 MiB
+static size_t animPackedCap = 0;  // what animPacked holds: ANIM_MAX_PACKED, or ANIM_MAX_RAW if that failed
 #define ANIM_MIN_DELAY_MS 30
 #define ANIM_MAX_DELAY_MS 5000
 static uint8_t* animFrames = nullptr;
@@ -134,6 +139,10 @@ static bool animFrameReady[ANIM_MAX_FRAMES];
 static uint32_t animJpegOff[ANIM_MAX_FRAMES];
 static uint32_t animJpegLen[ANIM_MAX_FRAMES];
 static bool animLazy = false;
+// 1.31 streamed GIF (240 px JPEG): frames are decoded in order into one slot; animSlotFrame says which frame
+// the slot holds (-1 = none).
+static bool animStream = false;
+static int animSlotFrame = -1;
 // 1.28 delta GIFs (format 0x03): each frame is the frame before it with one rectangle replaced (x, y, w, h in
 // frame pixels; w = 0: unchanged). Frame 0 is whole. For 1.27 frames the rectangle is the whole frame.
 static uint8_t animRect[ANIM_MAX_FRAMES][4];
@@ -719,7 +728,13 @@ static bool parseAnimHeader(const std::string& v, AnimHeader& a) {
     if (a.side != 120 && a.side != 240) return false;
     if (a.count < 1 || a.count > ANIM_MAX_FRAMES) return false;
     const uint32_t expected = (uint32_t)a.count * 2u + (uint32_t)a.count * a.side * a.side * 2u;
-    if (a.rawBytes != expected || a.rawBytes > ANIM_MAX_RAW) return false;
+    if (a.rawBytes != expected) return false;
+    if (a.side == 240 && a.format != IMAGE_FORMAT_DEFLATE) {
+        // 1.31 streamed: never decoded whole, so only the JPEGs must fit.
+        if (animPackedCap < ANIM_MAX_PACKED) return false;
+        return a.packedBytes > 0 && a.packedBytes <= animPackedCap;
+    }
+    if (a.rawBytes > ANIM_MAX_RAW) return false;
     return a.packedBytes > 0 && a.packedBytes <= ANIM_MAX_RAW;
 }
 
@@ -818,13 +833,14 @@ static uint32_t frameGlowColour(const uint16_t* px, size_t pixels);
 // before it.
 static void animDecodeOne(uint16_t i) {
     const size_t px = (size_t)anim.side * anim.side;
-    uint16_t* slot = (uint16_t*)(animFrames + (size_t)anim.count * 2) + (size_t)i * px;
+    // Streamed (1.31): one slot, which holds frame i - 1 when frame i is a delta (see animEnsureFrame).
+    uint16_t* slot = (uint16_t*)(animFrames + (size_t)anim.count * 2) + (animStream ? 0 : (size_t)i * px);
     const uint8_t rx = animRect[i][0], ry = animRect[i][1], rw = animRect[i][2], rh = animRect[i][3];
     const bool whole = rx == 0 && ry == 0 && rw == anim.side && rh == anim.side;
     bool ok = false;
     if (!whole) {
         // 1.28 delta: start from the frame before (always ready, see animEnsureFrame), then patch it.
-        memcpy(slot, slot - px, px * 2);
+        if (!animStream) memcpy(slot, slot - px, px * 2);
         if (rw == 0) {
             ok = true;  // unchanged
         } else if (!animJpegsClobbered && decodeJpegRGB(animPacked + animJpegOff[i], animJpegLen[i], rw, rh)) {
@@ -838,7 +854,9 @@ static void animDecodeOne(uint16_t i) {
         ok = decodeJpegRGB(animPacked + animJpegOff[i], animJpegLen[i], anim.side, anim.side);
         if (ok) tx_dither_bayer(jpegRGB, 3, anim.side, anim.side, (uint8_t*)slot);
     }
-    if (!ok) {
+    if (!ok && animStream) {
+        Serial.printf("Animation: frame %u not decodable, keeping the frame before\n", (unsigned)i);  // slot unchanged
+    } else if (!ok) {
         // Damaged frame, or its JPEG is gone: repeat the nearest earlier ready frame (or black).
         int prev = (int)i - 1;
         while (prev >= 0 && !animFrameReady[prev]) prev--;
@@ -847,12 +865,25 @@ static void animDecodeOne(uint16_t i) {
         Serial.printf("Animation: frame %u not decodable, repeating frame %d\n", (unsigned)i, prev);
     }
     animFrameRGB[i] = frameGlowColour(slot, px);
-    animFrameReady[i] = true;
+    if (animStream) animSlotFrame = i;
+    else animFrameReady[i] = true;
 }
 
 // Makes frame i of the held GIF ready in animFrames. A 1.28 delta frame needs every frame before it first.
 static void animEnsureFrame(uint16_t i) {
-    if (i >= anim.count || animFrameReady[i]) return;
+    if (i >= anim.count) return;
+    if (animStream) {
+        // In order only: a delta frame patches the frame before. Playback asks for the next frame (or frame 0,
+        // which is whole); anything else (rare) decodes from frame 0 up.
+        if (animSlotFrame == (int)i) return;
+        const bool whole = !animDelta || i == 0;
+        if (!whole && animSlotFrame != (int)i - 1) {
+            for (uint16_t j = 0; j < i; j++) animDecodeOne(j);
+        }
+        animDecodeOne(i);
+        return;
+    }
+    if (animFrameReady[i]) return;
     if (animDelta) {
         for (uint16_t j = 1; j < i; j++) {
             if (!animFrameReady[j]) animDecodeOne(j);
@@ -863,6 +894,13 @@ static void animEnsureFrame(uint16_t i) {
 
 // Decodes the next not-yet-ready frame of a playing JPEG GIF, if any. loop() only, when there is time.
 static bool animDecodeAhead() {
+    if (animStream) {
+        // The slot is free once its frame is on the panel (imageBuffer): decode the next one into it now.
+        const uint16_t next = (uint16_t)((animIndex + 1) % anim.count);
+        if (animSlotFrame == (int)next) return false;
+        animEnsureFrame(next);
+        return true;
+    }
     if (!animLazy) return false;
     for (uint16_t k = 1; k <= anim.count; k++) {
         const uint16_t i = (uint16_t)((animIndex + k) % anim.count);
@@ -913,6 +951,8 @@ static bool prepareJpegAnimation(const uint8_t* in, size_t inBytes, const AnimHe
     animJpegsClobbered = false;
     animDelta = delta;
     animLazy = true;
+    animStream = a.side == DISPLAY_WIDTH;  // 1.31
+    animSlotFrame = 0;
     if (!decodeJpegRGB(in + animJpegOff[0], animJpegLen[0], a.side, a.side)) return false;
     const size_t px = (size_t)a.side * a.side;
     uint16_t* slot0 = (uint16_t*)(out + c * 2);
@@ -2007,15 +2047,21 @@ void setup() {
   // 1.25 animations: two 2 MB PSRAM buffers. Both or neither; without them no CAPS:anim.
   if (psramFound() && rxPacked && inflator) {
     animFrames = (uint8_t*)ps_malloc(ANIM_MAX_RAW);
-    animPacked = (uint8_t*)ps_malloc(ANIM_MAX_RAW);
+    // 1.31: room for a 15 s full-size GIF's JPEGs; the old 2 MB if that much isn't free (no CAPS:anim240).
+    animPacked = (uint8_t*)ps_malloc(ANIM_MAX_PACKED);
+    animPackedCap = animPacked ? ANIM_MAX_PACKED : 0;
+    if (!animPacked) {
+      animPacked = (uint8_t*)ps_malloc(ANIM_MAX_RAW);
+      animPackedCap = animPacked ? ANIM_MAX_RAW : 0;
+    }
     if (!animFrames || !animPacked) {
       free(animFrames);
       free(animPacked);
       animFrames = animPacked = nullptr;
     }
   }
-  Serial.printf("Animation buffers: %s (PSRAM free %u)\n", animFrames ? "ok" : "MISSING (no GIFs)",
-                (unsigned)ESP.getFreePsram());
+  Serial.printf("Animation buffers: %s, %u KB for GIF JPEGs (PSRAM free %u)\n",
+                animFrames ? "ok" : "MISSING (no GIFs)", (unsigned)(animPackedCap / 1024), (unsigned)ESP.getFreePsram());
 
   if (!imageBuffer || !rxBuffer) {
     Serial.println("FATAL: Cannot allocate image buffers");
@@ -3006,7 +3052,7 @@ static inline uint16_t animDelayMs(uint16_t i) {
 static void animRenderFrame(uint16_t i) {
   animEnsureFrame(i);
   const size_t px = (size_t)anim.side * anim.side;
-  const uint16_t* src = (const uint16_t*)(animFrames + (size_t)anim.count * 2) + (size_t)i * px;
+  const uint16_t* src = (const uint16_t*)(animFrames + (size_t)anim.count * 2) + (animStream ? 0 : (size_t)i * px);
   if (anim.side == DISPLAY_WIDTH) {
     memcpy(imageBuffer, src, IMAGE_SIZE);
     return;
@@ -3031,6 +3077,8 @@ static void animStop() {
 // Next frame when it is due. Plain full-frame draws (~23 ms at 40 MHz SPI); BLE keeps receiving meanwhile.
 static void animTick() {
   if (!animActive || !deviceConnected || imageTransferComplete || cacheCheckPending) return;
+  // A streamed GIF (1.31) decodes from its JPEGs, which a new GIF arriving overwrites: hold the frame shown.
+  if (animStream && animJpegsClobbered) return;
   const unsigned long now = millis();
   if ((long)(now - animNextAt) < 0) return;
   animIndex = (uint16_t)((animIndex + 1) % anim.count);
@@ -3040,7 +3088,8 @@ static void animTick() {
   animNextAt += animDelayMs(animIndex);
   if ((long)(now - animNextAt) > 0) animNextAt = now + animDelayMs(animIndex);
   // A JPEG GIF's first loop: use the wait for the next frame to decode one ahead (~10-15 ms at 120 px).
-  if ((long)(animNextAt - millis()) > 30) animDecodeAhead();
+  // A streamed one (1.31) always decodes the next frame now (~20-90 ms at 240 px), whatever the wait.
+  if (animStream || (long)(animNextAt - millis()) > 30) animDecodeAhead();
 }
 
 // ---- 1.25-1.28 GIF start + 1.28 SD GIF cache. loop() only. ----
@@ -3056,6 +3105,8 @@ static bool animStartFromPacked(const AnimHeader& a, size_t bodyBytes, String* t
   bool ok;
   animLazy = false;
   animDelta = false;
+  animStream = false;
+  animSlotFrame = -1;
   if (a.format == IMAGE_FORMAT_JPEG || a.format == IMAGE_FORMAT_JPEG_DELTA) {
     anim = a;  // animEnsureFrame reads it
     ok = prepareJpegAnimation(animPacked, bodyBytes, a, animFrames);
@@ -3428,6 +3479,11 @@ void loop() {
         bleNotify(pMsgChar);
         pMsgChar->setValue("CAPS:animcache");
         bleNotify(pMsgChar);
+        // BLE_PROTOCOL 1.31: 240x240 JPEG GIFs up to ANIM_MAX_FRAMES frames, decoded as they play.
+        if (animPackedCap >= ANIM_MAX_PACKED) {
+          pMsgChar->setValue("CAPS:anim240");
+          bleNotify(pMsgChar);
+        }
       }
     }
     // BLE_PROTOCOL 1.29: "RX:<bytes>" progress notifies during transfers (wake a backgrounded app).

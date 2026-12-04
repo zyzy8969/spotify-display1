@@ -26,7 +26,7 @@ struct ArtStage: View {
     /// board's transition for it is not mirrored and picture changes cut.
     var quiet = false
     /// A GIF playing on the keychain (BLE_PROTOCOL 1.25): plays over `image` (its poster) with the
-    /// keychain's own 120 px frames and timing, pixels kept sharp like its screen. Reduce Motion: poster.
+    /// keychain's own frames (240 px, or 120 for GIFs saved before BLE 1.31) and timing, pixels kept sharp like its screen. Reduce Motion: poster.
     var animation: UIImage? = nil
 
     @Environment(\.theme) private var theme

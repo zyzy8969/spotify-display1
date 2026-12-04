@@ -2,7 +2,22 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.30** (image transfers may go over an L2CAP channel: ~68 KB/s with the app closed instead of 13-16.)
+Version: **1.31** (full-size 240x240 GIFs up to 15 s.)
+
+Changes in 1.31 (2026-12-04; owner: "lets make gifs 240 x 240 and longer time avaibale", chose up to 15 s).
+Additive.
+- **`CAPS:anim240`** in the stats reply (after `CAPS:animcache`): the board takes "ANIM" headers with side 240
+  and format 0x02 / 0x03 (JPEG, JPEG delta) of up to **192 frames** and up to **4,718,592 packed bytes**
+  (ANIM_MAX_PACKED, 4.5 MiB). The header's raw size stays `count * 2 + count * 240 * 240 * 2` (no longer
+  capped at 2 MiB for these). The board keeps only the JPEGs and decodes each frame as it plays, in order,
+  one frame ahead; a frame that changes everywhere takes ~90 ms, so such GIFs may play a little under 12 fps.
+- 120 px GIFs and deflate GIFs keep the 1.25-1.28 limits (2 MiB decoded). A side-240 deflate GIF is still
+  limited to 2 MiB raw (about 17 frames). ANIM_MAX_FRAMES is 192 for every format.
+- iOS: new GIFs are 240x240 (GIPHY and video), up to 180 frames (15 s at 12 fps), frame JPEGs at quality 0.90.
+  They are sent only to a board that said `CAPS:anim240` (else an error asks for the new firmware). GIFs saved
+  before stay 120 px and go as before. Saved 240 px video GIFs keep only their delta JPEGs on the phone.
+- Covers' JPEG quality is now 0.95 (was 0.88; app only, the board reads any baseline JPEG).
+
 
 Changes in 1.30 (2026-12-04; owner: "i want to do l2cap", then "Start Phase 2"; plan in `docs/L2CAP_PLAN.md`).
 Additive: GATT image writes work exactly as before and stay the fallback.
@@ -546,6 +561,7 @@ message they do not recognise.
 | `CAPS:animjpeg` | Stats request, right after `CAPS:replay`, only if the decode buffers exist (1.27) | iOS: "ANIM" transfers may use format `0x02` (JPEG frames) |
 | `CAPS:animdelta` | Stats request, right after `CAPS:animjpeg` (1.28) | iOS: "ANIM" transfers may use format `0x03` (changed rectangles) |
 | `CAPS:animcache` | Stats request, right after `CAPS:animdelta` (1.28) | iOS: may send the GIF cache lookup (`0xCAC4E1EF` + key) for video GIFs |
+| `CAPS:anim240` | Stats request, right after `CAPS:animcache` (1.31) | iOS: sends 240x240 JPEG GIFs (up to 192 frames, 4.5 MiB) |
 | `TRANSITION:<name>` | Cache hit, right after `CACHE_HIT_MS`; since 1.12 also after every fresh draw, before the ACK | iOS: replayed on the cover, shown in the Live tab and the transfer log |
 | `CAPS:transitions` | Stats request, next to `CAPS:deflate` (1.12) | iOS: may send the transitions mask and `0xFD` frames this connection |
 | `CACHE_RENDERED` | Cache hit, after `TRANSITION` | Authoritative hit confirmation |

@@ -43,7 +43,9 @@ final class GifLibrary: ObservableObject {
         if let url = indexURL, let data = try? Data(contentsOf: url),
            let saved = try? JSONDecoder().decode([Item].self, from: data) {
             items = saved.filter { item in
-                item.giphy != nil || (framesURL(for: item.id).map { FileManager.default.fileExists(atPath: $0.path) } ?? false)
+                item.giphy != nil || [framesURL(for: item.id), deltaURL(for: item.id)].contains {
+                    $0.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+                }
             }
         }
     }
@@ -67,6 +69,17 @@ final class GifLibrary: ObservableObject {
     /// A GIF made from a video that was shown: its frames are kept so it can be shown again.
     @discardableResult
     func addVideo(_ animation: KeychainAnimation) -> Item? {
+        // 1.31: a 240 px GIF is kept as its delta JPEGs only (the frames are rebuilt from them, see
+        // `KeychainAnimation(deltaPayload:)`): its raw frames would be ~20 MB for 15 s.
+        if animation.side == 240, animation.jpegRects != nil, let delta = animation.deltaPayload {
+            let id = Insecure.MD5.hash(data: delta).map { String(format: "%02x", $0) }.joined()
+            guard let deltaURL = deltaURL(for: id), let posterURL = posterURL(for: id) else { return nil }
+            if !FileManager.default.fileExists(atPath: deltaURL.path) {
+                guard (try? delta.write(to: deltaURL, options: .atomic)) != nil else { return nil }
+                try? animation.posterJPEG.write(to: posterURL, options: .atomic)
+            }
+            return insert(Item(id: id, added: Date(), frameCount: animation.count))
+        }
         let raw = animation.rawPayload
         let id = Insecure.MD5.hash(data: raw).map { String(format: "%02x", $0) }.joined()
         guard let framesURL = framesURL(for: id), let posterURL = posterURL(for: id) else { return nil }
@@ -112,6 +125,14 @@ final class GifLibrary: ObservableObject {
         let (framesURL, posterURL, jpegsURL, deltaURL) = await MainActor.run {
             (self.framesURL(for: item.id), self.posterURL(for: item.id), self.jpegsURL(for: item.id),
              self.deltaURL(for: item.id))
+        }
+        let poster = posterURL.flatMap { try? Data(contentsOf: $0) } ?? Data()
+        // 1.31: a 240 px GIF has no raw frames file, only its delta JPEGs.
+        if let count = item.frameCount, let framesURL, !FileManager.default.fileExists(atPath: framesURL.path),
+           let deltaURL, let payload = try? Data(contentsOf: deltaURL),
+           var animation = KeychainAnimation(deltaPayload: payload, count: count, posterJPEG: poster) {
+            animation.keepOnKeychain = true  // made from the owner's video
+            return animation
         }
         guard let framesURL, let count = item.frameCount,
               let raw = try? Data(contentsOf: framesURL),

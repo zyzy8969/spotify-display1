@@ -161,9 +161,10 @@ enum ImageProcessor {
         return try packRGB565LittleEndian(cgImage: output, dither: dither)
     }
 
-    /// JPEG quality for covers (BLE_PROTOCOL 1.27). 0.88 keeps 240x240 covers around 10-20 KB with
-    /// no visible blocking on the panel (to be confirmed on the device).
-    static let jpegQuality: CGFloat = 0.88
+    /// JPEG quality for covers (BLE_PROTOCOL 1.27). 0.95 since 2026-12-04 (owner: "jpeg quality to .90 or
+    /// .95"; was 0.88, ~10-20 KB): covers grow maybe half again, ~0.1-0.2 s more over the L2CAP channel.
+    /// Covers already on the keychain's card stay as they were sent (the cache key is the art URL).
+    static let jpegQuality: CGFloat = 0.95
 
     /// Baseline JPEG (what UIKit writes; the board's ROM TJpgDec reads no progressive files).
     private static func encodeJPEG(_ image: CGImage) -> Data? {

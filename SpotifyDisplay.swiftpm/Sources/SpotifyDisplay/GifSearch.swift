@@ -11,7 +11,8 @@ import UniformTypeIdentifiers
 struct GiphyGIF: Codable, Identifiable, Equatable {
     let id: String
     let title: String
-    /// `fixed_width` (200 px wide GIF): what is sent to the keychain (120 px frames).
+    /// `downsized` (GIPHY's own size, at most 2 MB; usually 480 px or more): what is sent to the keychain, whose
+    /// frames are 240 px since BLE 1.31. `fixed_width` (200 px) when there is no `downsized`.
     let sendURL: URL
     /// `fixed_width_small` (100 px wide GIF): the grid preview.
     let previewURL: URL
@@ -108,7 +109,7 @@ enum GiphyClient {
 
         var gif: GiphyGIF? {
             func url(_ name: String) -> URL? { images[name]?.url.flatMap(URL.init(string:)) }
-            guard let send = url("fixed_width") ?? url("downsized") else { return nil }
+            guard let send = url("downsized") ?? url("fixed_width") else { return nil }
             let preview = url("fixed_width_small") ?? url("fixed_width_downsampled") ?? send
             return GiphyGIF(id: id, title: title ?? "", sendURL: send, previewURL: preview)
         }
@@ -289,7 +290,7 @@ struct GifThumb: View {
 }
 
 /// `UIImageView` plays animated `UIImage`s by itself; SwiftUI's `Image` shows only the first frame.
-/// `pixelated`: scale up without smoothing, so the keychain's 120 px frames look like its screen.
+/// `pixelated`: scale up without smoothing, so the keychain's frames look like its screen.
 struct AnimatedImageView: UIViewRepresentable {
     let image: UIImage
     var pixelated = false

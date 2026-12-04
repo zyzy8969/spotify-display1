@@ -310,6 +310,8 @@ final class BLEManager: NSObject, ObservableObject {
     /// Board said `CAPS:animcache` (BLE_PROTOCOL 1.28): it can keep GIFs on its SD card by key. Used only
     /// for GIFs made from the owner's videos (`KeychainAnimation.keepOnKeychain`), never GIPHY ones.
     private var boardSupportsAnimCache = false
+    /// Board said `CAPS:anim240` (BLE_PROTOCOL 1.31): it plays 240 x 240 JPEG GIFs of up to 192 frames.
+    private var boardSupportsAnim240 = false
     /// BLE_PROTOCOL 1.29: the board reports transfer progress (`RX:<bytes>`), which wakes a backgrounded app.
     private var boardSupportsRxCredit = false
     /// BLE_PROTOCOL 1.30: image transfers over an L2CAP channel, opened after the board says `CAPS:l2cap:<psm>`.
@@ -1429,6 +1431,10 @@ final class BLEManager: NSObject, ObservableObject {
             let useJPEG = boardSupportsAnimJPEG && animation.jpegFrames != nil
             // 1.28: only what changed between frames, when the board takes it.
             let useDelta = useJPEG && boardSupportsAnimDelta
+            // 1.31: a full-size GIF goes only as JPEGs, to a board that plays them as they decode.
+            if animation.side == 240, !(boardSupportsAnim240 && useJPEG) {
+                throw SpotifyDisplayError.bleTransferRejected("Full-size GIFs need the latest keychain firmware. Flash it and try again.")
+            }
             if let cached, cached.isJPEG == useJPEG, cached.isDelta == useDelta {
                 prep = cached
             } else {
@@ -1453,7 +1459,8 @@ final class BLEManager: NSObject, ObservableObject {
                 guard let made else { throw SpotifyDisplayError.conversionFailed }
                 prep = made
             }
-            guard prep.packed.count <= KeychainAnimation.maxPackedBytes else {
+            let packedLimit = animation.side == 240 ? KeychainAnimation.maxPackedBytes240 : KeychainAnimation.maxPackedBytes
+            guard prep.packed.count <= packedLimit else {
                 throw SpotifyDisplayError.bleTransferRejected("This GIF is too big for the keychain. Try a shorter clip.")
             }
             lastPreparedAnimation = prep
@@ -1510,7 +1517,7 @@ final class BLEManager: NSObject, ObservableObject {
             var header = Data()
             withUnsafeBytes(of: animMagic.littleEndian) { header.append(contentsOf: $0) }
             header.append(prep.isDelta ? jpegDeltaFormat : (prep.isJPEG ? jpegFormat : deflateFormat))
-            header.append(UInt8(KeychainAnimation.side))
+            header.append(UInt8(animation.side))
             withUnsafeBytes(of: UInt16(animation.count).littleEndian) { header.append(contentsOf: $0) }
             withUnsafeBytes(of: UInt32(raw.count).littleEndian) { header.append(contentsOf: $0) }
             withUnsafeBytes(of: UInt32(packed.count).littleEndian) { header.append(contentsOf: $0) }
@@ -1518,9 +1525,10 @@ final class BLEManager: NSObject, ObservableObject {
 
             boardLight = .new  // the board shows its loading light while the GIF arrives
             loadingSince = Date()
-            // The main screen says GIFs take longer, with a rough time (~40 KB/s over BLE, as measured
-            // for covers).
-            sendingAnimationSeconds = max(2, Int((Double(packed.count) / 40_000).rounded()))
+            // The main screen says GIFs take longer, with a rough time: ~65 KB/s over the L2CAP channel
+            // (1.30), ~40 KB/s over GATT, as measured for covers.
+            let rate: Double = l2capLink.isOpen ? 65_000 : 40_000
+            sendingAnimationSeconds = max(2, Int((Double(packed.count) / rate).rounded()))
             sendingAnimation = true
             defer { sendingAnimation = false }
             setLivePhase("gif: sending BLE…")
@@ -1662,6 +1670,7 @@ final class BLEManager: NSObject, ObservableObject {
         boardSupportsAnimJPEG = false
         boardSupportsAnimDelta = false
         boardSupportsAnimCache = false
+        boardSupportsAnim240 = false
         boardSupportsRxCredit = false
         l2capLink.close()
         l2capOpening = false
@@ -1943,6 +1952,7 @@ final class BLEManager: NSObject, ObservableObject {
         if text == "CAPS:animjpeg" { boardSupportsAnimJPEG = true }
         if text == "CAPS:animdelta" { boardSupportsAnimDelta = true }
         if text == "CAPS:animcache" { boardSupportsAnimCache = true }
+        if text == "CAPS:anim240" { boardSupportsAnim240 = true }
         if text == "CAPS:rxcredit" { boardSupportsRxCredit = true }
         if text.hasPrefix("CAPS:l2cap:"), let psm = UInt16(text.dropFirst("CAPS:l2cap:".count)) { openL2CAPIfNeeded(psm: psm) }
         if text == "L2CAP:error" {

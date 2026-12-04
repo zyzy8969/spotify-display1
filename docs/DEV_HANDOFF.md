@@ -4,6 +4,13 @@ Last updated: 2026-12-04
 
 ## What was committed
 
+- **2026-12-04, `feat/l2cap` (BLE 1.31, awaiting CI and device test):** full-size GIFs. New GIFs are 240x240,
+  up to 180 frames (15 s at 12 fps; owner chose 15 s), frame JPEGs at 0.90. Board: `CAPS:anim240`, animPacked
+  4.5 MiB (`ANIM_MAX_PACKED`), ANIM_MAX_FRAMES 192; 240 px JPEG GIFs are "streamed": decoded in order into one
+  slot, one frame ahead (`animStream`, `animSlotFrame`), held still while a new GIF overwrites their JPEGs.
+  App: `KeychainAnimation.side` is per GIF (old saved 120 px GIFs still work), 240 GIFs only to `anim240` boards,
+  saved 240 video GIFs keep only the delta JPEGs (`KeychainAnimation(deltaPayload:)` rebuilds the frames).
+  Covers' JPEG quality 0.88 → 0.95 (owner: ".90 or .95"). Script: checklist "Full-size GIFs + JPEG quality".
 - **2026-12-04, `feat/l2cap` (BLE 1.30, L2CAP Phase 2, awaiting CI and device test):** images over an L2CAP
   channel. Board: `CAPS:l2cap:129`, server on PSM 0x0081 (SDU 5000), records `[kind][len u16][bytes]` put back
   together on the host task and fed to `imageWrite()` (the old ffe3 callback body, shared with GATT); a bad

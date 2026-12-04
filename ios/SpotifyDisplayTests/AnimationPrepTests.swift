@@ -4,7 +4,9 @@ import CoreGraphics
 
 /// The BLE 1.25 animation payload: what the board inflates and plays.
 final class AnimationPrepTests: XCTestCase {
-    private let side = KeychainAnimation.side
+    /// Frames built by hand: pre-1.31 size. `build` makes `KeychainAnimation.newSide` (240) frames.
+    private let side = 120
+    private let built = KeychainAnimation.newSide
 
     private func solidFrame(_ v: UInt16) -> Data {
         var d = Data(capacity: side * side * 2)
@@ -76,7 +78,8 @@ final class AnimationPrepTests: XCTestCase {
             .init(image: image, ms: 120),
         ]))
         XCTAssertEqual(a.count, 2)
-        XCTAssertEqual(a.frames[0].count, side * side * 2)
+        XCTAssertEqual(a.frames[0].count, built * built * 2)
+        XCTAssertEqual(a.side, 240)
         XCTAssertEqual(a.delaysMs, [UInt16(KeychainAnimation.minDelayMs), 120])
         XCTAssertEqual(UInt16(a.frames[0][0]) | UInt16(a.frames[0][1]) << 8, 0x001F)  // blue
         XCTAssertFalse(a.posterJPEG.isEmpty)
@@ -136,10 +139,35 @@ final class AnimationPrepTests: XCTestCase {
         XCTAssertEqual(dropped.map(\.id), [2, 1])
     }
 
-    /// The raw payload must fit the board's 2 MiB buffer at the app's frame cap.
-    func testWorstCasePayloadFitsBoardBuffer() {
-        let worst = KeychainAnimation.maxFrames * 2 + KeychainAnimation.maxFrames * side * side * 2
-        XCTAssertLessThanOrEqual(worst, 2 * 1024 * 1024)
+    /// 1.31: the frame cap fits the board's (ANIM_MAX_FRAMES 192) and the header's u32 raw size; a 120 px GIF
+    /// saved before 1.31 (at most 72 frames) still fits its 2 MiB of decoded frames.
+    func testFrameCapsFitTheBoard() {
+        XCTAssertLessThanOrEqual(KeychainAnimation.maxFrames, 192)
+        let raw240 = KeychainAnimation.maxFrames * 2 + KeychainAnimation.maxFrames * 240 * 240 * 2
+        XCTAssertLessThan(raw240, Int(UInt32.max))
+        XCTAssertLessThanOrEqual(72 * 2 + 72 * side * side * 2, 2 * 1024 * 1024)
+    }
+
+    /// 1.31: a saved 240 px GIF keeps only its delta JPEGs; rebuilding the frames from them gives the same
+    /// frames `build` made.
+    func testRebuildFromDeltaPayload() throws {
+        func frame(_ at: Int) throws -> CGImage {
+            try image { ctx in
+                ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.4, blue: 0.8, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: self.side, height: self.side))
+                ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 0, alpha: 1))
+                ctx.fill(CGRect(x: at, y: 40, width: 16, height: 16))
+            }
+        }
+        let a = try XCTUnwrap(AnimationPrep.build([.init(image: try frame(10), ms: 100),
+                                                   .init(image: try frame(10), ms: 80),
+                                                   .init(image: try frame(40), ms: 100)]))
+        let p = try XCTUnwrap(a.deltaPayload)
+        let b = try XCTUnwrap(KeychainAnimation(deltaPayload: p, count: a.count, posterJPEG: Data()))
+        XCTAssertEqual(b.side, 240)
+        XCTAssertEqual(b.delaysMs, a.delaysMs)
+        XCTAssertEqual(b.frames, a.frames)
+        XCTAssertEqual(b.deltaPayload, p)
     }
 
     // MARK: 1.27 JPEG frames
@@ -184,7 +212,7 @@ final class AnimationPrepTests: XCTestCase {
         let jpegs = try XCTUnwrap(a.jpegFrames)
         XCTAssertEqual(jpegs.count, 2)
         XCTAssertEqual(Array(jpegs[0].prefix(2)), [0xFF, 0xD8])
-        XCTAssertEqual(a.frames[0].count, side * side * 2)
+        XCTAssertEqual(a.frames[0].count, built * built * 2)
         // Two identical frames: the second is sent as "unchanged" (1.28), so only the delta body exists.
         XCTAssertEqual(a.jpegRects?[1], .unchanged)
         XCTAssertNil(a.jpegPayload)
@@ -248,15 +276,15 @@ final class AnimationPrepTests: XCTestCase {
                                                    .init(image: try frame(10), ms: 100),
                                                    .init(image: try frame(30), ms: 100)]))
         let rects = try XCTUnwrap(a.jpegRects)
-        XCTAssertEqual(rects[0], .whole(side))
+        XCTAssertEqual(rects[0], .whole(built))
         XCTAssertEqual(rects[1], .unchanged)
         XCTAssertEqual(a.frames[1], a.frames[0])
         let r = rects[2]
-        XCTAssertFalse(r.isWhole(side))
+        XCTAssertFalse(r.isWhole(built))
         XCTAssertGreaterThan(r.w, 0)
-        for y in 0..<side where y < Int(r.y) || y >= Int(r.y) + Int(r.h) {
-            let o = y * side * 2
-            XCTAssertEqual(a.frames[2][o..<(o + side * 2)], a.frames[0][o..<(o + side * 2)], "row \(y)")
+        for y in 0..<built where y < Int(r.y) || y >= Int(r.y) + Int(r.h) {
+            let o = y * built * 2
+            XCTAssertEqual(a.frames[2][o..<(o + built * 2)], a.frames[0][o..<(o + built * 2)], "row \(y)")
         }
         XCTAssertNotNil(a.deltaPayload)
     }

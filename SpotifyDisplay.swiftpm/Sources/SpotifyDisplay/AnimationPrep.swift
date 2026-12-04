@@ -6,14 +6,21 @@ import TransitionsCore
 #endif
 
 /// A GIF or video clip as the keychain plays it (BLE_PROTOCOL 1.25): up to `maxFrames` frames of
-/// `side` x `side` RGB565 LE, each with its own delay. The board draws 120 x 120 frames doubled, so a GIF
-/// costs a quarter of full-size frames over BLE (owner's choice 2026-11-24: half-res, doubled).
+/// `side` x `side` RGB565 LE, each with its own delay. New GIFs are full size, 240 x 240 (BLE_PROTOCOL 1.31,
+/// owner 2026-12-04: "make gifs 240 x 240 and longer"); ones saved before are 120 x 120, drawn doubled.
 struct KeychainAnimation {
-    static let side = 120
-    /// What fits the board's 2 MiB frame buffer at 120 px (72 x 28,802 bytes). 6 s of video at 12 fps.
-    static let maxFrames = 72
-    /// The board's limit for the deflated transfer (ANIM_MAX_RAW).
+    /// The size new GIFs are made at. A saved GIF keeps its own (`side`).
+    static let newSide = 240
+    /// 15 s of video at 12 fps (1.31; was 72 at 120 px, what fit the board's 2 MiB of decoded frames).
+    static let maxFrames = 180
+    /// The board's limit for a deflated or 120 px transfer (ANIM_MAX_RAW).
     static let maxPackedBytes = 2 * 1024 * 1024
+    /// The board's limit for a 240 px JPEG GIF (ANIM_MAX_PACKED, 1.31): it keeps only the JPEGs.
+    static let maxPackedBytes240 = 4608 * 1024
+
+    /// 120 or 240, from the frames' size.
+    var side: Int { Self.side(frameBytes: frames.first?.count ?? 0) }
+    static func side(frameBytes: Int) -> Int { frameBytes == 240 * 240 * 2 ? 240 : 120 }
     /// The board's own floor (ANIM_MIN_DELAY_MS).
     static let minDelayMs = 30
 
@@ -47,7 +54,7 @@ struct KeychainAnimation {
     /// layout. Nil without JPEG frames, or when some of them are only part of a frame (delta frames).
     var jpegPayload: Data? {
         guard let jpegs = jpegFrames, jpegs.count == count, count > 0 else { return nil }
-        if let rects = jpegRects, !rects.allSatisfy({ $0.isWhole(Self.side) }) { return nil }
+        if let rects = jpegRects, !rects.allSatisfy({ $0.isWhole(side) }) { return nil }
         var out = Data(capacity: count * 6 + jpegs.reduce(0) { $0 + $1.count })
         for d in delaysMs {
             withUnsafeBytes(of: d.littleEndian) { out.append(contentsOf: $0) }
@@ -64,8 +71,8 @@ struct KeychainAnimation {
     /// frame). The board patches each frame's rectangle over the frame before. Nil without JPEG frames.
     var deltaPayload: Data? {
         guard let jpegs = jpegFrames, jpegs.count == count, count > 0 else { return nil }
-        let rects = jpegRects ?? Array(repeating: .whole(Self.side), count: count)
-        guard rects.count == count, rects[0].isWhole(Self.side) else { return nil }
+        let rects = jpegRects ?? Array(repeating: .whole(side), count: count)
+        guard rects.count == count, rects[0].isWhole(side) else { return nil }
         var out = Data(capacity: count * 10 + jpegs.reduce(0) { $0 + $1.count })
         for d in delaysMs {
             withUnsafeBytes(of: d.littleEndian) { out.append(contentsOf: $0) }
@@ -95,7 +102,10 @@ struct KeychainAnimation {
             rects.append(r)
             at += len
         }
-        guard at == b.count, rects.first?.isWhole(side) == true else { return nil }
+        // Frame 0 is whole: 120 x 120 (before 1.31) or 240 x 240.
+        guard at == b.count, let f = rects.first, f.x == 0, f.y == 0, f.w == f.h, f.w == 120 || f.w == 240 else {
+            return nil
+        }
         return (jpegs, rects)
     }
 
@@ -118,7 +128,7 @@ struct KeychainAnimation {
 
     /// What the board inflates into: every delay (u16 LE), then every frame.
     var rawPayload: Data {
-        var out = Data(capacity: count * 2 + count * Self.side * Self.side * 2)
+        var out = Data(capacity: count * 2 + count * side * side * 2)
         for d in delaysMs {
             withUnsafeBytes(of: d.littleEndian) { out.append(contentsOf: $0) }
         }
@@ -126,10 +136,11 @@ struct KeychainAnimation {
         return out
     }
 
-    /// The first frame pixel-doubled to 240 x 240, exactly as the board draws it (the app's mirror of the
-    /// board's transition starts from it).
+    /// The first frame at 240 x 240 (a 120 px one pixel-doubled), exactly as the board draws it (the app's
+    /// mirror of the board's transition starts from it).
     var firstFrame240: Data {
-        let s = Self.side
+        let s = side
+        if s == 240, let first = frames.first { return first }
         let full = 240
         guard let first = frames.first, first.count == s * s * 2 else { return Data() }
         let scale = full / s
@@ -147,11 +158,11 @@ struct KeychainAnimation {
         return Data(out)
     }
 
-    /// The animation exactly as the keychain plays it (its 120 px RGB565 frames), for the app's cover.
+    /// The animation exactly as the keychain plays it (its RGB565 frames), for the app's cover.
     /// `UIImage` animations have one frame length, so each frame is repeated to keep the GIF's own timing.
     /// Call off the main thread.
     func previewImage() -> UIImage? {
-        let s = Self.side
+        let s = side
         var images: [UIImage] = []
         for f in frames {
             guard let cg = Self.cgImage(rgb565: f, side: s) else { return nil }
@@ -198,15 +209,40 @@ struct KeychainAnimation {
 extension KeychainAnimation {
     /// Rebuilds a saved animation from its `rawPayload` (delays, then frames) and poster.
     init?(raw: Data, count: Int, posterJPEG: Data) {
-        let frameBytes = Self.side * Self.side * 2
+        guard count > 0 else { return nil }
+        let frameBytes = (raw.count - count * 2) / count
+        guard frameBytes == 120 * 120 * 2 || frameBytes == 240 * 240 * 2 else { return nil }
         let bytes = [UInt8](raw)
-        guard count > 0, bytes.count == count * 2 + count * frameBytes else { return nil }
+        guard bytes.count == count * 2 + count * frameBytes else { return nil }
         let delays = (0..<count).map { UInt16(bytes[$0 * 2]) | UInt16(bytes[$0 * 2 + 1]) << 8 }
         let frames = (0..<count).map { k -> Data in
             let start = count * 2 + k * frameBytes
             return Data(bytes[start..<(start + frameBytes)])
         }
         self.init(frames: frames, delaysMs: delays, posterJPEG: posterJPEG)
+    }
+
+    /// Rebuilds a saved GIF from its `deltaPayload` alone (1.31: 240 px GIFs keep no raw frames on the
+    /// phone, ~20 MB for 15 s): each JPEG decoded and Bayer-dithered over the frame before, as the board does.
+    init?(deltaPayload p: Data, count: Int, posterJPEG: Data) {
+        guard let delta = Self.deltaFrames(fromPayload: p, count: count) else { return nil }
+        let b = [UInt8](p)
+        let delays = (0..<count).map { UInt16(b[$0 * 2]) | UInt16(b[$0 * 2 + 1]) << 8 }
+        let side = Int(delta.rects[0].w)
+        var frames: [Data] = []
+        var frame = Data(count: side * side * 2)
+        for (r, jpeg) in zip(delta.rects, delta.jpegs) {
+            if r.w != 0 {
+                let w = Int(r.w), h = Int(r.h)
+                guard let image = UIImage(data: jpeg)?.cgImage,
+                      let rgba = AnimationPrep.rgba(of: image, width: w, height: h) else { return nil }
+                AnimationPrep.ditherBayerRect(rgba, width: w, height: h, x: Int(r.x), y: Int(r.y), into: &frame,
+                                              side: side)
+            }
+            frames.append(frame)
+        }
+        self.init(frames: frames, delaysMs: delays, posterJPEG: posterJPEG, jpegFrames: delta.jpegs,
+                  jpegRects: delta.rects)
     }
 }
 
@@ -220,6 +256,10 @@ enum AnimationPrep {
         let image: CGImage
         let ms: Int
     }
+
+    /// GIF frames' JPEG quality: 0.90 (2026-12-04; was the covers' 0.88). Covers went to 0.95, but a 15 s
+    /// 240 px GIF must fit the board's 4.5 MiB (ANIM_MAX_PACKED).
+    static let gifJPEGQuality: CGFloat = 0.90
 
     static let videoFPS = 12.0
     /// Longest video clip (owner's choice 2026-11-24). The iOS trimmer caps the clip at this.
@@ -277,7 +317,7 @@ enum AnimationPrep {
     }
 
     /// The whole (already trimmed) video, at most `videoMaxSeconds`, as evenly spaced frames: up to
-    /// `videoFPS`, fewer for a long clip so it fits `maxFrames` (a 15 s clip plays at about 5 fps).
+    /// `videoFPS`, fewer for a long clip so it fits `maxFrames` (15 s at 12 fps since 1.31).
     /// `progress` gets 0...1 as frames are read. Nil when cancelled or unreadable.
     static func fromVideo(url: URL,
                           progress: @escaping @Sendable (Double) -> Void = { _ in }) async -> KeychainAnimation? {
@@ -313,7 +353,7 @@ enum AnimationPrep {
 
     static func build(_ frames: [SourceFrame]) -> KeychainAnimation? {
         guard let first = frames.first else { return nil }
-        let side = KeychainAnimation.side
+        let side = KeychainAnimation.newSide
         var packed: [Data] = []
         var jpegs: [Data]? = []
         var rects: [KeychainAnimation.DeltaRect] = []
@@ -420,7 +460,7 @@ enum AnimationPrep {
         return rgba(of: square, width: side, height: side)
     }
 
-    private static func rgba(of image: CGImage, width: Int, height: Int) -> [UInt8]? {
+    static func rgba(of image: CGImage, width: Int, height: Int) -> [UInt8]? {
         guard let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         var out = [UInt8](repeating: 0, count: width * height * 4)
         let drawn = out.withUnsafeMutableBytes { ptr -> Bool in
@@ -442,7 +482,7 @@ enum AnimationPrep {
                                   bytesPerRow: width * 4, space: cs,
                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
-              let jpeg = UIImage(cgImage: image).jpegData(compressionQuality: ImageProcessor.jpegQuality),
+              let jpeg = UIImage(cgImage: image).jpegData(compressionQuality: gifJPEGQuality),
               let decoded = UIImage(data: jpeg)?.cgImage,
               let back = Self.rgba(of: decoded, width: width, height: height) else { return nil }
         return (jpeg, back)
