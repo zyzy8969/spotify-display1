@@ -4,6 +4,14 @@ Last updated: 2026-12-04
 
 ## What was committed
 
+- **2026-12-04, `feat/l2cap` (L2CAP Phase 1, firmware only, awaiting device test):** the firmware's Bluetooth
+  stack moved from the core's Bluedroid to NimBLE-Arduino 2.6.0 (`platformio.ini` lib_deps), as the first step
+  of `docs/L2CAP_PLAN.md`. Same GATT table, UUIDs, properties, advert (UUID in the advert, name in the scan
+  response), messages and timing: no BLE protocol change, the current app and Python sender should work as
+  is. The GAP handler now reads NimBLE events (PHY, data length, connection interval), MTU changes are
+  logged as they happen (`BLE: MTU now …`), and boot prints the board's Bluetooth address. 14.5 KB less RAM,
+  396 KB less flash. Phase 2 (images over L2CAP, BLE 1.30) waits for this to pass on the device. Script:
+  `docs/VALIDATION_CHECKLIST.md` "NimBLE port".
 - **2026-12-04, `feat/jpeg-transfer` (BLE 1.29, awaiting CI and device test):** background sends. The board
   notifies `RX:<bytes>` every 2 KB of a transfer (`CAPS:rxcredit`, from `loop()`); a backgrounded app wakes on
   each and refills iOS's write-without-response queue instead of paying one replied write per round

@@ -114,7 +114,9 @@ image write → (nothing drawn until complete) → firmware decodes (ROM TJpgDec
 
 ### Firmware (`src/main.cpp`, ~2000 lines, plus the shared transition core)
 
-The critical structural constraint: **BLE callbacks run on `BTC_TASK`, which has a tiny stack.**
+The Bluetooth stack is **NimBLE-Arduino 2.6.0** (since 2026-12-04, branch `feat/l2cap`; was the core's Bluedroid,
+which has no L2CAP channels: `docs/L2CAP_PLAN.md`). The critical structural constraint: **BLE callbacks run on
+NimBLE's host task, which has a small stack (4 KB).**
 Every callback class (`CacheCheckCallbacks`, `ImageTransferCallbacks`, `BrightnessCallbacks`,
 `MyServerCallbacks`) does nothing but copy bytes and set a `volatile` flag
 (`cacheCheckPending`, `imageTransferComplete`, `statsRequestPending`, `clearCachePending`).

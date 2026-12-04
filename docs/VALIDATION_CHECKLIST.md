@@ -3,6 +3,21 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## NimBLE port (L2CAP Phase 1, branch feat/l2cap, 2026-12-04, firmware only, no protocol change)
+
+The board's Bluetooth stack moved from Bluedroid to NimBLE. The phone should notice nothing; run the whole
+checklist below once on this firmware. Most likely to break, check first:
+- [ ] Current app (no new build needed) finds the board, connects, and the first cover draws. Serial shows
+      `BLE address: …` at boot: note it; it should match the address the board had before (app reconnects by it).
+- [ ] Serial after connecting: `Connection interval 15.00 ms`, `PHY tx=2M rx=2M`, `Data length tx=251`,
+      `MTU now … bytes` (iOS: ~185-517), and the app's Live `LINK:` line shows the same.
+- [ ] Force-quit the app with the board on, reopen: it reconnects. Reset the board with the app closed: the app
+      reconnects in the background (state restoration) and the next song draws.
+- [ ] Cache hit, new song (JPEG), photo, GIF, startup picture, brightness, LED, transitions mask/speeds all work.
+- [ ] App closed, 5 new songs: `RX:` wakes still happen (Live log `K board wakes`), speed like 1.29's 12-16 KB/s.
+- [ ] Rapid skips, and turning Bluetooth off mid-transfer: no reboot (watch serial for `Guru Meditation` /
+      stack overflow), right cover at the end, the board advertises again after the disconnect.
+
 ## BLE 1.29: board wakes the app (background speed, 2026-12-04)
 
 - [ ] Stats show the board connected; Live log after a background send reads `… N acked + M fast, K board wakes, bg`

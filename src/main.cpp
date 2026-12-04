@@ -11,11 +11,9 @@
 #include <vector>
 
 // Bluetooth LE includes
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLEUtils.h>
-#include <BLE2902.h>
-#include <esp_gap_ble_api.h>
+// NimBLE-Arduino (since 2026-12-04, was the core's Bluedroid): needed for L2CAP channels later
+// (docs/L2CAP_PLAN.md). Same GATT table and behaviour as before.
+#include <NimBLEDevice.h>
 #include <Preferences.h>
 // Inflate (raw DEFLATE) lives in the S3 ROM: no library, no flash cost. BLE_PROTOCOL 1.11.
 #include "esp32s3/rom/miniz.h"
@@ -79,7 +77,7 @@ static uint16_t* imageBuffer = nullptr;
 static uint16_t* rxBuffer = nullptr;
 // Compressed transfers (BLE_PROTOCOL 1.11): the deflated bytes land here, loop() inflates them
 // into rxBuffer once the frame is whole. The decompressor state is ~11 KB, so it lives in PSRAM,
-// never on a stack (loop()'s is 8 KB; BTC_TASK's far smaller).
+// never on a stack (loop()'s is 8 KB; the NimBLE host task's far smaller).
 static uint8_t* rxPacked = nullptr;
 static tinfl_decompressor* inflator = nullptr;
 // JPEG covers (BLE_PROTOCOL 1.27): the JPEG bytes land in rxPacked too. loop() decodes them into
@@ -140,7 +138,7 @@ static bool animLazy = false;
 // frame pixels; w = 0: unchanged). Frame 0 is whole. For 1.27 frames the rectangle is the whole frame.
 static uint8_t animRect[ANIM_MAX_FRAMES][4];
 static bool animDelta = false;
-// Set (BTC_TASK) when a new GIF starts arriving in animPacked: the held JPEGs are being overwritten, so
+// Set (the NimBLE host task) when a new GIF starts arriving in animPacked: the held JPEGs are being overwritten, so
 // frames not decoded yet can no longer be, and the held GIF can't be replayed. Cleared in loop().
 static volatile bool animJpegsClobbered = false;
 // BLE_PROTOCOL 1.26 replay: Cache characteristic, 20 bytes: magic + frame count u16 + raw size u32 + packed
@@ -159,7 +157,7 @@ volatile uint32_t animReplayPacked = 0;
 #define ANIM_SAVE_ARM_MS 5000
 volatile bool animCacheQueryPending = false;
 uint8_t animCacheQueryKey[16];
-// Set by loop() on a miss; taken (and cleared) by BTC_TASK at the next "ANIM" header.
+// Set by loop() on a miss; taken (and cleared) by the NimBLE host task at the next "ANIM" header.
 volatile bool animSaveArmed = false;
 volatile unsigned long animSaveArmedAt = 0;
 uint8_t animSaveKey[16];
@@ -170,7 +168,7 @@ uint8_t completedAnimSaveKey[16];
 // Key of the GIF in animFrames when it came with one (cache hit or a saved transfer).
 static uint8_t animHeldKey[16];
 static bool animHeldKeyValid = false;
-// Bumped whenever animPacked starts to be overwritten (BTC_TASK receive, or loop() loading from SD): a save
+// Bumped whenever animPacked starts to be overwritten (the NimBLE host task receive, or loop() loading from SD): a save
 // in progress reads animPacked, so it stops when this changes.
 volatile uint32_t animPackedGen = 0;
 // False whenever a non-cover screen (startup / ready / Bluetooth) is up: the old frame is then
@@ -191,12 +189,12 @@ static bool panelShowsImage = false;
 #define STATUS_LED_CHAR_UUID "0000ffe6-0000-1000-8000-00805f9b34fb"
 
 // BLE Server and Characteristics
-BLEServer* pServer = nullptr;
-BLECharacteristic* pStatusChar = nullptr;
-BLECharacteristic* pCacheChar = nullptr;
-BLECharacteristic* pImageChar = nullptr;
-BLECharacteristic* pMsgChar = nullptr;
-BLECharacteristic* pBrightnessChar = nullptr;
+NimBLEServer* pServer = nullptr;
+NimBLECharacteristic* pStatusChar = nullptr;
+NimBLECharacteristic* pCacheChar = nullptr;
+NimBLECharacteristic* pImageChar = nullptr;
+NimBLECharacteristic* pMsgChar = nullptr;
+NimBLECharacteristic* pBrightnessChar = nullptr;
 
 // Set from BLE callbacks (flag only); loop() turns it into the red status-LED blink.
 volatile bool ledErrorPending = false;
@@ -359,7 +357,7 @@ void showBluetoothConnectionScreen(uint16_t yesColor, uint16_t noColor);
 void resetToWaitingScreen();
 
 // BLE work flags (set by callbacks, processed in loop())
-// CRITICAL: Callbacks must be lightweight to prevent BTC_TASK stack overflow
+// CRITICAL: Callbacks must be lightweight to prevent the NimBLE host task stack overflow
 volatile bool cacheCheckPending = false;
 volatile bool statsRequestPending = false;
 volatile bool clearCachePending = false;
@@ -397,7 +395,7 @@ inline uint32_t decodeLE32(const std::string& value) {
          | ((uint8_t)value[3] << 24);
 }
 
-// LE PHY negotiation result (BLE 5). Set on BTC_TASK, logged by loop().
+// LE PHY negotiation result (BLE 5). Set on the NimBLE host task, logged by loop().
 volatile bool phyUpdatePending = false;
 volatile uint8_t phyTx = 0, phyRx = 0, phyStatus = 0;
 
@@ -421,26 +419,40 @@ static uint8_t linkPhy = 0;
 static uint16_t linkDle = 0, linkMtu = 0;
 volatile uint16_t connIntervalUnits = 0;
 static unsigned long connFastRequestMs = 0;  // last 15 ms request from loop() (rate limit)
-esp_bd_addr_t peerAddr = {0};
+volatile uint16_t peerConnHandle = 0xFFFF;  // NimBLE connection handle of the phone
 volatile bool peerAddrValid = false;
+// ATT MTU: iOS negotiates it after connecting, so it may change after loop()'s connect block read it.
+volatile bool mtuUpdatePending = false;
+volatile uint16_t mtuUpdated = 0;
 bool connIntervalFallbackSent = false;  // loop() only; reset on each new connection
 
-static void onGapEvent(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t* param) {
-    if (event == ESP_GAP_BLE_PHY_UPDATE_COMPLETE_EVT) {
-        phyStatus = param->phy_update.status;
-        phyTx = param->phy_update.tx_phy;
-        phyRx = param->phy_update.rx_phy;
+// NimBLE custom GAP handler (runs on the NimBLE host task: only copies values, loop() logs them).
+// Same three results Bluedroid's GAP handler reported: PHY, data length, connection interval.
+static int onGapEvent(ble_gap_event* event, void* arg) {
+    switch (event->type) {
+    case BLE_GAP_EVENT_PHY_UPDATE_COMPLETE:
+        phyStatus = (uint8_t)event->phy_updated.status;
+        phyTx = event->phy_updated.tx_phy;
+        phyRx = event->phy_updated.rx_phy;
         phyUpdatePending = true;
-    } else if (event == ESP_GAP_BLE_SET_PKT_LENGTH_COMPLETE_EVT) {
-        dleStatus = param->pkt_data_lenth_cmpl.status;
-        dleTx = param->pkt_data_lenth_cmpl.params.tx_len;
-        dleRx = param->pkt_data_lenth_cmpl.params.rx_len;
+        break;
+    case BLE_GAP_EVENT_DATA_LEN_CHG:
+        dleStatus = 0;
+        dleTx = event->data_len_chg.max_tx_octets;
+        dleRx = event->data_len_chg.max_rx_octets;
         dleUpdatePending = true;
-    } else if (event == ESP_GAP_BLE_UPDATE_CONN_PARAMS_EVT) {
-        connParamsStatus = param->update_conn_params.status;
-        connIntervalUnits = param->update_conn_params.conn_int;
+        break;
+    case BLE_GAP_EVENT_CONN_UPDATE: {
+        connParamsStatus = (uint8_t)event->conn_update.status;
+        ble_gap_conn_desc desc;
+        if (ble_gap_conn_find(event->conn_update.conn_handle, &desc) == 0) connIntervalUnits = desc.conn_itvl;
         connParamsPending = true;
+        break;
     }
+    default:
+        break;
+    }
+    return 0;
 }
 
 // One line with what the link runs at, on serial and as Message `LINK:phy=<1|2>M,dle=<bytes>,int=<ms>,mtu=<bytes>`
@@ -458,8 +470,8 @@ static void publishLink() {
 }
 
 // Server callbacks - handle connection/disconnection events
-class MyServerCallbacks: public BLEServerCallbacks {
-    void onConnect(BLEServer* pServer) {
+class MyServerCallbacks: public NimBLEServerCallbacks {
+    void onConnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo) override {
         deviceConnected = true;
         Serial.println("BLE Client connected");
 
@@ -474,47 +486,47 @@ class MyServerCallbacks: public BLEServerCallbacks {
         pMsgChar->setValue("READY");
         pMsgChar->notify();
         Serial.println("BLE: Sent READY signal");
-        // Display drawing is deferred to loop() — BTC_TASK stack is tiny.
-    }
+        // Display drawing is deferred to loop() — the NimBLE host task stack is small.
 
-    // Ask the phone for a 7.5–15 ms connection interval (iOS default is ~30 ms). Image transfer
-    // throughput scales with connection events: ~28 KB/s at 30 ms → one 115 KB cover took ~3.7 s.
-    // If iOS refuses, loop() falls back to 15 ms (CONN_INT_SAFE).
-    // Also ask for the largest LE packet (data length extension: 251-byte payloads instead of 27),
-    // so each 512-byte write needs 3 radio packets instead of 19.
-    // Lightweight (each call only queues a GAP request) — safe on the small BTC_TASK stack.
-    void onConnect(BLEServer* pServer, esp_ble_gatts_cb_param_t* param) {
-        memcpy(peerAddr, param->connect.remote_bda, sizeof(esp_bd_addr_t));
+        // Ask the phone for a 7.5–15 ms connection interval (iOS default is ~30 ms). Image transfer
+        // throughput scales with connection events: ~28 KB/s at 30 ms → one 115 KB cover took ~3.7 s.
+        // If iOS refuses, loop() falls back to 15 ms (CONN_INT_SAFE).
+        // Also ask for the largest LE packet (data length extension: 251-byte payloads instead of 27),
+        // so each 512-byte write needs 3 radio packets instead of 19.
+        // Lightweight (each call only queues a GAP request) — safe on the small host task stack.
+        const uint16_t h = connInfo.getConnHandle();
+        peerConnHandle = h;
         peerAddrValid = true;
-        pServer->updateConnParams(param->connect.remote_bda, CONN_INT_FAST_MIN, CONN_INT_FAST_MAX, 0,
-                                  CONN_SUPERVISION_TIMEOUT);
+        pServer->updateConnParams(h, CONN_INT_FAST_MIN, CONN_INT_FAST_MAX, 0, CONN_SUPERVISION_TIMEOUT);
         Serial.println("BLE: Requested 15 ms connection interval");
-        esp_ble_gap_set_pkt_data_len(param->connect.remote_bda, 251);
+        pServer->setDataLen(h, 251);
         Serial.println("BLE: Requested 251-byte data length");
         // Ask for the LE 2M PHY (BLE 5; ESP32-S3 and iPhone 8+ support it): twice the radio bit
-        // rate, so the ~2.2 s 115 KB cover transfer should shrink. The phone may decline; the
-        // outcome is logged from loop() as "BLE: PHY tx=… rx=…". Also only queues a GAP request.
-        esp_ble_gap_set_prefered_phy(param->connect.remote_bda, 0,
-                                     ESP_BLE_GAP_PHY_2M_PREF_MASK, ESP_BLE_GAP_PHY_2M_PREF_MASK,
-                                     ESP_BLE_GAP_PHY_OPTIONS_NO_PREF);
+        // rate. The phone may decline; the outcome is logged from loop() as "BLE: PHY tx=… rx=…".
+        pServer->updatePhy(h, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_CODED_ANY);
     }
 
-    void onDisconnect(BLEServer* pServer) {
+    void onMTUChange(uint16_t MTU, NimBLEConnInfo& connInfo) override {
+        mtuUpdated = MTU;
+        mtuUpdatePending = true;
+    }
+
+    void onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) override {
         deviceConnected = false;
         nextDrawTransition = 0xFF;
         ledIdleRainbow = false;  // 1.22: the app sends it again after reconnecting
         peerAddrValid = false;
         uint8_t notReady = 0x00;
         pStatusChar->setValue(&notReady, 1);
-        Serial.println("BLE Client disconnected");
+        Serial.printf("BLE Client disconnected (reason 0x%x)\n", reason);
         // Defer UI reset + advertising restart to loop() single-owner disconnect path.
     }
 };
 
 // Cache check callbacks - handle cache validation requests
 // LIGHTWEIGHT: Only stores data and sets flag, returns immediately
-class CacheCheckCallbacks: public BLECharacteristicCallbacks {
-    void onWrite(BLECharacteristic *pCharacteristic) {
+class CacheCheckCallbacks: public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic *pCharacteristic, NimBLEConnInfo& connInfo) override {
         std::string value = pCharacteristic->getValue();
 
         // Transition speeds (iOS app, 1.14): the one cache-characteristic write longer than 20 bytes.
@@ -608,7 +620,7 @@ class CacheCheckCallbacks: public BLECharacteristicCallbacks {
         cacheCheckNewSong = (magic == CACHE_NEW_SONG_MAGIC);
 
         // Set flag for loop() to process
-        // CRITICAL: Don't do SD card/display work here - BTC_TASK stack is tiny!
+        // CRITICAL: Don't do SD card/display work here - the NimBLE host task stack is tiny!
         cacheCheckPending = true;
 
         // Return immediately - let loop() do the heavy work
@@ -635,7 +647,7 @@ inline uint32_t decodeLE32At(const std::string& v, size_t off) {
 
 inline bool isImageHeaderLength(size_t n) { return n == 4 || n == 5 || n == 10; }
 
-// True only for a well-formed header of a 240x240 frame. No allocation: safe on BTC_TASK.
+// True only for a well-formed header of a 240x240 frame. No allocation: safe on the NimBLE host task.
 static bool parseImageHeader(const std::string& v, ImageHeader& h) {
     if (v.length() == 4) {
         h = { 0xFF, false, decodeLE32At(v, 0), 0 };
@@ -665,7 +677,7 @@ static bool parseImageHeader(const std::string& v, ImageHeader& h) {
 
 // 1.25 animation header, 16 bytes: magic "ANIM" (u32 LE 0x4D494E41) + format (0x01 = raw DEFLATE, the
 // only one) + frame side (120 or 240) + frame count u16 LE + raw size u32 LE + packed size u32 LE.
-// Raw = count * 2 (delays) + count * side * side * 2. No allocation: safe on BTC_TASK.
+// Raw = count * 2 (delays) + count * side * side * 2. No allocation: safe on the NimBLE host task.
 static bool parseAnimHeader(const std::string& v, AnimHeader& a) {
     if (v.length() != ANIM_HEADER_LEN || decodeLE32At(v, 0) != ANIM_MAGIC) return false;
     if (!animFrames || !animPacked || !inflator) return false;
@@ -885,7 +897,7 @@ static bool prepareJpegAnimation(const uint8_t* in, size_t inBytes, const AnimHe
     return true;
 }
 
-// Starts receiving a 1.25 animation (header already validated). BTC_TASK: only sets state.
+// Starts receiving a 1.25 animation (header already validated). the NimBLE host task: only sets state.
 static void beginAnimReceive(const AnimHeader& a) {
     pendingTransition = TRANSITION_DISPLAY_ONLY;  // drawn with a random transition, never saved
     expectedSize = a.packedBytes;
@@ -908,8 +920,8 @@ static void beginAnimReceive(const AnimHeader& a) {
 
 // Image transfer callbacks - handle image data reception
 // LIGHTWEIGHT: Only receives data and sets flag, heavy work done in loop()
-class ImageTransferCallbacks: public BLECharacteristicCallbacks {
-    void onWrite(BLECharacteristic *pCharacteristic) {
+class ImageTransferCallbacks: public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic *pCharacteristic, NimBLEConnInfo& connInfo) override {
         std::string value = pCharacteristic->getValue();
         ImageHeader hdr;
 
@@ -1020,7 +1032,7 @@ class ImageTransferCallbacks: public BLECharacteristicCallbacks {
                 rxAnimSave = false;
 
                 // Set flag for loop() to handle inflate/display/save
-                // CRITICAL: Don't do display/SD card work here - BTC_TASK stack is tiny!
+                // CRITICAL: Don't do display/SD card work here - the NimBLE host task stack is tiny!
                 imageTransferComplete = true;
 
                 // Reset state immediately to prevent buffer overflow from late chunks
@@ -1082,8 +1094,8 @@ volatile bool ledColourChanged = false;  // consumer: preview the new loading co
 volatile bool ledPreviewHold = false;
 volatile bool ledPreviewHoldChanged = false;
 
-class StatusLedCallbacks: public BLECharacteristicCallbacks {
-    void onWrite(BLECharacteristic *pCharacteristic) {
+class StatusLedCallbacks: public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic *pCharacteristic, NimBLEConnInfo& connInfo) override {
         std::string value = pCharacteristic->getValue();
         if (value.length() != 1 && value.length() < 3) return;
         statusLedLevel = (uint8_t)value[0];
@@ -1146,8 +1158,8 @@ class StatusLedCallbacks: public BLECharacteristicCallbacks {
     }
 };
 
-class BrightnessCallbacks: public BLECharacteristicCallbacks {
-    void onWrite(BLECharacteristic *pCharacteristic) {
+class BrightnessCallbacks: public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic *pCharacteristic, NimBLEConnInfo& connInfo) override {
         std::string value = pCharacteristic->getValue();
         if (value.length() != 1) {
             Serial.printf("ERROR: Brightness write got %d bytes, expected 1\n", value.length());
@@ -1590,73 +1602,72 @@ void setupBLE() {
     Serial.println("========================================");
 
     // Initialize BLE device
-    BLEDevice::init("Spotify Display");
-    Serial.println("BLE Device initialized: 'Spotify Display'");
-    // Prefer LE 2M for every connection; onConnect also asks per connection. PHY changes are
-    // reported through the GAP handler (runs on BTC_TASK: only copies values, loop() logs them).
-    esp_ble_gap_set_prefered_default_phy(ESP_BLE_GAP_PHY_2M_PREF_MASK, ESP_BLE_GAP_PHY_2M_PREF_MASK);
-    BLEDevice::setCustomGapHandler(onGapEvent);
+    NimBLEDevice::init("Spotify Display");
+    Serial.println("BLE Device initialized: 'Spotify Display' (NimBLE)");
+    // Prefer LE 2M for every connection; onConnect also asks per connection. PHY, data length and
+    // interval changes are reported through the GAP handler (host task: only copies values, loop() logs them).
+    NimBLEDevice::setDefaultPhy(BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK);
+    NimBLEDevice::setCustomGapHandler(onGapEvent);
+    // Request maximum MTU for faster data transfer (512 byte payload vs 20 byte default)
+    NimBLEDevice::setMTU(517);  // 512 payload + 5 header bytes
 
     // Create BLE server
-    pServer = BLEDevice::createServer();
+    pServer = NimBLEDevice::createServer();
     pServer->setCallbacks(new MyServerCallbacks());
+    // loop() restarts advertising after a disconnect (single-owner disconnect path), not NimBLE.
+    pServer->advertiseOnDisconnect(false);
     Serial.println("BLE Server created");
 
-    // Create BLE service
-    // 30 attribute handles. The default (15) is exactly used up by ffe1-ffe5 (each characteristic takes
-    // 2, each CCCD 1, the service 1); a 6th characteristic would silently fail to register.
-    BLEService *pService = pServer->createService(BLEUUID(SERVICE_UUID), 30, 0);
+    // Create BLE service. NimBLE sizes the attribute table itself and adds the notify descriptor (CCCD)
+    // to every NOTIFY characteristic, so there is no handle count and no BLE2902 here.
+    NimBLEService *pService = pServer->createService(SERVICE_UUID);
     Serial.println("BLE Service created");
 
     // Status characteristic (Read, Notify) - Ready signal
     pStatusChar = pService->createCharacteristic(
         STATUS_CHAR_UUID,
-        BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY
+        NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY
     );
-    pStatusChar->addDescriptor(new BLE2902());
     Serial.println("  + Status characteristic (ffe1)");
 
     // Cache check characteristic (Write, Notify) - Cache validation
     pCacheChar = pService->createCharacteristic(
         CACHE_CHAR_UUID,
-        BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_NOTIFY
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY
     );
     pCacheChar->setCallbacks(new CacheCheckCallbacks());
-    pCacheChar->addDescriptor(new BLE2902());
     Serial.println("  + Cache check characteristic (ffe2)");
 
     // Image transfer characteristic (Write + Write Without Response, Notify)
-    // PROPERTY_WRITE_NO_RESPONSE lets iOS use the fast write path (no per-chunk ACK)
+    // WRITE_NR lets iOS use the fast write path (no per-chunk ACK)
     pImageChar = pService->createCharacteristic(
         IMAGE_CHAR_UUID,
-        BLECharacteristic::PROPERTY_WRITE |
-        BLECharacteristic::PROPERTY_WRITE_NR |
-        BLECharacteristic::PROPERTY_NOTIFY
+        NIMBLE_PROPERTY::WRITE |
+        NIMBLE_PROPERTY::WRITE_NR |
+        NIMBLE_PROPERTY::NOTIFY
     );
     pImageChar->setCallbacks(new ImageTransferCallbacks());
-    pImageChar->addDescriptor(new BLE2902());
     Serial.println("  + Image transfer characteristic (ffe3)");
 
     // Status messages characteristic (Notify) - Error/success messages
     pMsgChar = pService->createCharacteristic(
         MESSAGE_CHAR_UUID,
-        BLECharacteristic::PROPERTY_NOTIFY
+        NIMBLE_PROPERTY::NOTIFY
     );
-    pMsgChar->addDescriptor(new BLE2902());
     Serial.println("  + Messages characteristic (ffe4)");
 
     // Brightness characteristic (Write) - backlight PWM level 0..255
     pBrightnessChar = pService->createCharacteristic(
         BRIGHTNESS_CHAR_UUID,
-        BLECharacteristic::PROPERTY_WRITE
+        NIMBLE_PROPERTY::WRITE
     );
     pBrightnessChar->setCallbacks(new BrightnessCallbacks());
     Serial.println("  + Brightness characteristic (ffe5)");
 
     // Status LED brightness (Write) - 0..255 of the LED's safe cap (BLE_PROTOCOL 1.13)
-    BLECharacteristic* pLedChar = pService->createCharacteristic(
+    NimBLECharacteristic* pLedChar = pService->createCharacteristic(
         STATUS_LED_CHAR_UUID,
-        BLECharacteristic::PROPERTY_WRITE
+        NIMBLE_PROPERTY::WRITE
     );
     pLedChar->setCallbacks(new StatusLedCallbacks());
     Serial.println("  + Status LED characteristic (ffe6)");
@@ -1665,17 +1676,16 @@ void setupBLE() {
     pService->start();
     Serial.println("BLE Service started");
 
-    // Start advertising
-    BLEAdvertising *pAdvertising = BLEDevice::getAdvertising();
+    // Advertising, laid out as Bluedroid did: service UUID (and preferred interval) in the advert, the
+    // name in the scan response (the app finds the board by name).
+    NimBLEAdvertising *pAdvertising = NimBLEDevice::getAdvertising();
     pAdvertising->addServiceUUID(SERVICE_UUID);
-    pAdvertising->setScanResponse(true);
-    pAdvertising->setMinPreferred(0x06);  // iPhone connection optimization
-    pAdvertising->setMaxPreferred(0x12);
+    pAdvertising->enableScanResponse(true);
+    pAdvertising->setName("Spotify Display");
+    pAdvertising->setPreferredParams(0x06, 0x12);  // iPhone connection optimization
 
-    // Request maximum MTU for faster data transfer (512 byte payload vs 20 byte default)
-    BLEDevice::setMTU(517);  // 512 payload + 5 header bytes
-
-    BLEDevice::startAdvertising();
+    NimBLEDevice::startAdvertising();
+    Serial.printf("BLE address: %s\n", NimBLEDevice::getAddress().toString().c_str());
 
     Serial.println("\n✓ BLE Server ready!");
     Serial.println("✓ Advertising as 'Spotify Display'");
@@ -2403,7 +2413,7 @@ void clearCacheDirectory() {
 // ============================================================================
 // Status LED — the board's WS2812B on GPIO15 (Waveshare ESP32-S3; was unused).
 // Driven ONLY from loop(): neopixelWrite() uses the RMT peripheral and must not run on the tiny
-// BTC_TASK stack. Callbacks only set flags / counters that loop() already reads.
+// the NimBLE host task stack. Callbacks only set flags / counters that loop() already reads.
 // Two styles (BLE_PROTOCOL 1.19, picked in the app, saved in NVS):
 // CONSUMER (default, 2026-11-23):
 //   powered on, no phone yet           -> slow white breathing (2.5 s)
@@ -2656,7 +2666,7 @@ static void ledUpdate() {
     case LED_TRANSFER: {
       // Base brightness follows progress (40% -> 100%); a 1.2 s triangle pulse rides on top.
       // Progress is against this frame's wire size: a compressed frame (1.11) is smaller than
-      // IMAGE_SIZE. Both are written on BTC_TASK; a torn read only nudges brightness.
+      // IMAGE_SIZE. Both are written on the NimBLE host task; a torn read only nudges brightness.
       uint32_t want = expectedSize;
       if (want == 0 || want > IMAGE_SIZE) want = IMAGE_SIZE;
       uint32_t got = ledMode == LED_WAITING ? 0 : receivedBytes;
@@ -3130,7 +3140,7 @@ void loop() {
   // BLE_PROTOCOL 1.29: "RX:<bytes>" on Message every RX_CREDIT_STEP bytes of a transfer. A notify wakes an iOS
   // app in the background, and only then can it queue more writes without response; without these it fell
   // back to one write with response per round trip, ~8 KB/s (owner's serial log, 2026-12-04; 46 KB/s with the
-  // app open). Sent from here, never from the image callback (BTC_TASK stack).
+  // app open). Sent from here, never from the image callback (the NimBLE host task stack).
   {
     static uint32_t creditSeq = 0, lastCredit = 0;
     const uint32_t seq = rxTransferSeq;
@@ -3177,6 +3187,13 @@ void loop() {
     publishLink();
   }
 
+  if (mtuUpdatePending) {
+    mtuUpdatePending = false;
+    Serial.printf("BLE: MTU now %u bytes\n", (unsigned)mtuUpdated);
+    linkMtu = mtuUpdated;
+    publishLink();
+  }
+
   if (dleUpdatePending) {
     dleUpdatePending = false;
     Serial.printf("BLE: Data length tx=%u rx=%u bytes (status %u)\n", (unsigned)dleTx, (unsigned)dleRx,
@@ -3196,7 +3213,7 @@ void loop() {
         (connParamsStatus != 0 || units > CONN_INT_SAFE)) {
       connIntervalFallbackSent = true;
       connFastRequestMs = millis();
-      pServer->updateConnParams(peerAddr, CONN_INT_SAFE, CONN_INT_SAFE, 0, CONN_SUPERVISION_TIMEOUT);
+      pServer->updateConnParams(peerConnHandle, CONN_INT_SAFE, CONN_INT_SAFE, 0, CONN_SUPERVISION_TIMEOUT);
       Serial.println("BLE: Falling back to 15 ms connection interval request");
     }
   }
@@ -3210,7 +3227,7 @@ void loop() {
     if (st == RECEIVING_DATA && lastImageState != RECEIVING_DATA && deviceConnected && peerAddrValid &&
         connIntervalUnits > CONN_INT_SAFE && millis() - connFastRequestMs > 5000) {
       connFastRequestMs = millis();
-      pServer->updateConnParams(peerAddr, CONN_INT_SAFE, CONN_INT_SAFE, 0, CONN_SUPERVISION_TIMEOUT);
+      pServer->updateConnParams(peerConnHandle, CONN_INT_SAFE, CONN_INT_SAFE, 0, CONN_SUPERVISION_TIMEOUT);
       Serial.printf("BLE: Transfer on a %u.%02u ms link: asking for 15 ms again\n",
                     (unsigned)(connIntervalUnits * 125) / 100, (unsigned)(connIntervalUnits * 125) % 100);
     }
@@ -3757,7 +3774,7 @@ void loop() {
       Serial.println("BLE: Connected with a cover already drawn — keeping it");
     }
 
-    uint16_t mtu = pServer->getPeerMTU(pServer->getConnId());
+    uint16_t mtu = pServer->getPeerMTU(peerConnHandle);
     Serial.printf("BLE: Negotiated MTU = %d bytes\n", mtu);
     linkMtu = mtu;
     publishLink();
