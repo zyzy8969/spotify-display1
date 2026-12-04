@@ -13,9 +13,7 @@ struct ContentView: View {
     @State private var panel: Panel?
     @AppStorage(ThemeID.storageKey) private var themeRaw = ThemeID.fallback.rawValue
     /// Night switch per theme (Settings > Theme). Keys and defaults match `ThemeID.darkKey/defaultDark`.
-    @AppStorage("uiDark.crayon") private var crayonDark = false
-    @AppStorage("uiDark.quiet") private var quietDark = true
-    @AppStorage("uiDark.keyring") private var keyringDark = false
+    @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
 
     var body: some View {
         let id = ThemeID.from(themeRaw)
@@ -49,11 +47,7 @@ struct ContentView: View {
     }
 
     private func isDark(_ id: ThemeID) -> Bool {
-        switch id {
-        case .crayon: return crayonDark
-        case .quiet: return quietDark
-        case .keyring: return keyringDark
-        }
+        boxDark
     }
 
     @ViewBuilder

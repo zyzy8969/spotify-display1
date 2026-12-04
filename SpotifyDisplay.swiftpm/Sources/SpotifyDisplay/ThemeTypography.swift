@@ -48,79 +48,15 @@ struct TextSpec {
 }
 
 extension ThemeID {
-    var fontFamily: FontFamily {
-        switch self {
-        case .crayon: return .chalkboard
-        case .quiet, .keyring: return .system
-        }
-    }
+    var fontFamily: FontFamily { .system }
 
-    func textSpec(_ role: TextRole) -> TextSpec {
-        switch self {
-        case .crayon: return Self.crayonSpec(role)
-        case .quiet: return Self.quietSpec(role)
-        case .keyring: return Self.keyringSpec(role)
-        }
-    }
+    func textSpec(_ role: TextRole) -> TextSpec { Self.boxSpec(role) }
 
-    // Sizes come from the 390x844 artboards; minimum on-screen size is 11pt.
-    private static func crayonSpec(_ role: TextRole) -> TextSpec {
+    /// Words people read in the sans; short status and number labels in mono caps, like the
+    /// box's device readouts ("CONNECTED", "0.3 S"). Sizes from the 393x852 Figma frames.
+    private static func boxSpec(_ role: TextRole) -> TextSpec {
         switch role {
         case .trackTitle: return TextSpec(size: 28, style: .title, face: .bold)
-        case .trackArtist: return TextSpec(size: 19, style: .title3, face: .bold)
-        case .statusLabel: return TextSpec(size: 13, style: .footnote)
-        case .headerLink: return TextSpec(size: 17, style: .body, face: .bold)
-        case .footer: return TextSpec(size: 17, style: .body, face: .bold)
-        case .footnote: return TextSpec(size: 14, style: .footnote)
-        case .row: return TextSpec(size: 20, style: .title3, face: .bold)
-        case .rowValue: return TextSpec(size: 18, style: .body, face: .bold)
-        case .button: return TextSpec(size: 19, style: .headline, face: .bold)
-        case .heading: return TextSpec(size: 34, style: .largeTitle, face: .bold)
-        case .lead: return TextSpec(size: 16, style: .callout)
-        case .sheetTitle: return TextSpec(size: 26, style: .title2, face: .bold)
-        case .sectionTitle: return TextSpec(size: 23, style: .title3, face: .bold)
-        case .statBig: return TextSpec(size: 72, style: .largeTitle, face: .bold)
-        case .statUnit: return TextSpec(size: 22, style: .title2, face: .bold)
-        case .eyebrow: return TextSpec(size: 15, style: .subheadline)
-        case .phaseName: return TextSpec(size: 15, style: .subheadline)
-        case .phaseValue: return TextSpec(size: 15, style: .subheadline, face: .bold)
-        case .statNumber: return TextSpec(size: 32, style: .title, face: .bold)
-        case .statCaption: return TextSpec(size: 14, style: .footnote)
-        case .mono: return TextSpec(size: 11, style: .caption2)
-        }
-    }
-
-    private static func quietSpec(_ role: TextRole) -> TextSpec {
-        switch role {
-        case .trackTitle: return TextSpec(size: 22, style: .title2, face: .semibold)
-        case .trackArtist: return TextSpec(size: 15, style: .subheadline)
-        case .statusLabel: return TextSpec(size: 12, style: .caption)
-        case .headerLink: return TextSpec(size: 13, style: .footnote)
-        case .footer: return TextSpec(size: 12, style: .caption)
-        case .footnote: return TextSpec(size: 13, style: .footnote)
-        case .row: return TextSpec(size: 15, style: .subheadline)
-        case .rowValue: return TextSpec(size: 13, style: .footnote)
-        case .button: return TextSpec(size: 17, style: .headline, face: .semibold)
-        case .heading: return TextSpec(size: 28, style: .title, face: .semibold)
-        case .lead: return TextSpec(size: 15, style: .subheadline)
-        case .sheetTitle: return TextSpec(size: 20, style: .title3, face: .semibold)
-        case .sectionTitle: return TextSpec(size: 17, style: .headline, face: .semibold)
-        case .statBig: return TextSpec(size: 64, style: .largeTitle, face: .light)
-        case .statUnit: return TextSpec(size: 13, style: .footnote, tracking: 1, uppercase: true)
-        case .eyebrow: return TextSpec(size: 13, style: .footnote)
-        case .phaseName: return TextSpec(size: 13, style: .footnote)
-        case .phaseValue: return TextSpec(size: 13, style: .footnote)
-        case .statNumber: return TextSpec(size: 28, style: .title, face: .light)
-        case .statCaption: return TextSpec(size: 12, style: .caption)
-        case .mono: return TextSpec(size: 11, style: .caption2)
-        }
-    }
-
-    /// SF Pro for words people read; SF Mono, uppercase, only for short status and number labels that
-    /// read like the keychain's printed tag ("KEYCHAIN LINKED", "47 ON YOUR KEYS", "0.3S").
-    private static func keyringSpec(_ role: TextRole) -> TextSpec {
-        switch role {
-        case .trackTitle: return TextSpec(size: 22, style: .title2, face: .semibold)
         case .trackArtist: return TextSpec(size: 15, style: .subheadline)
         case .statusLabel: return TextSpec(size: 11, style: .caption2, tracking: 0.8, uppercase: true, monospaced: true)
         case .headerLink: return TextSpec(size: 15, style: .subheadline)
@@ -129,7 +65,7 @@ extension ThemeID {
         case .row: return TextSpec(size: 17, style: .body)
         case .rowValue: return TextSpec(size: 15, style: .subheadline)
         case .button: return TextSpec(size: 17, style: .headline, face: .semibold)
-        case .heading: return TextSpec(size: 30, style: .title, face: .bold)
+        case .heading: return TextSpec(size: 34, style: .largeTitle, face: .bold)
         case .lead: return TextSpec(size: 15, style: .subheadline)
         case .sheetTitle: return TextSpec(size: 20, style: .title3, face: .semibold)
         case .sectionTitle: return TextSpec(size: 19, style: .title3, face: .semibold)

@@ -2,55 +2,29 @@ import SwiftUI
 
 // MARK: - Theme identity
 
-/// The three looks, each with a day and a night version. Persisted by raw value under `storageKey`.
-/// Each one is its own world, not a recolour: its own type, shapes, signature around the cover and
-/// motion (`ThemeMotion`). (Serif was removed 2026-11-22; Keyring took its place, so a stored
-/// "serif" lands on Keyring.)
+/// The one look: "the box" (2026-12-04 redesign, Figma M8eYwdD1G5j8ZTuXVkwyKW). Crayon, Quiet and
+/// Keyring were removed; any stored value lands here. Day or night is the only choice
+/// (`darkKey`, switched from the main screen's header or Settings).
 enum ThemeID: String, CaseIterable, Identifiable {
-    /// Theme A: hand-drawn crayon marks, Chalkboard SE. Day: white page; night: chalkboard.
-    case crayon
-    /// Theme B: system font, small colour accents. Night (its original): near-black; day: light grey.
-    case quiet
-    /// Theme C: the keychain itself drawn around the cover, tag-style mono labels, one signal orange.
-    /// Day: warm paper; night: a dark desk.
-    case keyring
+    case box
 
     static let storageKey = "uiTheme"
-    static let fallback: ThemeID = .crayon
+    static let fallback: ThemeID = .box
 
     var id: String { rawValue }
 
-    /// Reads the stored raw value, falling back to Crayon for anything unknown.
-    static func from(_ raw: String) -> ThemeID {
-        if raw == "serif" { return .keyring }
-        return ThemeID(rawValue: raw) ?? fallback
-    }
+    /// Every stored value (old theme names included) is the box.
+    static func from(_ raw: String) -> ThemeID { .box }
 
-    /// Where this theme's night switch is stored (one per theme, so each keeps its own choice).
-    var darkKey: String { "uiDark.\(rawValue)" }
-    /// Crayon and Keyring start in day mode, Quiet in night mode, as designed.
-    var defaultDark: Bool { self == .quiet }
+    /// Where the night switch is stored.
+    var darkKey: String { Self.darkStorageKey }
+    static let darkStorageKey = "uiDark.box"
+    /// Night is the box's original look.
+    var defaultDark: Bool { true }
 
-    /// The theme in its default mode.
     var theme: Theme { theme(dark: defaultDark) }
 
-    func theme(dark: Bool) -> Theme {
-        switch self {
-        case .crayon: return dark ? .crayonNight : .crayon
-        case .quiet: return dark ? .quiet : .quietDay
-        case .keyring: return dark ? .keyringNight : .keyring
-        }
-    }
-
-    /// A few of the theme's own colours, for its swatch in Settings.
-    func swatch(dark: Bool) -> [Color] {
-        let t = theme(dark: dark)
-        switch self {
-        case .crayon: return Array(t.artPalette.prefix(5))
-        case .quiet: return [t.ink, t.spotify, t.display, t.inkSoft]
-        case .keyring: return [t.housing?.body ?? t.ink, t.display, t.housing?.ring ?? t.inkSoft]
-        }
-    }
+    func theme(dark: Bool) -> Theme { dark ? .boxNight : .boxDay }
 }
 
 /// How a theme moves. The cover itself always plays the board's own transition (`ArtStage`); this is
@@ -177,284 +151,104 @@ struct Theme {
     }
 }
 
-// MARK: - The three themes
+// MARK: - The box
 
 extension Theme {
-    /// Theme A — Crayon. Words near-black, colour lives only in the drawn marks.
-    static let crayon: Theme = {
-        var t = Theme(id: .crayon, colorScheme: .light)
-        t.background = Color(hex: 0xFFFFFF)
-        t.artSurface = Color(hex: 0xFBFBF9)
-        t.ink = Color(hex: 0x1A1A1A)            // 17.4:1
-        t.inkSoft = Color(hex: 0x5A5A5A)        // 6.9:1
-        t.inkFaint = Color(hex: 0x6B6B6B)       // 5.3:1
-        t.headerLink = Color(hex: 0x1A1A1A)
-        t.backTint = Color(hex: 0x1565C0)       // 5.75:1
-        t.control = Color(hex: 0x1A1A1A)
-        t.controlStrong = Color(hex: 0x1A1A1A)
-        t.spotify = Color(hex: 0x2E7D32)        // 5.1:1 (mockup #2BB24C is 2.8:1)
-        t.display = Color(hex: 0x1565C0)        // 5.75:1
-        t.fresh = Color(hex: 0xE65100)          // 3.8:1, marks only
-        t.accent = Color(hex: 0x6A1B9A)
-        t.destructive = Color(hex: 0xC62828)    // 5.6:1
-        t.ringOff = Color(hex: 0x767676)        // 4.5:1
-        t.toggleOff = Color(hex: 0x767676)      // mockup #C4C4C0 fails 3:1
-        t.toggleOnFill = Color(hex: 0x2E7D32)
-        t.toggleOnKnob = Color(hex: 0xFFFFFF)
-        t.sliderTint = Color(hex: 0x1565C0)
-        t.primaryFill = Color(hex: 0x2E7D32)    // white on it: 5.1:1
-        t.onPrimary = Color(hex: 0xFFFFFF)
-        t.phaseColors = [
-            Color(hex: 0x1565C0), // lookup: the display's cache
-            Color(hex: 0x2E7D32), // download: from Spotify
-            Color(hex: 0x6A1B9A), // convert: colours
-            Color(hex: 0xE65100), // send: fresh transfer
-            Color(hex: 0x767676)  // other
-        ]
-        t.rule = Color(hex: 0xE4E4E0)
-        t.artPalette = [
-            Color(hex: 0xFF8A00), Color(hex: 0x1E7FFF), Color(hex: 0xFF2D20),
-            Color(hex: 0xFFD400), Color(hex: 0x9B2FD6), Color(hex: 0x00B38A)
-        ]
-        t.doodle = [
-            Color(hex: 0xA8A8A8), Color(hex: 0x1A1A1A), Color(hex: 0xF2742C),
-            Color(hex: 0x3B7DD8), Color(hex: 0xE8453C), Color(hex: 0xF5B924)
-        ]
-        // The yellow hand-drawn outline behind the cover was removed by request (2026-11-22).
-        t.artFrame = nil
-        t.wobble = 1
-        t.iconStroke = 2.4
-        t.stripThickness = 6
-        t.artCornerRadius = 6
-        t.artShadowColor = Color(hex: 0x1A1A1A, opacity: 0.14)
-        t.artShadowRadius = 13
-        t.artShadowY = 10
-        t.buttonCornerRadius = 27
-        t.doodleWidthScale = 1
-        t.margin = 22
-        t.statsStyle = .crayonBars
-        t.placeholder = .scribbles
-        t.motion = .bouncy
-        t.artTilt = -1.6
-        return t
-    }()
-
-    /// Theme B — Quiet. Dark, system type, colour only in the two status dots and the cached strip.
-    static let quiet: Theme = {
-        var t = Theme(id: .quiet, colorScheme: .dark)
-        t.background = Color(hex: 0x0C0C0C)
-        t.artSurface = Color(hex: 0x141414)
-        t.ink = Color(hex: 0xFFFFFF)            // 19.6:1
-        t.inkSoft = Color(hex: 0x9B9B9B)        // 7.0:1
-        t.inkFaint = Color(hex: 0x8A8A8A)       // 5.7:1
-        t.headerLink = Color(hex: 0x9B9B9B)
-        t.backTint = Color(hex: 0x9B9B9B)
-        t.control = Color(hex: 0x9B9B9B)
+    /// Night: near-black page, white words. Black and white only; colour means status
+    /// (blue = Bluetooth, red = a problem, green = on). Hard corners. Contrast vs #0E0E0C.
+    static let boxNight: Theme = {
+        var t = Theme(id: .box, colorScheme: .dark)
+        t.background = Color(hex: 0x0E0E0C)
+        t.artSurface = Color(hex: 0x1A1A17)
+        t.ink = Color(hex: 0xFFFFFF)            // 19.4:1
+        t.inkSoft = Color(hex: 0xA9A59B)        // 8.0:1
+        t.inkFaint = Color(hex: 0x8C897F)       // 5.6:1
+        t.headerLink = Color(hex: 0xFFFFFF)
+        t.backTint = Color(hex: 0xFFFFFF)
+        t.control = Color(hex: 0xFFFFFF)
         t.controlStrong = Color(hex: 0xFFFFFF)
-        t.spotify = Color(hex: 0x34C759)        // 8.8:1
-        t.display = Color(hex: 0x4FC3F7)        // 9.8:1
+        t.spotify = Color(hex: 0x34C759)        // green = on / connected
+        t.display = Color(hex: 0x0A84FF)        // blue = Bluetooth / the box
         t.fresh = Color(hex: 0xFFFFFF)
-        t.accent = Color(hex: 0x4FC3F7)
-        t.destructive = Color(hex: 0xFFFFFF)    // mockup: plain white, guarded by an alert
-        t.ringOff = Color(hex: 0x8A8A8A)        // 5.7:1
-        t.toggleOff = Color(hex: 0x6E6E6E)      // 3.8:1 (mockup #4A4A4A is 2.2:1)
-        t.toggleOnFill = Color(hex: 0xFFFFFF)
-        t.toggleOnKnob = Color(hex: 0x0C0C0C)
+        t.accent = Color(hex: 0xFFFFFF)
+        t.destructive = Color(hex: 0xFF3B30)    // red = a problem
+        t.ringOff = Color(hex: 0x8C897F)
+        t.toggleOff = Color(hex: 0x4A4842)
+        t.toggleOnFill = Color(hex: 0x34C759)
+        t.toggleOnKnob = Color(hex: 0xFFFFFF)
         t.sliderTint = Color(hex: 0xFFFFFF)
         t.primaryFill = Color(hex: 0xFFFFFF)
-        t.onPrimary = Color(hex: 0x0C0C0C)
-        t.phaseColors = [Color(hex: 0xFFFFFF)]
-        t.rule = Color(hex: 0x1E1E1E)
-        t.artPalette = [
-            Color(hex: 0x1F1F1F), Color(hex: 0x3A3A3A), Color(hex: 0x6E6E6E),
-            Color(hex: 0x9B9B9B), Color(hex: 0xE8E8E8)
-        ]
-        t.doodle = [
-            Color(hex: 0x6E6E6E), Color(hex: 0xE8E8E8), Color(hex: 0x9B9B9B),
-            Color(hex: 0x4FC3F7), Color(hex: 0x6E6E6E), Color(hex: 0x34C759)
-        ]
-        t.artFrame = nil
-        t.wobble = 0
-        t.iconStroke = 1.4
-        t.stripThickness = 2
-        t.artCornerRadius = 6
-        t.artShadowColor = Color(hex: 0x000000, opacity: 0.8)
-        t.artShadowRadius = 22
-        t.artShadowY = 18
-        t.buttonCornerRadius = 27
-        t.doodleWidthScale = 0.7
-        t.margin = 22
-        t.statsStyle = .thinBars
-        t.placeholder = .filledRings
-        t.motion = .soft
-        t.ambientArt = true
-        return t
-    }()
-
-    /// Crayon at night: chalk on a chalkboard. Same marks and wobble as Crayon, light ink on a dark
-    /// slate; the colours are lifted so they keep their contrast against the dark page.
-    static let crayonNight: Theme = {
-        var t = Theme.crayon
-        t.colorScheme = .dark
-        t.background = Color(hex: 0x16191D)
-        t.artSurface = Color(hex: 0x1F2328)
-        t.ink = Color(hex: 0xF2F1EC)            // 16.0:1
-        t.inkSoft = Color(hex: 0xB9B8B1)        // 9.0:1
-        t.inkFaint = Color(hex: 0x9E9D97)       // 6.6:1
-        t.headerLink = Color(hex: 0xF2F1EC)
-        t.backTint = Color(hex: 0x64B5F6)
-        t.control = Color(hex: 0xF2F1EC)
-        t.controlStrong = Color(hex: 0xF2F1EC)
-        t.spotify = Color(hex: 0x66BB6A)        // 7.4:1
-        t.display = Color(hex: 0x64B5F6)        // 7.6:1
-        t.fresh = Color(hex: 0xFFA040)          // 8.5:1
-        t.accent = Color(hex: 0xCE93D8)
-        t.destructive = Color(hex: 0xFF7A70)    // 6.6:1
-        t.ringOff = Color(hex: 0x8C8B85)        // 5.1:1
-        t.toggleOff = Color(hex: 0x8C8B85)
-        t.toggleOnFill = Color(hex: 0x66BB6A)
-        t.toggleOnKnob = Color(hex: 0x16191D)
-        t.sliderTint = Color(hex: 0x64B5F6)
-        t.primaryFill = Color(hex: 0x66BB6A)
-        t.onPrimary = Color(hex: 0x10130F)      // 8.0:1 on the green
+        t.onPrimary = Color(hex: 0x0E0E0C)
         t.phaseColors = [
-            Color(hex: 0x64B5F6), Color(hex: 0x66BB6A), Color(hex: 0xCE93D8),
-            Color(hex: 0xFFA040), Color(hex: 0x8C8B85)
+            Color(hex: 0xFFFFFF), Color(hex: 0x34C759), Color(hex: 0xA9A59B),
+            Color(hex: 0x0A84FF), Color(hex: 0x4A4842)
         ]
-        t.rule = Color(hex: 0x2C3137)
+        t.rule = Color(hex: 0x2E2E29)
+        t.artPalette = [
+            Color(hex: 0x1A1A17), Color(hex: 0x24241F), Color(hex: 0x4A4842),
+            Color(hex: 0x8C897F), Color(hex: 0xFFFFFF)
+        ]
         t.doodle = [
-            Color(hex: 0x6C7076), Color(hex: 0xF2F1EC), Color(hex: 0xF2742C),
-            Color(hex: 0x5C9CEB), Color(hex: 0xE8453C), Color(hex: 0xF5B924)
+            Color(hex: 0x4A4842), Color(hex: 0xFFFFFF), Color(hex: 0x8C897F),
+            Color(hex: 0x0A84FF), Color(hex: 0x4A4842), Color(hex: 0x34C759)
         ]
-        t.artShadowColor = Color(hex: 0x000000, opacity: 0.5)
+        t.wobble = 0
+        t.iconStroke = 1.8
+        t.stripThickness = 3
+        t.artCornerRadius = 2
+        t.artShadowColor = Color(hex: 0x000000, opacity: 0.55)
+        t.artShadowRadius = 20
+        t.artShadowY = 16
+        t.buttonCornerRadius = 3
+        t.doodleWidthScale = 0.6
+        t.margin = 20
+        t.statsStyle = .thinBars
+        t.placeholder = .hairlineRings
+        t.motion = .soft
         return t
     }()
 
-    /// Quiet by day: the same restraint on a soft light-grey page; colour still only in the dots.
-    static let quietDay: Theme = {
-        var t = Theme.quiet
+    /// Day: pure white page (no cream), near-black words. Contrast vs #FFFFFF.
+    static let boxDay: Theme = {
+        var t = Theme.boxNight
         t.colorScheme = .light
-        t.background = Color(hex: 0xF4F4F2)
-        t.artSurface = Color(hex: 0xE9E9E6)
-        t.ink = Color(hex: 0x0C0C0C)            // 18.1:1
-        t.inkSoft = Color(hex: 0x5A5A5A)        // 6.3:1
-        t.inkFaint = Color(hex: 0x666666)       // 5.2:1
-        t.headerLink = Color(hex: 0x5A5A5A)
-        t.backTint = Color(hex: 0x5A5A5A)
-        t.control = Color(hex: 0x5A5A5A)
-        t.controlStrong = Color(hex: 0x0C0C0C)
-        t.spotify = Color(hex: 0x1E8E3E)        // 3.9:1, marks only
-        t.display = Color(hex: 0x0277BD)        // 4.6:1
-        t.fresh = Color(hex: 0x0C0C0C)
-        t.accent = Color(hex: 0x0277BD)
-        t.destructive = Color(hex: 0x0C0C0C)
-        t.ringOff = Color(hex: 0x767676)        // 4.1:1
-        t.toggleOff = Color(hex: 0x8A8A8A)      // 3.2:1
-        t.toggleOnFill = Color(hex: 0x0C0C0C)
-        t.toggleOnKnob = Color(hex: 0xF4F4F2)
-        t.sliderTint = Color(hex: 0x0C0C0C)
-        t.primaryFill = Color(hex: 0x0C0C0C)
+        t.background = Color(hex: 0xFFFFFF)
+        t.artSurface = Color(hex: 0xF2F2F2)
+        t.ink = Color(hex: 0x111111)            // 18.9:1
+        t.inkSoft = Color(hex: 0x555555)        // 7.5:1
+        t.inkFaint = Color(hex: 0x6B6B6B)       // 5.3:1
+        t.headerLink = Color(hex: 0x111111)
+        t.backTint = Color(hex: 0x111111)
+        t.control = Color(hex: 0x111111)
+        t.controlStrong = Color(hex: 0x111111)
+        t.spotify = Color(hex: 0x1F9E4A)
+        t.display = Color(hex: 0x0A6CDB)        // 4.9:1
+        t.fresh = Color(hex: 0x111111)
+        t.accent = Color(hex: 0x111111)
+        t.destructive = Color(hex: 0xD70015)    // 5.6:1
+        t.ringOff = Color(hex: 0x6B6B6B)
+        t.toggleOff = Color(hex: 0xC8C8C8)
+        t.toggleOnFill = Color(hex: 0x1F9E4A)
+        t.toggleOnKnob = Color(hex: 0xFFFFFF)
+        t.sliderTint = Color(hex: 0x111111)
+        t.primaryFill = Color(hex: 0x111111)
         t.onPrimary = Color(hex: 0xFFFFFF)
-        t.phaseColors = [Color(hex: 0x0C0C0C)]
-        t.rule = Color(hex: 0xDEDEDB)
+        t.phaseColors = [
+            Color(hex: 0x111111), Color(hex: 0x1F9E4A), Color(hex: 0x6B6B6B),
+            Color(hex: 0x0A6CDB), Color(hex: 0xC8C8C8)
+        ]
+        t.rule = Color(hex: 0xE0E0E0)
         t.artPalette = [
-            Color(hex: 0xE0E0DD), Color(hex: 0xC4C4C0), Color(hex: 0x9B9B9B),
-            Color(hex: 0x6E6E6E), Color(hex: 0x2A2A2A)
+            Color(hex: 0xF2F2F2), Color(hex: 0xE8E8E8), Color(hex: 0xC8C8C8),
+            Color(hex: 0x6B6B6B), Color(hex: 0x111111)
         ]
         t.doodle = [
-            Color(hex: 0x9B9B9B), Color(hex: 0x2A2A2A), Color(hex: 0x6E6E6E),
-            Color(hex: 0x0277BD), Color(hex: 0x9B9B9B), Color(hex: 0x1E8E3E)
+            Color(hex: 0xC8C8C8), Color(hex: 0x111111), Color(hex: 0x6B6B6B),
+            Color(hex: 0x0A6CDB), Color(hex: 0xC8C8C8), Color(hex: 0x1F9E4A)
         ]
-        t.artShadowColor = Color(hex: 0x000000, opacity: 0.14)
+        t.artShadowColor = Color(hex: 0x000000, opacity: 0.16)
         t.artShadowRadius = 18
         t.artShadowY = 12
-        return t
-    }()
-
-    /// Theme C — Keyring. Warm paper, the keychain drawn around the live cover, SF Pro with tag-style
-    /// SF Mono labels, one signal orange that means "the keychain". Contrast vs #F4F1EA.
-    static let keyring: Theme = {
-        var t = Theme(id: .keyring, colorScheme: .light)
-        t.background = Color(hex: 0xF4F1EA)
-        t.artSurface = Color(hex: 0x2A2925)     // the keychain's screen while it is dark
-        t.ink = Color(hex: 0x1C1B19)            // 15.3:1
-        t.inkSoft = Color(hex: 0x57554F)        // 6.6:1
-        t.inkFaint = Color(hex: 0x67645D)       // 5.2:1
-        t.headerLink = Color(hex: 0x1C1B19)
-        t.backTint = Color(hex: 0x1C1B19)
-        t.control = Color(hex: 0x1C1B19)
-        t.controlStrong = Color(hex: 0x1C1B19)
-        t.spotify = Color(hex: 0x2E7D32)        // 4.55:1
-        t.display = Color(hex: 0xC2410C)        // 4.6:1, the one signal orange
-        t.fresh = Color(hex: 0x1C1B19)
-        t.accent = Color(hex: 0xC2410C)
-        t.destructive = Color(hex: 0xB3261E)    // 5.8:1
-        t.ringOff = Color(hex: 0x7D7A72)        // 3.8:1
-        t.toggleOff = Color(hex: 0x7D7A72)
-        t.toggleOnFill = Color(hex: 0x1C1B19)
-        t.toggleOnKnob = Color(hex: 0xF4F1EA)
-        t.sliderTint = Color(hex: 0xC2410C)
-        t.primaryFill = Color(hex: 0x1C1B19)
-        t.onPrimary = Color(hex: 0xF4F1EA)      // 15.3:1
-        t.phaseColors = [Color(hex: 0x1C1B19)]
-        t.rule = Color(hex: 0xDDD8CC)
-        t.artPalette = [
-            Color(hex: 0x3A3833), Color(hex: 0x4E4B45), Color(hex: 0x66625A),
-            Color(hex: 0x86827A), Color(hex: 0xC2410C)
-        ]
-        t.doodle = [
-            Color(hex: 0x9A968C), Color(hex: 0x1C1B19), Color(hex: 0x57554F),
-            Color(hex: 0xC2410C), Color(hex: 0x9A968C), Color(hex: 0x1C1B19)
-        ]
-        t.housing = Housing(body: Color(hex: 0x1C1B19), edge: Color(hex: 0x3A3833), ring: Color(hex: 0x9A968C))
-        t.wobble = 0
-        t.iconStroke = 1.6
-        t.stripThickness = 3
-        t.artCornerRadius = 4
-        t.artShadowColor = .clear
-        t.artShadowRadius = 0
-        t.artShadowY = 0
-        t.buttonCornerRadius = 12
-        t.doodleWidthScale = 0.6
-        t.margin = 22
-        t.statsStyle = .thinBars
-        t.placeholder = .filledRings
-        t.motion = .ticker
-        return t
-    }()
-
-    /// Keyring at night: the keychain on a dark desk. Contrast vs #141311.
-    static let keyringNight: Theme = {
-        var t = Theme.keyring
-        t.colorScheme = .dark
-        t.background = Color(hex: 0x141311)
-        t.artSurface = Color(hex: 0x22201C)
-        t.ink = Color(hex: 0xF1EDE4)            // 15.9:1
-        t.inkSoft = Color(hex: 0xB3AEA3)        // 8.4:1
-        t.inkFaint = Color(hex: 0x9A958B)       // 6.2:1
-        t.headerLink = Color(hex: 0xF1EDE4)
-        t.backTint = Color(hex: 0xF1EDE4)
-        t.control = Color(hex: 0xF1EDE4)
-        t.controlStrong = Color(hex: 0xF1EDE4)
-        t.spotify = Color(hex: 0x4CC26A)        // 8.2:1
-        t.display = Color(hex: 0xFF7A33)        // 7.2:1
-        t.fresh = Color(hex: 0xF1EDE4)
-        t.accent = Color(hex: 0xFF7A33)
-        t.destructive = Color(hex: 0xFF6B5E)    // 6.7:1
-        t.ringOff = Color(hex: 0x858075)        // 4.7:1
-        t.toggleOff = Color(hex: 0x858075)
-        t.toggleOnFill = Color(hex: 0xF1EDE4)
-        t.toggleOnKnob = Color(hex: 0x141311)
-        t.sliderTint = Color(hex: 0xFF7A33)
-        t.primaryFill = Color(hex: 0xF1EDE4)
-        t.onPrimary = Color(hex: 0x141311)      // 15.9:1
-        t.phaseColors = [Color(hex: 0xF1EDE4)]
-        t.rule = Color(hex: 0x2A2824)
-        t.artPalette = [
-            Color(hex: 0x2E2B26), Color(hex: 0x3E3A34), Color(hex: 0x57534B),
-            Color(hex: 0x7A756B), Color(hex: 0xFF7A33)
-        ]
-        t.housing = Housing(body: Color(hex: 0x2E2B26), edge: Color(hex: 0x4A463F), ring: Color(hex: 0x8C877D))
         return t
     }()
 }
@@ -462,7 +256,7 @@ extension Theme {
 // MARK: - Environment
 
 private struct ThemeEnvironmentKey: EnvironmentKey {
-    static let defaultValue: Theme = .crayon
+    static let defaultValue: Theme = .boxNight
 }
 
 extension EnvironmentValues {

@@ -13,9 +13,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     @AppStorage(ThemeID.storageKey) private var themeRaw = ThemeID.fallback.rawValue
-    @AppStorage("uiDark.crayon") private var crayonDark = false
-    @AppStorage("uiDark.quiet") private var quietDark = true
-    @AppStorage("uiDark.keyring") private var keyringDark = false
+    @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
     /// Switched-off transitions, for the "49/49" count on the Transitions row.
     @AppStorage(TransitionPrefs.storageKey) private var disabledTransitionsRaw = ""
     /// Nerd mode is available: the main screen shows its terminal icon.
@@ -56,8 +54,7 @@ struct SettingsView: View {
                     startupPictureRow
                 }
                 section(theme.id.text(.themeTitle)) {
-                    ThemePicker(selection: $themeRaw, crayonDark: $crayonDark, quietDark: $quietDark,
-                                keyringDark: $keyringDark, showsTitle: false)
+                    DayNightPicker(dark: $boxDark)
                 }
                 section(theme.id.text(.sectionSpotify)) {
                     spotifyRows
@@ -878,154 +875,38 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - Theme picker
+// MARK: - Day / night
 
-/// Chooses a theme and, per theme, day or night. Each option previews itself: a small card on that
-/// theme's own page colour, its name in its own face (Crayon's letters in its crayon colours) and a
-/// row of its colours. Selection is a filled dot vs hollow ring as well as VoiceOver's "selected".
-struct ThemePicker: View {
-    @Binding var selection: String
-    @Binding var crayonDark: Bool
-    @Binding var quietDark: Bool
-    @Binding var keyringDark: Bool
-    /// Settings shows the picker under its own section heading, so it hides this one.
-    var showsTitle = true
+/// The box's only look choice: day (white page) or night (near-black). Two square segments; the
+/// chosen one is filled. The switch fades the whole app (`ThemeFade`).
+struct DayNightPicker: View {
+    @Binding var dark: Bool
     @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if showsTitle {
-                Text(theme.id.text(.themeTitle))
-                    .themeText(.row)
-                    .foregroundStyle(theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            ForEach(ThemeID.allCases) { option in
-                optionRow(option)
-            }
+        HStack(spacing: 0) {
+            segment("Day", icon: "sun.max", isNight: false)
+            segment("Night", icon: "moon", isNight: true)
         }
+        .overlay(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).stroke(theme.ink.opacity(0.35), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: theme.buttonCornerRadius))
     }
 
-    private func darkBinding(_ option: ThemeID) -> Binding<Bool> {
-        let stored: Binding<Bool>
-        switch option {
-        case .crayon: stored = $crayonDark
-        case .quiet: stored = $quietDark
-        case .keyring: stored = $keyringDark
-        }
-        // Only the theme in use changes how the app looks, so only it fades.
-        guard ThemeID.from(selection) == option else { return stored }
-        return Binding(
-            get: { stored.wrappedValue },
-            set: { value in
-                guard value != stored.wrappedValue else { return }
-                ThemeFade.perform { stored.wrappedValue = value }
-            }
-        )
-    }
-
-    private func optionRow(_ option: ThemeID) -> some View {
-        let isSelected = ThemeID.from(selection) == option
-        let dark = darkBinding(option)
-        let look = option.theme(dark: dark.wrappedValue)
-        return HStack(spacing: 10) {
-            Button {
-                guard !isSelected else { return }
-                ThemeFade.perform { selection = option.rawValue }
-            } label: {
-                HStack(spacing: 12) {
-                    StateMarker(filled: isSelected, fillColor: theme.ink, ringColor: theme.ringOff, size: 14)
-                    preview(option, look: look)
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: 64)
+    private func segment(_ title: String, icon: String, isNight: Bool) -> some View {
+        let selected = dark == isNight
+        return Button {
+            guard !selected else { return }
+            ThemeFade.perform { dark = isNight }
+        } label: {
+            Label(title, systemImage: icon)
+                .themeText(.button)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(selected ? theme.onPrimary : theme.ink)
+                .background(selected ? theme.primaryFill : Color.clear)
                 .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(option.displayName) theme, \(option.blurb)")
-            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
-            // Day / night lives only on the main screen's header toggle (owner, 2026-11-24); each
-            // preview still shows its theme in the look it was last left in.
         }
-    }
-
-    /// The theme drawn on its own page colour, so its colours read as they will in the app.
-    private func preview(_ option: ThemeID, look: Theme) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        let isDark = look.colorScheme == .dark
-        return VStack(alignment: .leading, spacing: 6) {
-            name(option, look: look)
-            HStack(spacing: 5) {
-                ForEach(Array(option.swatch(dark: isDark).enumerated()), id: \.offset) { _, color in
-                    Circle()
-                        .fill(color)
-                        .frame(width: 10, height: 10)
-                        .overlay(Circle().stroke(look.ink.opacity(0.15), lineWidth: 1))
-                }
-                Text(option.blurb)
-                    .font(.caption2)
-                    .foregroundStyle(look.inkSoft)
-                    .lineLimit(1)
-                    .padding(.leading, 4)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(shape.fill(look.background))
-        .overlay(shape.stroke(theme.ringOff.opacity(0.5), lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func name(_ option: ThemeID, look: Theme) -> some View {
-        switch option {
-        case .crayon:
-            // One crayon per letter. Day uses the darker crayons so every letter keeps 3:1 on white.
-            let hexes: [UInt32] = look.colorScheme == .dark
-                ? [0xFFA040, 0x64B5F6, 0xFF7A70, 0xCE93D8, 0x66BB6A, 0xF5D04A]
-                : [0xE65100, 0x1565C0, 0xC62828, 0x6A1B9A, 0x2E7D32, 0xB26A00]
-            let colors = hexes.map { Color(hex: $0) }
-            HStack(spacing: 0) {
-                ForEach(Array("Crayon".enumerated()), id: \.offset) { i, letter in
-                    Text(String(letter))
-                        .font(Self.previewFont(.crayon))
-                        .foregroundStyle(colors[i % colors.count])
-                }
-            }
-        case .quiet:
-            HStack(spacing: 6) {
-                Text(option.displayName)
-                    .font(Self.previewFont(.quiet))
-                    .foregroundStyle(look.ink)
-                // Quiet's only colour lives in its two status dots.
-                Circle().fill(look.spotify).frame(width: 7, height: 7)
-                Circle().fill(look.display).frame(width: 7, height: 7)
-            }
-        case .keyring:
-            // A tiny keychain tag: the name in mono caps on the case colour, with its link light.
-            HStack(spacing: 6) {
-                Text(option.displayName.uppercased())
-                    .font(Self.previewFont(.keyring))
-                    .tracking(1)
-                    .foregroundStyle(look.background)
-                Circle().fill(look.display).frame(width: 6, height: 6)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(look.housing?.body ?? look.ink)
-            )
-        }
-    }
-
-    /// Each option's name is set in that theme's own face so the choice previews itself.
-    private static func previewFont(_ option: ThemeID) -> Font {
-        switch option {
-        case .crayon: return .custom("ChalkboardSE-Bold", size: 19, relativeTo: .body)
-        case .quiet: return .system(.body).weight(.semibold)
-        case .keyring: return .system(.subheadline, design: .monospaced).weight(.semibold)
-        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

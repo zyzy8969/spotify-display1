@@ -108,9 +108,7 @@ struct NowPlayingScreen: View {
     /// Settings > Nerd mode: shows the terminal icon. Off = no icon and the normal layout.
     @AppStorage(NerdMode.enabledKey) private var nerdEnabled = false
     /// Night switch per theme (same keys as Settings > Theme and ContentView).
-    @AppStorage("uiDark.crayon") private var crayonDark = false
-    @AppStorage("uiDark.quiet") private var quietDark = true
-    @AppStorage("uiDark.keyring") private var keyringDark = false
+    @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
     /// Nerd mode as laid out right now. Follows `nerdOn` through `applyMode`.
     @State private var layoutNerd = NerdMode.isOn
     /// Reduce Motion crossfade: the player dips to the background and comes back.
@@ -289,20 +287,12 @@ struct NowPlayingScreen: View {
     // MARK: Mode switch
 
     private var isDarkTheme: Bool {
-        switch theme.id {
-        case .crayon: return crayonDark
-        case .quiet: return quietDark
-        case .keyring: return keyringDark
-        }
+        boxDark
     }
 
     private func toggleDark() {
         ThemeFade.perform {
-            switch theme.id {
-            case .crayon: crayonDark.toggle()
-            case .quiet: quietDark.toggle()
-            case .keyring: keyringDark.toggle()
-            }
+            boxDark.toggle()
         }
     }
 

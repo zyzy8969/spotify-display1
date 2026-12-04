@@ -22,10 +22,11 @@ enum CopyKey {
 }
 
 extension ThemeID {
-    private var playful: Bool { self == .crayon }
+    /// The box speaks in plain sentence case (Crayon's lowercase words were removed with it).
+    private var playful: Bool { false }
 
     func text(_ key: CopyKey) -> String {
-        if self == .keyring, let words = keyringText(key) { return words }
+        if let words = keyringText(key) { return words }
         let p = playful
         switch key {
         case .stats: return p ? "stats" : "Stats"
@@ -106,14 +107,7 @@ extension ThemeID {
 
     /// "47 saved" / "47 cached" / "47 on your keys".
     func countText(_ n: Int) -> String {
-        switch self {
-        case .crayon:
-            return "\(n) saved"
-        case .quiet:
-            return "\(n) cached"
-        case .keyring:
-            return "\(n) on your keys"
-        }
+        "\(n) saved"
     }
 
     /// Seconds from milliseconds, always with its unit ("0.9s"): most timings on Stats stand
@@ -127,19 +121,7 @@ extension ThemeID {
         text(cacheHit ? .cachedWord : .freshWord)
     }
 
-    var displayName: String {
-        switch self {
-        case .crayon: return "Crayon"
-        case .quiet: return "Quiet"
-        case .keyring: return "Keyring"
-        }
-    }
+    var displayName: String { "the box" }
 
-    var blurb: String {
-        switch self {
-        case .crayon: return "hand-drawn, bright colours"
-        case .quiet: return "calm, a little colour"
-        case .keyring: return "your keychain, live"
-        }
-    }
+    var blurb: String { "black and white, colour means status" }
 }
