@@ -137,8 +137,8 @@ final class BLEManager: NSObject, ObservableObject {
     private var fastWrites = 0
     /// Cap on one background round's fast burst is 4x this (~37 KB at 290 B).
     private static let backgroundBatchWrites = 32
-    /// BLE_PROTOCOL 1.29: the board sends `RX:<bytes>` every this many bytes of a transfer (`CAPS:rxcredit`).
-    private static let rxCreditStep = 2048
+    /// BLE_PROTOCOL 1.29: the board sends `RX:<bytes>` every this many bytes of a transfer (`CAPS:rxcredit`; 2048 in build 127).
+    private static let rxCreditStep = 1024
     /// Payload bytes the board has reported receiving (`RX:`), this transfer.
     private var boardRxBytes = 0
     /// Background rounds of this transfer that an `RX:` notify woke.
@@ -1781,7 +1781,7 @@ final class BLEManager: NSObject, ObservableObject {
             return
         }
         if text.hasPrefix("RX:") {
-            // Transfer progress (1.29): not logged (one every 2 KB); wakes a parked background round.
+            // Transfer progress (1.29): not logged (one every 1 KB); wakes a parked background round.
             if let n = Int(text.dropFirst(3)) { boardRxBytes = n }
             writeDrainContinuation?.resume()
             writeDrainContinuation = nil

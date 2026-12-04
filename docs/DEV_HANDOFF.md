@@ -5,7 +5,7 @@ Last updated: 2026-12-04
 ## What was committed
 
 - **2026-12-04, `feat/jpeg-transfer` (BLE 1.29, awaiting CI and device test):** background sends. The board
-  notifies `RX:<bytes>` every 2 KB of a transfer (`CAPS:rxcredit`, from `loop()`); a backgrounded app wakes on
+  notifies `RX:<bytes>` every 1 KB of a transfer (`CAPS:rxcredit`, from `loop()`); a backgrounded app wakes on
   each and refills iOS's write-without-response queue instead of paying one replied write per round
   (`BLEManager.awaitBoardProgress`; Live log adds `K board wakes`). Same day, firmware only: covers in 256
   subfolders `/cache/XY/`, index is a growing PSRAM hash set (no cap; old layouts ignored, Clear cache
