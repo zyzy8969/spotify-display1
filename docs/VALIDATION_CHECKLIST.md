@@ -3,6 +3,21 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## L2CAP image transfers (BLE 1.30, branch feat/l2cap, 2026-12-04)
+
+- [ ] After connecting, Live log: `open L2CAP channel (PSM 0x81)` then `L2CAP channel open`; serial
+      `BLE: L2CAP channel open (peer MTU …)`.
+- [ ] New song, app open: Live log `… B on air in … ms over L2CAP`; serial `Image transfer complete … KB/s`
+      well above GATT's ~45 KB/s (spike: 76).
+- [ ] App closed / phone locked, 5 new songs ~10 s apart: serial KB/s far above 1.29's 12-16 (spike: 68). Covers
+      complete, no half frames, no 8 s timeouts.
+- [ ] Rapid skips with the app open and closed: the right cover ends up on screen, no `L2CAP:error`, no
+      `ERROR`. Serial may show `clearing partial image receive state`; that is fine.
+- [ ] Photo, GIF (GIPHY and video), startup picture: all go over the channel and draw.
+- [ ] Bluetooth off/on mid-transfer, and a board reset: the app reconnects, reopens the channel, next song draws.
+- [ ] iOS restores the app with the board on (app killed by iOS, not force-quit): channel reopens, covers draw.
+- [ ] The first song after a connect may still go over GATT (the CAPS reply comes after it): fine.
+
 ## NimBLE port (L2CAP Phase 1, branch feat/l2cap, 2026-12-04, firmware only, no protocol change)
 
 The board's Bluetooth stack moved from Bluedroid to NimBLE. The phone should notice nothing; run the whole

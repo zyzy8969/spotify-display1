@@ -2,7 +2,33 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.29** (the board reports transfer progress, so a backgrounded iPhone keeps sending fast.)
+Version: **1.30** (image transfers may go over an L2CAP channel: ~68 KB/s with the app closed instead of 13-16.)
+
+Changes in 1.30 (2026-12-04; owner: "i want to do l2cap", then "Start Phase 2"; plan in `docs/L2CAP_PLAN.md`).
+Additive: GATT image writes work exactly as before and stay the fallback.
+- The board's Bluetooth stack is NimBLE-Arduino 2.6.0 (since this branch; Bluedroid has no L2CAP channels).
+  The GATT table, UUIDs, advert and messages did not change.
+- **`CAPS:l2cap:<psm>`** in the stats reply (after `CAPS:rxcredit`), PSM in decimal (the board uses 129 =
+  0x0081). The board accepts one LE credit-based L2CAP channel on that PSM, SDU up to 5000 bytes.
+- **Records.** On the channel the client sends exactly what it would write to the Image characteristic, as
+  records `[kind u8][len u16 LE][len bytes]`; `len` is 1..4096.
+  - `0x01` = a header (the 4/5/10-byte image header or the 16-byte "ANIM" header). Mid-transfer it resyncs,
+    as on GATT; an invalid header record is rejected (`ERROR: Invalid image header` + Image 0x02).
+  - `0x02` = payload bytes. With no transfer open (a cache check reset it while the bytes were still on their
+    way) the board drops them silently.
+  - The board reassembles records across SDUs. A record with another kind, `len` 0 or over 4096 means the
+    framing is lost: the board notifies **`L2CAP:error`** and ignores the channel until it is reopened.
+- Clients send whole records only: on a skip, finish the record on its way, then stop (a cache check or the
+  next header follows as usual). The channel is one ordered stream, so an old transfer's bytes always arrive
+  before the next header.
+- Everything else stays on GATT: cache checks, settings writes, and every reply (`RX:`, heartbeat, ACK 0x01 /
+  0x02, `CACHE_RENDERED`, …). **Data on the channel does not wake a suspended iOS app; GATT notifies do**, so a
+  backgrounded client refills the channel on each `RX:` / `HB`.
+- iOS: opens the channel after the first `CAPS:l2cap` of each connection (iOS does not restore channels), sends
+  covers, photos and GIFs over it while it is open, and on `L2CAP:error`, a channel error or a failed open uses
+  GATT for the rest of the connection (a transfer cut off mid-way is sent again over GATT). The Python sender
+  stays on GATT.
+
 
 Changes in 1.29 (2026-12-04; owner: "how can we speed up new songs even more", chose "board wakes the app").
 Additive.
@@ -504,6 +530,8 @@ message they do not recognise.
 | `LINK:phy=<n>M,dle=<bytes>,int=<ms>,mtu=<bytes>` | When the PHY, packet length, connection interval or MTU changes, and with every stats reply (1.28) | iOS: shown in Lifetime stats. `0` = not known yet. Informational only |
 | `RX:<bytes>` | During a transfer, every 2048 payload bytes received (1.29) | iOS: wakes a backgrounded send for its next burst. Not logged |
 | `CAPS:rxcredit` | Stats request, after the 1.28 CAPS (1.29) | iOS: background sends wait for `RX:` instead of replied writes |
+| `CAPS:l2cap:<psm>` | Stats request, after `CAPS:rxcredit` (1.30) | iOS: opens the L2CAP channel on that PSM and sends images over it |
+| `L2CAP:error` | A malformed record arrived on the channel (1.30) | iOS: closes the channel, images over GATT for this connection |
 | `HB` | Every ~450 ms while connected (1 s before 1.28) | iOS: background poll tick. Not a reply to anything |
 | `CACHE_HIT_MS:<ms>` | Cache hit, after SD load + transition | Telemetry only |
 | `TRANSITION_START:<index>:<seed>:<expectedMs>:<oldBlack>[:<speedPct>]` | Right before every drawn transition starts (cache hit, fresh frame, `0xFD` photo; not `0xFE`) (1.13; `speedPct` since 1.14) | iOS: start the live mirror of the board's transition with the shared core, at that speed |

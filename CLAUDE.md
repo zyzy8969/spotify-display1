@@ -23,6 +23,9 @@ GIFs made from the owner's videos may be kept on the board's SD card (`/gif`, lo
 GIFs are never stored on SD (GIPHY's terms).
 Since BLE 1.29 the board notifies `RX:<bytes>` every 2 KB of any transfer (`CAPS:rxcredit`): it wakes a
 backgrounded app so background sends use fast writes instead of one replied write per round.
+Since BLE 1.30 (branch `feat/l2cap`) images go over an L2CAP channel when the board says `CAPS:l2cap:<psm>`
+(`L2CAPLink`, records `[kind][len][bytes]`, `docs/L2CAP_PLAN.md`); GATT stays the fallback and carries every reply,
+because only GATT notifies wake a suspended app.
 The app's cover plays the same frames (`BLEManager.playingAnimation`). The board keeps its last GIF in PSRAM
 for a cover tap to replay it (BLE 1.26). The GIPHY key is the app's own, built in by CI from the
 `GIPHY_API_KEY` repository secret; never commit it. Planned next: peer-to-peer connection (see

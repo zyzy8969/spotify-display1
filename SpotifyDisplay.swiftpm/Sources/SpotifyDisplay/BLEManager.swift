@@ -312,6 +312,16 @@ final class BLEManager: NSObject, ObservableObject {
     private var boardSupportsAnimCache = false
     /// BLE_PROTOCOL 1.29: the board reports transfer progress (`RX:<bytes>`), which wakes a backgrounded app.
     private var boardSupportsRxCredit = false
+    /// BLE_PROTOCOL 1.30: image transfers over an L2CAP channel, opened after the board says `CAPS:l2cap:<psm>`.
+    /// GATT stays the fallback (channel not open yet, failed, or an older board).
+    private let l2capLink = L2CAPLink()
+    private var l2capOpening = false
+    /// The channel failed or would not open: GATT for the rest of this connection.
+    private var l2capUnusable = false
+    /// A transfer is writing into the channel: the board's heartbeat also wakes it.
+    private var l2capSending = false
+    /// Largest record payload (the board takes up to 4096). A skip stops at the next record boundary.
+    private static let l2capRecordMax = 4096
 
     /// The last GIF sent, kept ready to show again (replay, or a re-send without converting it again).
     struct PreparedAnimation {
@@ -1225,6 +1235,19 @@ final class BLEManager: NSObject, ObservableObject {
         fastWrites = 0
         boardRxBytes = 0
         creditWakes = 0
+        if l2capLink.isOpen {
+            do {
+                try await sendOverL2CAP(header: header, payload: payload, epochAtStart: epochAtStart,
+                                        storeOnly: storeOnly, airStart: airStart)
+                imageAckOwed = true
+                try await awaitImageAck(ackTimeoutNs: ackTimeoutNs)
+                return
+            } catch L2CAPSendError.channelLost {
+                // Still connected: send this frame again over GATT (its header resyncs the board).
+                try ensureTransferEpoch(epochAtStart)
+                log("info    L2CAP channel lost mid-transfer, resending over GATT", kind: .info)
+            }
+        }
         imageWriteAcksPending = 1
         p.writeValue(header, for: img, type: .withResponse)
 
@@ -1319,8 +1342,11 @@ final class BLEManager: NSObject, ObservableObject {
 
         // Every byte is queued: the board will draw, save and ACK this frame even if we skip now.
         imageAckOwed = true
+        try await awaitImageAck(ackTimeoutNs: ackTimeoutNs)
+    }
 
-
+    /// Waits for the board's ACK (Image notify 0x01 after draw and save, 0x02 = rejected), or times out.
+    private func awaitImageAck(ackTimeoutNs: UInt64) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             self.transferContinuation = cont
             self.cancelImageSuccessTimeoutTask()
@@ -1637,6 +1663,9 @@ final class BLEManager: NSObject, ObservableObject {
         boardSupportsAnimDelta = false
         boardSupportsAnimCache = false
         boardSupportsRxCredit = false
+        l2capLink.close()
+        l2capOpening = false
+        l2capUnusable = false
         linkSummary = nil
         lastWriteSize = 0
         boardLight = .off  // the board turns its LED off on disconnect
@@ -1710,6 +1739,104 @@ final class BLEManager: NSObject, ObservableObject {
         }
     }
 
+    private enum L2CAPSendError: Error { case channelLost }
+
+    /// BLE_PROTOCOL 1.30: opens the image channel once per connection (the board repeats its CAPS on every
+    /// stats reply). iOS does not restore channels, so a reconnect or state restoration opens it again here.
+    private func openL2CAPIfNeeded(psm: UInt16) {
+        guard !l2capUnusable, !l2capOpening, !l2capLink.isOpen, isConnected, let p = peripheral else { return }
+        l2capOpening = true
+        log("tx      open L2CAP channel (PSM 0x\(String(psm, radix: 16)))", kind: .tx)
+        p.openL2CAPChannel(CBL2CAPPSM(psm))
+    }
+
+    private func l2capFailed(_ reason: String) {
+        guard !l2capUnusable else { return }
+        l2capUnusable = true
+        log("info    L2CAP: \(reason); images go over GATT for this connection", kind: .error)
+        wakeTransferLoop()
+    }
+
+    private func wakeTransferLoop() {
+        writeDrainContinuation?.resume()
+        writeDrainContinuation = nil
+    }
+
+    /// Sends one transfer over the channel as records `[kind u8][len u16 LE][bytes]` (0x01 = the ffe3 header,
+    /// 0x02 = payload). Whole records only: on a skip the record on its way is finished, then this stops, so
+    /// the board's parser never loses its place. Backgrounded, iOS sends what it was handed on its own; the
+    /// app is woken to hand it more by the board's `RX:` and heartbeat notifies (channel data wakes nothing).
+    private func sendOverL2CAP(header: Data, payload: Data, epochAtStart: UInt64, storeOnly: Bool,
+                               airStart: CFAbsoluteTime) async throws {
+        var stream = Data(capacity: header.count + payload.count + 3 * (payload.count / Self.l2capRecordMax + 2))
+        var recordEnds = [Int]()
+        func record(_ kind: UInt8, _ body: Data) {
+            stream.append(kind)
+            stream.append(UInt8(body.count & 0xFF))
+            stream.append(UInt8(body.count >> 8))
+            stream.append(body)
+            recordEnds.append(stream.count)
+        }
+        record(0x01, header)
+        var o = 0
+        while o < payload.count {
+            let end = min(o + Self.l2capRecordMax, payload.count)
+            record(0x02, payload.subdata(in: o..<end))
+            o = end
+        }
+        if !storeOnly {
+            isTransferring = true
+            transferProgress = 0
+        }
+        lastTransferBytes = header.count + payload.count
+        l2capSending = true
+        defer { l2capSending = false }
+        var sent = 0
+        var waits = 0
+        while sent < stream.count {
+            var limit = stream.count
+            if epochAtStart != transferEpoch {
+                // Skipped or disconnected: finish the record on its way, then stop.
+                guard l2capLink.isOpen, let b = recordEnds.first(where: { $0 >= sent }), b > sent else {
+                    throw CancellationError()
+                }
+                limit = b
+            }
+            let n = l2capLink.write(stream, from: sent, upTo: limit)
+            guard n >= 0 else { throw L2CAPSendError.channelLost }
+            sent += n
+            if !storeOnly, epochAtStart == transferEpoch { transferProgress = Double(sent) / Double(stream.count) }
+            if sent < limit {
+                waits += 1
+                await awaitL2CAPRoom()
+            }
+        }
+        // Every byte is in the channel (even if a skip came during the last record): the board will draw,
+        // save and ACK this frame, so no cache check may go out before that ACK.
+        if sent == stream.count { imageAckOwed = true }
+        try ensureTransferEpoch(epochAtStart)
+        lastTransferAirMs = ms(since: airStart)
+        log("info    \(header.count + payload.count) B on air in \(lastTransferAirMs ?? 0) ms over L2CAP, \(recordEnds.count) records, waited \(waits)x\(UIApplication.shared.applicationState == .active ? "" : ", bg")", kind: .info)
+    }
+
+    /// Parks an L2CAP transfer until the stream has room, the board notifies (`RX:`, heartbeat), or 2 s pass.
+    /// Unlike `awaitBoardProgress` it also waits after a skip, while the last record goes out.
+    private func awaitL2CAPRoom() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            self.writeDrainContinuation?.resume()
+            self.writeDrainContinuation = c
+            self.writeDrainGen &+= 1
+            let myGen = self.writeDrainGen
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard self.writeDrainGen == myGen, let pending = self.writeDrainContinuation else { return }
+                self.drainFallbacks += 1
+                self.writeDrainContinuation = nil
+                pending.resume()
+            }
+        }
+    }
+
     /// Parks the chunk loop until every image write with response has been answered (see the background
     /// branch in `writeTransfer`). A reply (or the board's heartbeat) wakes a backgrounded app; a 2 s
     /// re-check covers lost replies while the app is awake. Exits when the epoch changes.
@@ -1778,6 +1905,7 @@ final class BLEManager: NSObject, ObservableObject {
     private func handleMessage(_ text: String) {
         if text == "HB" {
             onHeartbeat?()
+            if l2capSending { wakeTransferLoop() }
             return
         }
         if text.hasPrefix("RX:") {
@@ -1816,6 +1944,12 @@ final class BLEManager: NSObject, ObservableObject {
         if text == "CAPS:animdelta" { boardSupportsAnimDelta = true }
         if text == "CAPS:animcache" { boardSupportsAnimCache = true }
         if text == "CAPS:rxcredit" { boardSupportsRxCredit = true }
+        if text.hasPrefix("CAPS:l2cap:"), let psm = UInt16(text.dropFirst("CAPS:l2cap:".count)) { openL2CAPIfNeeded(psm: psm) }
+        if text == "L2CAP:error" {
+            // The board lost the record framing (1.30): it ignores the channel until it reopens.
+            l2capFailed("board lost the record framing")
+            l2capLink.close()
+        }
         if text.hasPrefix("LINK:") { linkSummary = Self.linkSummary(text, writeSize: lastWriteSize) }
         if text.hasPrefix("ERROR: Animation JPEG") {
             // The next GIF this connection goes deflated (1.25).
@@ -2237,6 +2371,24 @@ extension BLEManager: CBPeripheralDelegate {
                 self.writeDrainContinuation?.resume()
                 self.writeDrainContinuation = nil
             }
+        }
+    }
+
+    /// BLE_PROTOCOL 1.30: the image channel opened (or did not).
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didOpen channel: CBL2CAPChannel?, error: Error?) {
+        Task { @MainActor in
+            self.l2capOpening = false
+            guard self.isConnected, self.peripheral === peripheral else { return }
+            guard let channel, error == nil else {
+                self.l2capFailed("channel did not open (\(error?.localizedDescription ?? "?"))")
+                return
+            }
+            self.l2capLink.attach(channel, onWake: { [weak self] in
+                self?.wakeTransferLoop()
+            }, onClosed: { [weak self] reason in
+                self?.l2capFailed(reason)
+            })
+            self.log("rx      L2CAP channel open (PSM 0x\(String(channel.psm, radix: 16)))", kind: .rx)
         }
     }
 

@@ -4,6 +4,12 @@ Last updated: 2026-12-04
 
 ## What was committed
 
+- **2026-12-04, `feat/l2cap` (BLE 1.30, L2CAP Phase 2, awaiting CI and device test):** images over an L2CAP
+  channel. Board: `CAPS:l2cap:129`, server on PSM 0x0081 (SDU 5000), records `[kind][len u16][bytes]` put back
+  together on the host task and fed to `imageWrite()` (the old ffe3 callback body, shared with GATT); a bad
+  record sends `L2CAP:error`. App: `L2CAPLink` (streams), `BLEManager.sendOverL2CAP` (whole records only; a skip
+  finishes the record on its way), refilled on stream space, `RX:` and heartbeats; GATT fallback on any channel
+  failure. Script: `docs/VALIDATION_CHECKLIST.md` "L2CAP image transfers".
 - **2026-12-04, `feat/l2cap` (L2CAP Phase 1, firmware only, awaiting device test):** the firmware's Bluetooth
   stack moved from the core's Bluedroid to NimBLE-Arduino 2.6.0 (`platformio.ini` lib_deps), as the first step
   of `docs/L2CAP_PLAN.md`. Same GATT table, UUIDs, properties, advert (UUID in the advert, name in the scan

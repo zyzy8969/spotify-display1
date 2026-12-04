@@ -940,14 +940,26 @@ static void beginAnimReceive(const AnimHeader& a) {
 
 // Image transfer callbacks - handle image data reception
 // LIGHTWEIGHT: Only receives data and sets flag, heavy work done in loop()
-class ImageTransferCallbacks: public NimBLECharacteristicCallbacks {
-    void onWrite(NimBLECharacteristic *pCharacteristic, NimBLEConnInfo& connInfo) override {
-        std::string value = pCharacteristic->getValue();
+// Where an image write came from (BLE_PROTOCOL 1.30). GATT writes to ffe3 carry no kind, so a header is told
+// apart from data by its length and state, as always. L2CAP records say which they are.
+#define IMG_WRITE_GATT 0
+#define IMG_WRITE_HEADER 1  // L2CAP record 0x01: exactly the bytes an ffe3 header write carries
+#define IMG_WRITE_DATA 2    // L2CAP record 0x02: payload bytes
+volatile uint32_t l2capStaleChunks = 0;  // data records with no transfer open (after a cache-check reset)
+
+// One image write: an ffe3 write, or one L2CAP record. Runs on the NimBLE host task (both callbacks do):
+// only parses and copies, loop() does the rest.
+static void imageWrite(const std::string& value, uint8_t kind) {
         ImageHeader hdr;
 
         AnimHeader animHdr;
 
         if (imageState == WAITING_FOR_SIZE) {
+            // Data of a transfer a cache check already reset (it was still on its way in the channel).
+            if (kind == IMG_WRITE_DATA) {
+                l2capStaleChunks++;
+                return;
+            }
             // 1.25 animation header (16 bytes, "ANIM" magic).
             if (value.length() == ANIM_HEADER_LEN && decodeLE32At(value, 0) == ANIM_MAGIC) {
                 if (parseAnimHeader(value, animHdr)) {
@@ -984,7 +996,7 @@ class ImageTransferCallbacks: public NimBLECharacteristicCallbacks {
 
         } else if (imageState == RECEIVING_DATA) {
             // New animation header mid-stream (1.25): same resync as an image header.
-            if (value.length() == ANIM_HEADER_LEN && parseAnimHeader(value, animHdr)) {
+            if (kind != IMG_WRITE_DATA && value.length() == ANIM_HEADER_LEN && parseAnimHeader(value, animHdr)) {
                 Serial.println("BLE: Animation header (resync) — discarding partial transfer");
                 memcpy(transferCacheKey, currentCacheKey, sizeof(transferCacheKey));
                 imageTransferComplete = false;
@@ -993,7 +1005,7 @@ class ImageTransferCallbacks: public NimBLECharacteristicCallbacks {
                 return;
             }
             // New image header mid-stream: client cancelled and started a fresh transfer
-            if (isImageHeaderLength(value.length()) && parseImageHeader(value, hdr)) {
+            if (kind != IMG_WRITE_DATA && isImageHeaderLength(value.length()) && parseImageHeader(value, hdr)) {
                 Serial.println("BLE: Image header (resync) — discarding partial frame");
                 pendingTransition = hdr.transition;
                 expectedSize = hdr.payloadBytes;
@@ -1005,6 +1017,15 @@ class ImageTransferCallbacks: public NimBLECharacteristicCallbacks {
                 // Prevent a stale completion from a prior partial frame from firing in loop().
                 imageTransferComplete = false;
                 completedImageBytes = 0;
+                return;
+            }
+
+            // An L2CAP header record that is not a valid header: reject, as a bad first header would be.
+            if (kind == IMG_WRITE_HEADER) {
+                Serial.printf("ERROR: Bad %d-byte header record mid-transfer\n", value.length());
+                notifyImageTransferRejected("ERROR: Invalid image header");
+                imageState = WAITING_FOR_SIZE;
+                receivedBytes = 0;
                 return;
             }
 
@@ -1066,8 +1087,76 @@ class ImageTransferCallbacks: public NimBLECharacteristicCallbacks {
                 // Return immediately - let loop() do the heavy work
             }
         }
+}
+
+class ImageTransferCallbacks: public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic *pCharacteristic, NimBLEConnInfo& connInfo) override {
+        imageWrite(pCharacteristic->getValue(), IMG_WRITE_GATT);
     }
 };
+
+// ---- BLE_PROTOCOL 1.30: image transfers over an L2CAP channel (docs/L2CAP_PLAN.md) ----
+// The app opens PSM L2CAP_PSM after `CAPS:l2cap:<psm>` and sends what it would write to ffe3 as records
+// [kind u8][len u16 LE][len bytes]; kind 0x01 = header, 0x02 = data. iOS cuts the stream into SDUs anywhere,
+// so records are put back together here. Everything else (cache checks, RX:, ACK, settings) stays on GATT:
+// GATT notifies wake a suspended app, channel data does not (spike, 2026-12-04).
+#define L2CAP_PSM 0x0081
+#define L2CAP_SDU_MTU 5000   // largest SDU the board takes (as in the spike: 68 KB/s with the phone locked)
+#define L2CAP_REC_MAX 4096   // largest record payload
+static uint8_t l2RecHdr[3];
+static uint8_t l2RecHdrHave = 0;
+static uint8_t l2RecKind = 0;
+static uint16_t l2RecLen = 0;
+static std::string l2Rec;           // capacity reserved once in setupBLE(): no allocation per record
+volatile bool l2capOpen = false;
+volatile bool l2capEventPending = false;
+volatile uint16_t l2capPeerMtu = 0;
+volatile bool l2capBroken = false;  // a malformed record: framing is lost, so ignore the channel until it reopens
+volatile uint32_t l2capSdus = 0;
+
+class L2capCallbacks : public NimBLEL2CAPChannelCallbacks {
+    void onConnect(NimBLEL2CAPChannel* channel, uint16_t negotiatedMTU) override {
+        l2RecHdrHave = 0;
+        l2Rec.clear();
+        l2capBroken = false;
+        l2capPeerMtu = negotiatedMTU;
+        l2capOpen = true;
+        l2capEventPending = true;
+    }
+    void onRead(NimBLEL2CAPChannel* channel, std::vector<uint8_t>& data) override {
+        l2capSdus++;
+        if (l2capBroken) return;
+        size_t i = 0;
+        while (i < data.size()) {
+            if (l2RecHdrHave < 3) {
+                l2RecHdr[l2RecHdrHave++] = data[i++];
+                if (l2RecHdrHave < 3) continue;
+                l2RecKind = l2RecHdr[0];
+                l2RecLen = (uint16_t)(l2RecHdr[1] | (l2RecHdr[2] << 8));
+                if ((l2RecKind != IMG_WRITE_HEADER && l2RecKind != IMG_WRITE_DATA) || l2RecLen == 0 ||
+                    l2RecLen > L2CAP_REC_MAX) {
+                    l2capBroken = true;  // loop() reports it; the app falls back to GATT
+                    l2capEventPending = true;
+                    return;
+                }
+                l2Rec.clear();
+                continue;
+            }
+            const size_t take = std::min((size_t)(l2RecLen - l2Rec.size()), data.size() - i);
+            l2Rec.append(reinterpret_cast<const char*>(data.data() + i), take);
+            i += take;
+            if (l2Rec.size() == l2RecLen) {
+                imageWrite(l2Rec, l2RecKind);
+                l2RecHdrHave = 0;
+            }
+        }
+    }
+    void onDisconnect(NimBLEL2CAPChannel* channel) override {
+        l2capOpen = false;
+        l2capEventPending = true;
+    }
+};
+static L2capCallbacks l2capCallbacks;
 
 // Status LED brightness from the app (BLE_PROTOCOL 1.13, ffe6): 0..255 of the STATUS_LED_MAX cap,
 // so the app can never push the LED past ~59%. 255 = the full cap (default), 0 = LED always off.
@@ -1630,6 +1719,10 @@ void setupBLE() {
     NimBLEDevice::setCustomGapHandler(onGapEvent);
     // Request maximum MTU for faster data transfer (512 byte payload vs 20 byte default)
     NimBLEDevice::setMTU(517);  // 512 payload + 5 header bytes
+    // BLE_PROTOCOL 1.30: image transfers over an L2CAP channel (the app opens it after `CAPS:l2cap:<psm>`).
+    l2Rec.reserve(L2CAP_REC_MAX);
+    NimBLEDevice::createL2CAPServer()->createService(L2CAP_PSM, L2CAP_SDU_MTU, &l2capCallbacks);
+    Serial.printf("BLE: L2CAP images on PSM 0x%04x\n", (unsigned)L2CAP_PSM);
 
     // Create BLE server
     pServer = NimBLEDevice::createServer();
@@ -3217,6 +3310,19 @@ void loop() {
     }
   }
 
+  if (l2capEventPending) {
+    l2capEventPending = false;
+    if (l2capBroken) {
+      Serial.println("BLE: ERROR L2CAP record framing lost; ignoring the channel until it reopens");
+      if (deviceConnected && pMsgChar) {
+        pMsgChar->setValue("L2CAP:error");  // BLE_PROTOCOL 1.30: the app closes the channel, uses GATT
+        bleNotify(pMsgChar);
+      }
+    } else {
+      Serial.printf("BLE: L2CAP channel %s (peer MTU %u)\n", l2capOpen ? "open" : "closed", (unsigned)l2capPeerMtu);
+    }
+  }
+
   if (mtuUpdatePending) {
     mtuUpdatePending = false;
     Serial.printf("BLE: MTU now %u bytes\n", (unsigned)mtuUpdated);
@@ -3320,6 +3426,12 @@ void loop() {
     // BLE_PROTOCOL 1.29: "RX:<bytes>" progress notifies during transfers (wake a backgrounded app).
     pMsgChar->setValue("CAPS:rxcredit");
     bleNotify(pMsgChar);
+    {
+      char caps[24];
+      snprintf(caps, sizeof(caps), "CAPS:l2cap:%u", (unsigned)L2CAP_PSM);  // BLE_PROTOCOL 1.30
+      pMsgChar->setValue(caps);
+      bleNotify(pMsgChar);
+    }
     publishLink();
     publishCacheCount();
     publishCacheStats();
