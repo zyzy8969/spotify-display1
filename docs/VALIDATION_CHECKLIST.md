@@ -31,6 +31,9 @@ Flash the firmware and install the CI build from the same branch. Keep `pio devi
 - [ ] Rapid skip x10 and disconnect mid-transfer: no half frames, no stuck "Sending…".
 - [ ] Song light on "album colour": after the green pulse the light fades straight into the NEW song's
       colour (never the previous song's first), for cache hits and new covers.
+- [ ] Phone locked / app in the background (5+ songs): upcoming covers still arrive ahead (Live log
+      `prefetch`, songs show as blue cache hits), and a new cover takes about as long as with the app open.
+      Serial: `Transfer on a <n> ms link: asking for 15 ms again` shows up if iOS slowed the link.
 - [ ] Green pulse: note when it is missing (keychain LED or the app's line? cache hit or new cover? right
       after a skip?).
 - [ ] App cover on quick skips (songs already on the card, and new ones): it never flashes a cover from an

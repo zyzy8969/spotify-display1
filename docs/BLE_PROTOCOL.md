@@ -44,6 +44,9 @@ byte in the 1.11 **10-byte image header**, `0x02` = **JPEG**, announced by `CAPS
   pulse, and uses that instead of the app's. The app's colour arrived only after it had the picture, so
   the previous song's colour used to show first. The app still sends it (older firmware needs it); a new
   album colour from the app no longer restarts the fade-in.
+- Firmware, no wire change: when an image or GIF transfer starts on a link slower than 15 ms, the board
+  asks for 15 ms again (at most every 5 s). The 7.5-15 ms / 15 ms requests used to go out only around
+  connecting, so a link iOS slowed later (app in the background) stayed slow.
 
 Version 1.26: GIF replay: the board shows the GIF it still holds again, for the cover <-> GIF flip.
 

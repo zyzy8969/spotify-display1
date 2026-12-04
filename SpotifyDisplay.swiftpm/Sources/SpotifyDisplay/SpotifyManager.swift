@@ -401,6 +401,8 @@ final class SpotifyManager: ObservableObject {
     }
 
     func scenePhaseDidChange(_ phase: ScenePhase) {
+        // iOS doesn't let a background app use the GPU: resize covers on the CPU then (ImageProcessor).
+        ImageProcessor.inBackground = phase != .active
         switch phase {
         case .background:
             lastSceneBackgroundAt = Date()
@@ -952,8 +954,11 @@ final class SpotifyManager: ObservableObject {
         // Locked / backgrounded: iOS keeps the app alive only on borrowed background time. Prefetch is
         // optional, so skip it when little is left and let the next heartbeat (fresh budget) retry —
         // the real song's send must never be starved. Not marked as attempted, so it does retry.
+        // Since BLE 1.27 a prefetched cover is a ~10-20 KB JPEG (well under a second over BLE), so a
+        // few seconds of background time is enough; at 15 s, locked phones mostly skipped prefetch and
+        // every next song went over BLE when it started (owner: slower off the app).
         let app = UIApplication.shared
-        if app.applicationState != .active, app.backgroundTimeRemaining < 15 { return }
+        if app.applicationState != .active, app.backgroundTimeRemaining < 6 { return }
         prefetchAttemptedForTrackId = currentTrackId
         prefetchGeneration &+= 1
         let myGen = prefetchGeneration
@@ -988,7 +993,7 @@ final class SpotifyManager: ObservableObject {
                 guard !Task.isCancelled, self.artSendTask == nil else { return }
                 // Locked: stop while there's still background time for the real song's send.
                 let app = UIApplication.shared
-                if app.applicationState != .active, app.backgroundTimeRemaining < 10 { return }
+                if app.applicationState != .active, app.backgroundTimeRemaining < 4 { return }
                 do {
                     _ = try await bleManager.prefetchTrack(imageURLs: Array(self.preferredArtURLs(from: next).prefix(2)),
                                                            albumId: next.album?.id)

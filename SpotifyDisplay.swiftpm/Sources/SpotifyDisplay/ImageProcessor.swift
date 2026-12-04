@@ -92,6 +92,21 @@ enum ImageProcessor {
         return CIContext()
     }()
 
+    /// The app is not in the foreground (set from the scene phase). iOS doesn't allow GPU work in the
+    /// background, so covers converted then (the next song while the phone is locked) use `cpuContext`
+    /// instead of waiting on, or failing with, the GPU one. Same filters, same result.
+    static var inBackground = false
+
+    /// Software-rendered twin of `ciContext`, for the background.
+    private static let cpuContext: CIContext = {
+        var options: [CIContextOption: Any] = [.useSoftwareRenderer: true]
+        if let space = CGColorSpace(name: CGColorSpace.sRGB) {
+            options[.workingColorSpace] = space
+            options[.outputColorSpace] = space
+        }
+        return CIContext(options: options)
+    }()
+
     // MARK: - Public
 
     /// Decodes image data, resizes, grades, dithers, and returns 115 200 bytes of LE RGB565.
@@ -129,7 +144,8 @@ enum ImageProcessor {
 
         // Single GPU render → CGImage.
         let bounds = CGRect(origin: .zero, size: targetSize)
-        guard let output = ciContext.createCGImage(ci, from: bounds) else {
+        let context = inBackground ? cpuContext : ciContext
+        guard let output = context.createCGImage(ci, from: bounds) ?? (inBackground ? nil : cpuContext.createCGImage(ci, from: bounds)) else {
             throw SpotifyDisplayError.conversionFailed
         }
 

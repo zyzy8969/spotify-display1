@@ -382,6 +382,7 @@ volatile uint8_t dleStatus = 0;
 volatile bool connParamsPending = false;
 volatile uint8_t connParamsStatus = 0;
 volatile uint16_t connIntervalUnits = 0;
+static unsigned long connFastRequestMs = 0;  // last 15 ms request from loop() (rate limit)
 esp_bd_addr_t peerAddr = {0};
 volatile bool peerAddrValid = false;
 bool connIntervalFallbackSent = false;  // loop() only; reset on each new connection
@@ -2705,9 +2706,26 @@ void loop() {
     if (deviceConnected && peerAddrValid && !connIntervalFallbackSent &&
         (connParamsStatus != 0 || units > CONN_INT_SAFE)) {
       connIntervalFallbackSent = true;
+      connFastRequestMs = millis();
       pServer->updateConnParams(peerAddr, CONN_INT_SAFE, CONN_INT_SAFE, 0, CONN_SUPERVISION_TIMEOUT);
       Serial.println("BLE: Falling back to 15 ms connection interval request");
     }
+  }
+
+  // iOS may slow the link later (e.g. with the app in the background), and the requests above go out only
+  // around connecting. So whenever a transfer starts on a link slower than 15 ms, ask for 15 ms again
+  // (at most every 5 s); the rest of the transfer, and the next ones, then run at the fast rate.
+  {
+    static ImageState lastImageState = WAITING_FOR_SIZE;
+    const ImageState st = imageState;
+    if (st == RECEIVING_DATA && lastImageState != RECEIVING_DATA && deviceConnected && peerAddrValid &&
+        connIntervalUnits > CONN_INT_SAFE && millis() - connFastRequestMs > 5000) {
+      connFastRequestMs = millis();
+      pServer->updateConnParams(peerAddr, CONN_INT_SAFE, CONN_INT_SAFE, 0, CONN_SUPERVISION_TIMEOUT);
+      Serial.printf("BLE: Transfer on a %u.%02u ms link: asking for 15 ms again\n",
+                    (unsigned)(connIntervalUnits * 125) / 100, (unsigned)(connIntervalUnits * 125) % 100);
+    }
+    lastImageState = st;
   }
 
   // BLE stats: number of /cache/*.bin files — sent to the phone app only (never drawn on this display)
