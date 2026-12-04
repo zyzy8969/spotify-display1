@@ -41,6 +41,8 @@ struct SettingsView: View {
     @State private var showAdvanced = false
     /// The LED-only colour wheel sheet that is open, if any.
     @State private var wheelTarget: WheelTarget?
+    /// PROTOTYPE (spike/l2cap): L2CAP speed test against the spike firmware. Lives while Settings is open.
+    @StateObject private var l2capSpike = L2CAPSpike()
 
     var body: some View {
         ScrollView {
@@ -145,6 +147,8 @@ struct SettingsView: View {
                     clientIDRows
                     ThemedDivider()
                     giphyKeyRows
+                    ThemedDivider()
+                    l2capSpikeRows
                     // Which cloud build this is (the GitHub Actions run number), to match reports to builds.
                     Text("app build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?")")
                         .themeText(.footnote)
@@ -155,6 +159,30 @@ struct SettingsView: View {
             }
         }
         .padding(.top, 36)
+    }
+
+    /// PROTOTYPE (spike/l2cap, throwaway): start/stop and the test's log. Flash spike/l2cap-board first.
+    private var l2capSpikeRows: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("L2CAP test (prototype)")
+                    .themeText(.row)
+                    .foregroundStyle(theme.ink)
+                Spacer()
+                Button(l2capSpike.running ? "Stop" : "Start") {
+                    if l2capSpike.running { l2capSpike.stop() } else { l2capSpike.start() }
+                }
+            }
+            Text("Needs the spike firmware on the board. Start, keep Settings open, then lock the phone.")
+                .themeText(.footnote)
+                .foregroundStyle(theme.inkSoft)
+            ForEach(Array(l2capSpike.lines.suffix(60).enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(theme.inkSoft)
+                    .textSelection(.enabled)
+            }
+        }
     }
 
     // MARK: Display
