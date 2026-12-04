@@ -56,8 +56,13 @@ final class L2CAPSpike: NSObject, ObservableObject, CBCentralManagerDelegate, CB
 
     private var bg: Bool { UIApplication.shared.applicationState != .active }
 
+    private var seen = Set<UUID>()
+
+    /// Any device, matched by name or service: name + 128-bit UUID + flags overflow the 31-byte advert, so
+    /// the board may advertise only one of them (build 131 found nothing in 70 s).
     private func scan() {
-        central?.scanForPeripherals(withServices: [Self.serviceUUID])
+        seen = []
+        central?.scanForPeripherals(withServices: nil)
     }
 
     // MARK: Central
@@ -69,6 +74,14 @@ final class L2CAPSpike: NSObject, ObservableObject, CBCentralManagerDelegate, CB
 
     func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any],
                         rssi RSSI: NSNumber) {
+        let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? p.name ?? ""
+        let uuids = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
+        guard name.contains("L2CAP") || uuids.contains(Self.serviceUUID) else {
+            if seen.insert(p.identifier).inserted, seen.count % 10 == 1 {
+                say("scanning: \(seen.count) other devices seen, no 'L2CAP Spike' yet")
+            }
+            return
+        }
         c.stopScan()
         peripheral = p
         p.delegate = self

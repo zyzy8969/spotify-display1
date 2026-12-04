@@ -85,7 +85,7 @@ void setup() {
   Serial.begin(921600);
   delay(200);
   Serial.println("\n=== L2CAP SPIKE (prototype firmware, not the real one) ===");
-  NimBLEDevice::init("L2CAP Spike");
+  NimBLEDevice::init("L2CAP");  // short: flags + 128-bit UUID + name must fit 31 bytes
   NimBLEDevice::setMTU(BLE_ATT_MTU_MAX);
   NimBLEDevice::setDefaultPhy(BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK);
   NimBLEDevice::createL2CAPServer()->createService(PSM, COC_MTU, &chanCb);
@@ -96,10 +96,10 @@ void setup() {
   svc->start();
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(SERVICE_UUID);
-  adv->setName("L2CAP Spike");
+  adv->setName("L2CAP");
   adv->enableScanResponse(true);
   NimBLEDevice::startAdvertising();
-  Serial.printf("SPIKE: advertising as 'L2CAP Spike', PSM %u\n", (unsigned)PSM);
+  Serial.printf("SPIKE: advertising as 'L2CAP', PSM %u\n", (unsigned)PSM);
 }
 
 void loop() {
