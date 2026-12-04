@@ -335,6 +335,14 @@ static volatile uint32_t transitionMaskW3 = 0xFFFFFFFFu;
 // index instead, once. The app sends Card Flip before a photo <-> cover swap so the keychain flips like
 // the app's card. Ignored after TRANSITION_NEXT_TTL_MS (a swap that never drew must not flip a later song).
 #define TRANSITION_NEXT_MAGIC 0xCAC4E1EDu
+// BLE_PROTOCOL 1.32: the phone's clock (cache characteristic, 20 bytes): magic + u32 LE Unix seconds + i32 LE
+// UTC offset in seconds (east positive) + 8 bytes padding. The board has no clock of its own, so until this
+// arrives its time starts at 0 on every boot and SD files are dated 1980 (owner, 2026-12-04). FAT stores local
+// time, so the offset sets TZ. The callback only stores the values; loop() sets the clock.
+#define CLOCK_MAGIC 0xCAC4E1F0u
+volatile uint32_t clockUnix = 0;
+volatile int32_t clockOffsetSec = 0;
+volatile bool clockPending = false;
 #define TRANSITION_NEXT_TTL_MS 15000
 static volatile uint8_t nextDrawTransition = 0xFF;
 static volatile unsigned long nextDrawTransitionAt = 0;
@@ -603,6 +611,18 @@ class CacheCheckCallbacks: public NimBLECharacteristicCallbacks {
                 transitionMaskW2 = 0xFFFFFFFFu;
                 transitionMaskW3 = 0xFFFFFFFFu;
             }
+            return;
+        }
+
+        // The phone's clock (1.32). Only stores two values; loop() sets the time.
+        if (magic == CLOCK_MAGIC) {
+            auto le32 = [&](size_t off) {
+                return (uint32_t)(uint8_t)value[off] | ((uint32_t)(uint8_t)value[off + 1] << 8) |
+                       ((uint32_t)(uint8_t)value[off + 2] << 16) | ((uint32_t)(uint8_t)value[off + 3] << 24);
+            };
+            clockUnix = le32(4);
+            clockOffsetSec = (int32_t)le32(8);
+            clockPending = true;
             return;
         }
 
@@ -3378,6 +3398,30 @@ void loop() {
       }
     } else {
       Serial.printf("BLE: L2CAP channel %s (peer MTU %u)\n", l2capOpen ? "open" : "closed", (unsigned)l2capPeerMtu);
+    }
+  }
+
+  // BLE_PROTOCOL 1.32: set the clock from the phone (SD file dates come from it).
+  if (clockPending) {
+    clockPending = false;
+    const int32_t off = clockOffsetSec;
+    if (clockUnix > 1700000000u && off > -16 * 3600 && off < 16 * 3600) {
+      struct timeval tv = {(time_t)clockUnix, 0};
+      settimeofday(&tv, nullptr);
+      // POSIX TZ counts hours west of UTC, so the sign flips: UTC-05:00 (New York) is "LOC+05:00".
+      const int32_t a = off < 0 ? -off : off;
+      char tz[24];
+      snprintf(tz, sizeof(tz), "LOC%c%02ld:%02ld", off > 0 ? '-' : '+', (long)(a / 3600), (long)((a % 3600) / 60));
+      setenv("TZ", tz, 1);
+      tzset();
+      time_t now = time(nullptr);
+      struct tm lt;
+      localtime_r(&now, &lt);
+      char when[32];
+      strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", &lt);
+      Serial.printf("Clock: set from the phone, %s (UTC%+ld min)\n", when, (long)(off / 60));
+    } else {
+      Serial.printf("Clock: ignored a bad time from the phone (%lu, offset %ld)\n", (unsigned long)clockUnix, (long)off);
     }
   }
 

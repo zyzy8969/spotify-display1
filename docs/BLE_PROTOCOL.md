@@ -2,7 +2,19 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.31** (full-size 240x240 GIFs up to 15 s.)
+Version: **1.32** (the phone sets the board's clock, so SD files have real dates.)
+
+Changes in 1.32 (2026-12-04; owner: "the sd card its date is 1980 can we fix it so it reflects atcual time").
+Additive, no reply, no CAPS.
+- **Clock write**, Cache characteristic, 20 bytes: magic **`0xCAC4E1F0`** (u32 LE) + Unix seconds (u32 LE) +
+  UTC offset in seconds, east positive (i32 LE; New York in winter = -18000) + 8 bytes padding. The board sets
+  its clock and time zone from it (FAT stores local time); every file and folder it writes on the SD card after
+  that has the real date. Times before 2023 or offsets of 16 h or more are ignored.
+- The board has no clock of its own: its time starts at 0 (1980 on the card) on every boot until this arrives.
+- iOS sends it on every connect, right after READY (before the first cover is saved), to any board: firmware
+  before 1.32 logs `ERROR: Bad magic 0xCAC4E1F0` and ignores it. The Python sender does not send it.
+
+Version 1.31 (full-size 240x240 GIFs up to 15 s.)
 
 Changes in 1.31 (2026-12-04; owner: "lets make gifs 240 x 240 and longer time avaibale", chose up to 15 s).
 Additive.

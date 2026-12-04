@@ -4,6 +4,10 @@ Last updated: 2026-12-04
 
 ## What was committed
 
+- **2026-12-04, `feat/l2cap` (BLE 1.32, awaiting CI and device test):** the app sends its clock on every
+  connect (Cache characteristic, magic `0xCAC4E1F0`, Unix seconds + UTC offset); the board sets its time and
+  TZ in `loop()`, so SD files stop being dated 1980 (owner). Old firmware ignores it. Script: checklist
+  "Board clock from the phone".
 - **2026-12-04, `feat/l2cap` (BLE 1.31, awaiting CI and device test):** full-size GIFs. New GIFs are 240x240,
   up to 192 frames (owner chose 15 s; then "0.80 + 15 fps": videos at 15 fps, so 12.8 s full rate, a 15 s clip
   at ~12.8 fps), frame JPEGs at 0.80. Board: `CAPS:anim240`, animPacked

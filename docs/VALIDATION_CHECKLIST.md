@@ -3,6 +3,13 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## Board clock from the phone (BLE 1.32, branch feat/l2cap, 2026-12-04)
+
+- [ ] After connecting: Live log `tx      clock …`, serial `Clock: set from the phone, <today's date and local
+      time> (UTC… min)`.
+- [ ] Play a song not on the card yet, then put the SD card in a computer: that cover's file under `/cache/XY/`
+      has today's date and time (files saved before this build keep 1980).
+
 ## Full-size GIFs + JPEG quality (BLE 1.31, branch feat/l2cap, 2026-12-04)
 
 - [ ] Boot serial: `Animation buffers: ok, 4608 KB for GIF JPEGs`.

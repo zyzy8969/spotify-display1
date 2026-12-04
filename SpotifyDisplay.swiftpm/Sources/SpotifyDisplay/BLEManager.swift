@@ -400,6 +400,8 @@ final class BLEManager: NSObject, ObservableObject {
     private let displayOnlyTransition: UInt8 = 0xFD
     /// BLE_PROTOCOL 1.12: Cache characteristic write carrying the enabled-transitions bitmask.
     private let transitionMaskMagic = UInt32(0xCAC4E1EB)
+    /// BLE_PROTOCOL 1.32: the phone's clock (`sendClock`).
+    private let clockMagic = UInt32(0xCAC4E1F0)
     /// BLE_PROTOCOL 1.16: one-shot transition for the next drawn frame.
     private let nextTransitionMagic = UInt32(0xCAC4E1ED)
     /// BLE_PROTOCOL 1.11: image header format byte for a raw-DEFLATE payload (10-byte header).
@@ -664,6 +666,21 @@ final class BLEManager: NSObject, ObservableObject {
         let on = TransitionCatalog.all.filter { mask.contains($0.id) }.count
         log("tx      transition mask: \(on) of \(TransitionCatalog.all.count) on", kind: .tx)
         applyTransitionSpeeds()
+    }
+
+    /// BLE_PROTOCOL 1.32: the phone's time (Unix seconds + UTC offset) so the board dates its SD files; it has
+    /// no clock and starts at 1980 on every boot. Sent on every connect, to any board: firmware before 1.32
+    /// logs "Bad magic" and ignores it. No reply.
+    private func sendClock() {
+        guard isConnected, let p = peripheral, let c = cacheChar else { return }
+        let now = Date()
+        var packet = Data()
+        withUnsafeBytes(of: clockMagic.littleEndian) { packet.append(contentsOf: $0) }
+        withUnsafeBytes(of: UInt32(clamping: Int(now.timeIntervalSince1970)).littleEndian) { packet.append(contentsOf: $0) }
+        withUnsafeBytes(of: Int32(TimeZone.current.secondsFromGMT(for: now)).littleEndian) { packet.append(contentsOf: $0) }
+        packet.append(Data(count: 8))
+        p.writeValue(packet, for: c, type: .withResponse)
+        log("tx      clock \(Int(now.timeIntervalSince1970)), UTC offset \(TimeZone.current.secondsFromGMT(for: now) / 60) min", kind: .tx)
     }
 
     /// Sends the per-transition speeds and the random-speed switch (BLE_PROTOCOL 1.14). Only to boards
@@ -2170,6 +2187,8 @@ final class BLEManager: NSObject, ObservableObject {
             // first cover (writes on one characteristic are handled in order, so the board has the
             // mask before that cache check). The CAPS:transitions handler sends it again later.
             applyTransitionPrefs(beforeCaps: true)
+            // 1.32: the board has no clock; give it ours before the first cover is saved (SD file dates).
+            sendClock()
             // Trigger immediate SpotifyManager resync — works even if app is in background.
             onReadyCallback?()
             defer { sdCacheCountLoading = false }
