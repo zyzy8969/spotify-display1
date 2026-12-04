@@ -115,6 +115,7 @@ struct AnimHeader {
   uint16_t count;
   uint32_t rawBytes;
   uint32_t packedBytes;
+  uint8_t format;  // IMAGE_FORMAT_DEFLATE (1.25) or IMAGE_FORMAT_JPEG (1.27)
 };
 // The animation on the panel. loop() only.
 static bool animActive = false;
@@ -594,7 +595,12 @@ static bool parseImageHeader(const std::string& v, ImageHeader& h) {
 static bool parseAnimHeader(const std::string& v, AnimHeader& a) {
     if (v.length() != ANIM_HEADER_LEN || decodeLE32At(v, 0) != ANIM_MAGIC) return false;
     if (!animFrames || !animPacked || !inflator) return false;
-    if ((uint8_t)v[4] != IMAGE_FORMAT_DEFLATE) return false;
+    a.format = (uint8_t)v[4];
+    if (a.format == IMAGE_FORMAT_JPEG) {
+        if (!jpegRGB || !jpegWork) return false;
+    } else if (a.format != IMAGE_FORMAT_DEFLATE) {
+        return false;
+    }
     a.side = (uint8_t)v[5];
     a.count = (uint16_t)((uint8_t)v[6] | ((uint8_t)v[7] << 8));
     a.rawBytes = decodeLE32At(v, 8);
@@ -639,27 +645,27 @@ static UINT jpegInput(JDEC* jd, BYTE* buf, UINT n) {
     return n;
 }
 
+// Size of the picture being decoded (jpegRGB's stride). Set by decodeJpegRGB.
+static int jpegOutW = DISPLAY_WIDTH, jpegOutH = DISPLAY_HEIGHT;
+
 // TJpgDec output: one decoded block of RGB888, copied into its place in jpegRGB.
 static UINT jpegOutput(JDEC* jd, void* bitmap, JRECT* r) {
     (void)jd;
     const uint8_t* in = (const uint8_t*)bitmap;
     const size_t w = (size_t)(r->right - r->left + 1);
     for (int y = r->top; y <= r->bottom; y++) {
-        if (y >= DISPLAY_HEIGHT) break;
+        if (y >= jpegOutH) break;
         size_t n = w;
-        if (r->left + n > DISPLAY_WIDTH) n = DISPLAY_WIDTH - r->left;
-        memcpy(jpegRGB + ((size_t)y * DISPLAY_WIDTH + r->left) * 3, in, n * 3);
+        if (r->left + n > (size_t)jpegOutW) n = jpegOutW - r->left;
+        memcpy(jpegRGB + ((size_t)y * jpegOutW + r->left) * 3, in, n * 3);
         in += w * 3;
     }
     return 1;
 }
 
-// Decodes a 240x240 baseline JPEG and Atkinson-dithers it into `out` (IMAGE_SIZE bytes, LE RGB565).
-// False (and `out` untouched) for anything else: wrong size, progressive, damaged.
-static bool decodeJpegFrame(const uint8_t* in, size_t inBytes, uint8_t* out, unsigned long* decodeMs,
-                            unsigned long* ditherMs) {
+// Decodes a baseline JPEG of exactly w x h into jpegRGB (RGB888). False for anything else.
+static bool decodeJpegRGB(const uint8_t* in, size_t inBytes, int w, int h) {
     if (!in || !jpegRGB || !jpegWork || inBytes == 0) return false;
-    unsigned long t0 = millis();
     JDEC jd;
     JpegSource src = { in, inBytes, 0 };
     JRESULT rc = jd_prepare(&jd, jpegInput, jpegWork, JPEG_WORK_BYTES, &src);
@@ -667,20 +673,61 @@ static bool decodeJpegFrame(const uint8_t* in, size_t inBytes, uint8_t* out, uns
         Serial.printf("JPEG: prepare failed (%d)\n", (int)rc);
         return false;
     }
-    if (jd.width != DISPLAY_WIDTH || jd.height != DISPLAY_HEIGHT) {
-        Serial.printf("JPEG: %ux%u, expected %dx%d\n", (unsigned)jd.width, (unsigned)jd.height, DISPLAY_WIDTH,
-                      DISPLAY_HEIGHT);
+    if ((int)jd.width != w || (int)jd.height != h) {
+        Serial.printf("JPEG: %ux%u, expected %dx%d\n", (unsigned)jd.width, (unsigned)jd.height, w, h);
         return false;
     }
+    jpegOutW = w;
+    jpegOutH = h;
     rc = jd_decomp(&jd, jpegOutput, 0);
     if (rc != JDR_OK) {
         Serial.printf("JPEG: decode failed (%d)\n", (int)rc);
         return false;
     }
+    return true;
+}
+
+// Decodes a 240x240 baseline JPEG and Atkinson-dithers it into `out` (IMAGE_SIZE bytes, LE RGB565).
+// False (and `out` untouched) for anything else: wrong size, progressive, damaged.
+static bool decodeJpegFrame(const uint8_t* in, size_t inBytes, uint8_t* out, unsigned long* decodeMs,
+                            unsigned long* ditherMs) {
+    unsigned long t0 = millis();
+    if (!decodeJpegRGB(in, inBytes, DISPLAY_WIDTH, DISPLAY_HEIGHT)) return false;
     unsigned long t1 = millis();
     tx_dither_atkinson(jpegRGB, 3, out, ditherScratch);
     *decodeMs = t1 - t0;
     *ditherMs = millis() - t1;
+    return true;
+}
+
+// 1.27 JPEG animation body in `in` (packed bytes): count x u16 delay ms, count x u32 JPEG length, then
+// the JPEGs back to back. Writes the same layout a 1.25 inflate gives into `out` (delays, then each
+// frame Bayer-dithered to side x side RGB565), so animTick, replay and the LED glow need no change.
+static bool decodeJpegAnimation(const uint8_t* in, size_t inBytes, const AnimHeader& a, uint8_t* out) {
+    const size_t c = a.count;
+    const size_t table = c * 2 + c * 4;
+    if (inBytes < table) return false;
+    size_t total = table;
+    for (size_t i = 0; i < c; i++) {
+        const uint8_t* l = in + c * 2 + i * 4;
+        const uint32_t len = l[0] | (l[1] << 8) | (l[2] << 16) | ((uint32_t)l[3] << 24);
+        if (len == 0 || len > inBytes) return false;
+        total += len;
+    }
+    if (total != inBytes) return false;
+    memcpy(out, in, c * 2);  // delays
+    const size_t frameBytes = (size_t)a.side * a.side * 2;
+    const uint8_t* jpg = in + table;
+    for (size_t i = 0; i < c; i++) {
+        const uint8_t* l = in + c * 2 + i * 4;
+        const uint32_t len = l[0] | (l[1] << 8) | (l[2] << 16) | ((uint32_t)l[3] << 24);
+        if (!decodeJpegRGB(jpg, len, a.side, a.side)) {
+            Serial.printf("JPEG: animation frame %u failed\n", (unsigned)i);
+            return false;
+        }
+        tx_dither_bayer(jpegRGB, 3, a.side, a.side, out + c * 2 + i * frameBytes);
+        jpg += len;
+    }
     return true;
 }
 
@@ -2633,6 +2680,11 @@ void loop() {
       // BLE_PROTOCOL 1.26: the last GIF can be shown again from memory (replay write).
       pMsgChar->setValue("CAPS:replay");
       pMsgChar->notify();
+      // BLE_PROTOCOL 1.27: "ANIM" headers may carry format 0x02 (JPEG frames, decoded + dithered here).
+      if (jpegRGB && jpegWork) {
+        pMsgChar->setValue("CAPS:animjpeg");
+        pMsgChar->notify();
+      }
     }
     publishCacheCount();
     publishCacheStats();
@@ -2842,14 +2894,23 @@ void loop() {
       animValid = false;  // animFrames is overwritten now; only a clean inflate makes it replayable again
       unsigned long inflateStart = millis();
       size_t outBytes = 0;
-      const bool ok = inflateInto(animPacked, completedImageBytes, animFrames, a.rawBytes, &outBytes);
-      Serial.printf("BLE: Animation inflated %u -> %u bytes in %lums (%s)\n", (unsigned)completedImageBytes,
-                    (unsigned)outBytes, millis() - inflateStart, ok ? "ok" : "FAILED");
+      bool ok;
+      if (a.format == IMAGE_FORMAT_JPEG) {
+        ok = decodeJpegAnimation(animPacked, completedImageBytes, a, animFrames);
+        Serial.printf("BLE: Animation %u JPEG frames (%u bytes) decoded + dithered in %lums (%s)\n",
+                      (unsigned)a.count, (unsigned)completedImageBytes, millis() - inflateStart, ok ? "ok" : "FAILED");
+      } else {
+        ok = inflateInto(animPacked, completedImageBytes, animFrames, a.rawBytes, &outBytes);
+        Serial.printf("BLE: Animation inflated %u -> %u bytes in %lums (%s)\n", (unsigned)completedImageBytes,
+                      (unsigned)outBytes, millis() - inflateStart, ok ? "ok" : "FAILED");
+      }
       pendingTransition = 0xFF;
       completedImageBytes = 0;
       if (!ok) {
         // Not "ERROR: Decompress": that one makes the app send covers raw for the rest of the connection.
-        notifyImageTransferRejected("ERROR: Animation decompress failed");
+        // A JPEG one sends the app back to deflated GIFs for the connection (1.27).
+        notifyImageTransferRejected(a.format == IMAGE_FORMAT_JPEG ? "ERROR: Animation JPEG failed"
+                                                                  : "ERROR: Animation decompress failed");
       } else {
         anim = a;
         animValid = true;

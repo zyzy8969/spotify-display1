@@ -163,6 +163,12 @@ int tx_run(const TxPanel* panel, int t, const uint16_t* oldFrame, const uint16_t
 /// first). out: TX_WIDTH * TX_HEIGHT * 2 bytes, LE RGB565. scratch: TX_DITHER_SCRATCH_WORDS.
 void tx_dither_atkinson(const uint8_t* rgb, int bytesPerPixel, uint8_t* out, int32_t* scratch);
 
+/// 8x8 ordered (Bayer) dither, any size (GIF frames, BLE_PROTOCOL 1.27): the same thresholds and
+/// rounding as the app's `AnimationPrep.packRGB565Bayer`, in integers. The pattern is fixed to the pixel,
+/// so it does not crawl from frame to frame. rgb: width x height pixels `bytesPerPixel` apart;
+/// out: width * height * 2 bytes, LE RGB565.
+void tx_dither_bayer(const uint8_t* rgb, int bytesPerPixel, int width, int height, uint8_t* out);
+
 #ifdef __cplusplus
 }
 #endif

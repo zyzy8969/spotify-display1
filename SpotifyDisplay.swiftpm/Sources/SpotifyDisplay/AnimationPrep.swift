@@ -1,6 +1,9 @@
 import UIKit
 import ImageIO
 import AVFoundation
+#if canImport(TransitionsCore)
+import TransitionsCore
+#endif
 
 /// A GIF or video clip as the keychain plays it (BLE_PROTOCOL 1.25): up to `maxFrames` frames of
 /// `side` x `side` RGB565 LE, each with its own delay. The board draws 120 x 120 frames doubled, so a GIF
@@ -19,8 +22,44 @@ struct KeychainAnimation {
     let delaysMs: [UInt16]
     /// First frame, 480 x 480 JPEG, for the app's card.
     let posterJPEG: Data
+    /// BLE_PROTOCOL 1.27: each frame as the `side` x `side` JPEG it was made from (`frames[i]` is that
+    /// JPEG decoded and Bayer-dithered with the board's own code). Nil for GIFs saved before 1.27.
+    var jpegFrames: [Data]? = nil
 
     var count: Int { frames.count }
+
+    /// What goes over the air to a board that said `CAPS:animjpeg` (1.27): every delay (u16 LE), every
+    /// JPEG's length (u32 LE), then the JPEGs. The board decodes and dithers them into `rawPayload`'s
+    /// layout. Nil without JPEG frames.
+    var jpegPayload: Data? {
+        guard let jpegs = jpegFrames, jpegs.count == count, count > 0 else { return nil }
+        var out = Data(capacity: count * 6 + jpegs.reduce(0) { $0 + $1.count })
+        for d in delaysMs {
+            withUnsafeBytes(of: d.littleEndian) { out.append(contentsOf: $0) }
+        }
+        for j in jpegs {
+            withUnsafeBytes(of: UInt32(j.count).littleEndian) { out.append(contentsOf: $0) }
+        }
+        for j in jpegs { out.append(j) }
+        return out
+    }
+
+    /// The JPEG frames back out of a saved `jpegPayload`. Nil when it doesn't fit `count`.
+    static func jpegFrames(fromPayload p: Data, count: Int) -> [Data]? {
+        let b = [UInt8](p)
+        let table = count * 6
+        guard count > 0, b.count > table else { return nil }
+        var frames: [Data] = []
+        var at = table
+        for i in 0..<count {
+            let o = count * 2 + i * 4
+            let len = Int(b[o]) | Int(b[o + 1]) << 8 | Int(b[o + 2]) << 16 | Int(b[o + 3]) << 24
+            guard len > 0, at + len <= b.count else { return nil }
+            frames.append(Data(b[at..<(at + len)]))
+            at += len
+        }
+        return at == b.count ? frames : nil
+    }
 
     /// What the board inflates into: every delay (u16 LE), then every frame.
     var rawPayload: Data {
@@ -219,15 +258,57 @@ enum AnimationPrep {
         guard let first = frames.first else { return nil }
         let side = KeychainAnimation.side
         var packed: [Data] = []
+        var jpegs: [Data]? = []
         var delays: [UInt16] = []
         for f in frames.prefix(KeychainAnimation.maxFrames) {
-            guard let px = rgb565(f.image, side: side) else { return nil }
-            packed.append(px)
+            // 1.27: the frame goes over the air as this JPEG; what the keychain shows is its decode,
+            // Bayer-dithered by the board's code, so build exactly that here for the app's cover.
+            if let made = jpegFrame(f.image, side: side) {
+                packed.append(made.rgb565)
+                jpegs?.append(made.jpeg)
+            } else {
+                guard let px = rgb565(f.image, side: side) else { return nil }
+                packed.append(px)
+                jpegs = nil  // all frames or none
+            }
             delays.append(UInt16(clamping: max(KeychainAnimation.minDelayMs, f.ms)))
         }
         guard let poster = squareImage(first.image, side: 480),
               let jpeg = UIImage(cgImage: poster).jpegData(compressionQuality: 0.9) else { return nil }
-        return KeychainAnimation(frames: packed, delaysMs: delays, posterJPEG: jpeg)
+        return KeychainAnimation(frames: packed, delaysMs: delays, posterJPEG: jpeg, jpegFrames: jpegs)
+    }
+
+    /// `image` stretched to a `side` square, as a JPEG (same quality as covers) and as that JPEG decoded
+    /// and Bayer-dithered by the shared core (`tx_dither_bayer`), i.e. what the board will show.
+    static func jpegFrame(_ image: CGImage, side: Int) -> (jpeg: Data, rgb565: Data)? {
+        guard let square = squareImage(image, side: side),
+              let jpeg = UIImage(cgImage: square).jpegData(compressionQuality: ImageProcessor.jpegQuality),
+              let decoded = UIImage(data: jpeg)?.cgImage,
+              let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let bytesPerRow = side * 4
+        var rgba = [UInt8](repeating: 0, count: side * bytesPerRow)
+        let drawn = rgba.withUnsafeMutableBytes { ptr -> Bool in
+            guard let ctx = CGContext(data: ptr.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                      bytesPerRow: bytesPerRow, space: cs,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            ctx.draw(decoded, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+        return (jpeg, ditherBayerShared(rgba, side: side))
+    }
+
+    /// `tx_dither_bayer` over `side` x `side` RGBA: the board's GIF dither (matches `packRGB565Bayer`).
+    static func ditherBayerShared(_ rgba: [UInt8], side: Int) -> Data {
+        precondition(rgba.count == side * side * 4)
+        var out = Data(count: side * side * 2)
+        rgba.withUnsafeBufferPointer { src in
+            out.withUnsafeMutableBytes { dst in
+                tx_dither_bayer(src.baseAddress, 4, Int32(side), Int32(side),
+                                dst.bindMemory(to: UInt8.self).baseAddress)
+            }
+        }
+        return out
     }
 
     /// `image` stretched to a `side` square, over black (transparent GIF pixels).

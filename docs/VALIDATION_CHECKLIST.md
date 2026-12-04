@@ -16,7 +16,11 @@ Flash the firmware and install the CI build from the same branch. Keep `pio devi
 - [ ] The app's cover (mirror) and the panel look the same during and after the transition.
 - [ ] Prefetch: after a few songs, upcoming covers are cache hits (blue) and look the same as fresh ones.
 - [ ] Photos still send and show (they go as JPEG too).
-- [ ] GIFs unchanged (they still use the 1.25 deflate transfer).
+- [ ] GIFs (also JPEG now): the Live log shows `CAPS:animjpeg` and `animation header … KB jpeg`; serial says
+      `Animation <n> JPEG frames … decoded + dithered in <ms>ms (ok)`. Note the KB and ms for a GIPHY GIF
+      and a 15 s video. Is it sent faster than before? Does it look the same (no blocks, no shimmer)?
+- [ ] The app's cover animation matches the keychain. Cover tap replays the GIF from memory.
+- [ ] A starred video GIF from before this build still sends (deflated); a new one sends as JPEG.
 - [ ] Old covers already on the SD card still load as cache hits.
 - [ ] Rapid skip x10 and disconnect mid-transfer: no half frames, no stuck "Sending…".
 

@@ -2,7 +2,7 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.27** (JPEG covers: the phone sends a JPEG, the board decodes and dithers it.)
+Version: **1.27** (JPEG covers and GIF frames: the phone sends JPEGs, the board decodes and dithers them.)
 
 Changes in 1.27 (2026-12-03; owner-approved: "phone send board decod and dither"). Additive: a new format
 byte in the 1.11 **10-byte image header**, `0x02` = **JPEG**, announced by `CAPS:jpeg` in the stats reply
@@ -23,6 +23,18 @@ byte in the 1.11 **10-byte image header**, `0x02` = **JPEG**, announced by `CAPS
   nothing drawn or saved). The app then sends covers deflated (1.11) for the rest of the connection.
 - Old firmware never says `CAPS:jpeg`, so the app keeps sending deflate / raw to it. The Python sender is
   unaffected (it never sends 10-byte headers with `0x02`).
+- **GIFs** (same day, owner: "make sure the same jpeg is being used for gifs"): the 1.25 16-byte "ANIM"
+  header may carry format **`0x02`**, announced by **`CAPS:animjpeg`** (right after `CAPS:replay`, only when
+  the decode buffers exist). Side, count and raw size mean what they did (raw = the decoded layout:
+  `count x u16` delays + `count x side x side x 2`); packed size is the body's size. Body: `count x u16 LE`
+  delay ms, then `count x u32 LE` JPEG lengths, then the JPEGs back to back (each a baseline `side x side`
+  JPEG, quality 0.88). The board decodes each and dithers it with **`tx_dither_bayer`** (shared core, the
+  same 8x8 thresholds as before; GIFs keep Bayer because error diffusion shimmers from frame to frame) into
+  the same buffer layout a 1.25 inflate gives, so looping, replay (1.26, its key uses this packed size) and
+  the LED glow are unchanged. A bad body gets `ERROR: Animation JPEG failed`; the app then sends GIFs
+  deflated for the rest of the connection. The app builds its cover animation from the same JPEGs with the
+  same function. Video GIFs saved on the phone keep their JPEGs (`<id>.jpgs`); ones saved before 1.27 go
+  deflated.
 
 Version 1.26: GIF replay: the board shows the GIF it still holds again, for the cover <-> GIF flip.
 
@@ -431,6 +443,7 @@ message they do not recognise.
 | `CAPS:lights` | Stats request, after `CAPS:newsong` (1.19) | iOS: may send the 3-byte status-light write (style + loading colour) |
 | `CAPS:anim` | Stats request, after `CAPS:lights`, only if the animation buffers exist (1.25) | iOS: may send 16-byte "ANIM" transfers (GIFs) |
 | `CAPS:replay` | Stats request, right after `CAPS:anim` (1.26) | iOS: may send the GIF replay write (cover <-> GIF flip) |
+| `CAPS:animjpeg` | Stats request, right after `CAPS:replay`, only if the decode buffers exist (1.27) | iOS: "ANIM" transfers may use format `0x02` (JPEG frames) |
 | `TRANSITION:<name>` | Cache hit, right after `CACHE_HIT_MS`; since 1.12 also after every fresh draw, before the ACK | iOS: replayed on the cover, shown in the Live tab and the transfer log |
 | `CAPS:transitions` | Stats request, next to `CAPS:deflate` (1.12) | iOS: may send the transitions mask and `0xFD` frames this connection |
 | `CACHE_RENDERED` | Cache hit, after `TRANSITION` | Authoritative hit confirmation |

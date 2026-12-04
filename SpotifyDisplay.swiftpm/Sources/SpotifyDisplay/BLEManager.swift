@@ -266,12 +266,17 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var lastGIFPoster: Data?
     /// Board said `CAPS:replay` (BLE_PROTOCOL 1.26): it can show its last GIF again from memory.
     @Published private(set) var boardSupportsAnimReplay = false
+    /// Board said `CAPS:animjpeg` (BLE_PROTOCOL 1.27): "ANIM" transfers may carry JPEG frames (format
+    /// 0x02). Cleared on disconnect, and for the connection after an `ERROR: Animation JPEG…`.
+    private var boardSupportsAnimJPEG = false
 
     /// The last GIF sent, kept ready to show again (replay, or a re-send without converting it again).
     struct PreparedAnimation {
         let animation: KeychainAnimation
         let raw: Data
+        /// What goes over the air: the deflated `raw` (1.25) or the `jpegPayload` (1.27, `isJPEG`).
         let packed: Data
+        var isJPEG = false
         let firstFrame: Data
         let preview: UIImage?
 
@@ -1262,7 +1267,9 @@ final class BLEManager: NSObject, ObservableObject {
             currentAlbumArt = animation.posterJPEG
             let convertStart = CFAbsoluteTimeGetCurrent()
             let prep: PreparedAnimation
-            if let cached {
+            // 1.27: JPEG frames when the board takes them and this GIF has them; else 1.25 deflate.
+            let useJPEG = boardSupportsAnimJPEG && animation.jpegFrames != nil
+            if let cached, cached.isJPEG == useJPEG {
                 prep = cached
             } else {
                 setLivePhase("gif: compressing…")
@@ -1270,6 +1277,10 @@ final class BLEManager: NSObject, ObservableObject {
                 // cover's animation.
                 let made = await Task.detached(priority: .userInitiated, operation: { () -> PreparedAnimation? in
                     let raw = animation.rawPayload
+                    if useJPEG, let jpegs = animation.jpegPayload {
+                        return PreparedAnimation(animation: animation, raw: raw, packed: jpegs, isJPEG: true,
+                                                 firstFrame: animation.firstFrame240, preview: animation.previewImage())
+                    }
                     guard let packed = ImageProcessor.deflateRaw(raw, allowLarger: true) else { return nil }
                     return PreparedAnimation(animation: animation, raw: raw, packed: packed,
                                              firstFrame: animation.firstFrame240, preview: animation.previewImage())
@@ -1329,12 +1340,12 @@ final class BLEManager: NSObject, ObservableObject {
 
             var header = Data()
             withUnsafeBytes(of: animMagic.littleEndian) { header.append(contentsOf: $0) }
-            header.append(deflateFormat)
+            header.append(prep.isJPEG ? jpegFormat : deflateFormat)
             header.append(UInt8(KeychainAnimation.side))
             withUnsafeBytes(of: UInt16(animation.count).littleEndian) { header.append(contentsOf: $0) }
             withUnsafeBytes(of: UInt32(raw.count).littleEndian) { header.append(contentsOf: $0) }
             withUnsafeBytes(of: UInt32(packed.count).littleEndian) { header.append(contentsOf: $0) }
-            log("tx      animation header, \(animation.count) frames, \(raw.count / 1024) KB -> \(packed.count / 1024) KB deflated", kind: .tx)
+            log("tx      animation header, \(animation.count) frames, \(raw.count / 1024) KB -> \(packed.count / 1024) KB \(prep.isJPEG ? "jpeg" : "deflated")", kind: .tx)
 
             boardLight = .new  // the board shows its loading light while the GIF arrives
             loadingSince = Date()
@@ -1479,6 +1490,7 @@ final class BLEManager: NSObject, ObservableObject {
         boardSupportsNewSong = false
         boardSupportsAnimation = false
         boardSupportsAnimReplay = false
+        boardSupportsAnimJPEG = false
         boardLight = .off  // the board turns its LED off on disconnect
         flipNextDraw = false
         photoHold = false  // the board resets to its waiting screen on disconnect; the photo is gone
@@ -1597,6 +1609,11 @@ final class BLEManager: NSObject, ObservableObject {
         if text == "CAPS:newsong" { boardSupportsNewSong = true }
         if text == "CAPS:anim" { boardSupportsAnimation = true }
         if text == "CAPS:replay" { boardSupportsAnimReplay = true }
+        if text == "CAPS:animjpeg" { boardSupportsAnimJPEG = true }
+        if text.hasPrefix("ERROR: Animation JPEG") {
+            // The next GIF this connection goes deflated (1.25).
+            boardSupportsAnimJPEG = false
+        }
         if text == "CAPS:lights" {
             // Repeated on every stats reply: send the style + colour once per connection.
             let firstTime = !boardSupportsLights

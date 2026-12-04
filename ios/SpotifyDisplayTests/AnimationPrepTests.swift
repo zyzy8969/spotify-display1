@@ -141,4 +141,50 @@ final class AnimationPrepTests: XCTestCase {
         let worst = KeychainAnimation.maxFrames * 2 + KeychainAnimation.maxFrames * side * side * 2
         XCTAssertLessThanOrEqual(worst, 2 * 1024 * 1024)
     }
+
+    // MARK: 1.27 JPEG frames
+
+    /// The board's Bayer code (shared core) gives exactly the bytes the app's Swift Bayer always gave.
+    func testSharedBayerMatchesSwiftBayer() {
+        var rgba = [UInt8](repeating: 255, count: side * side * 4)
+        var seed: UInt32 = 12345
+        for i in 0..<(side * side) {
+            for c in 0..<3 {
+                seed = seed &* 1_103_515_245 &+ 12345
+                rgba[i * 4 + c] = UInt8(truncatingIfNeeded: seed >> 16)
+            }
+        }
+        rgba[0] = 255; rgba[1] = 255; rgba[2] = 255  // the clamp at the top
+        XCTAssertEqual(AnimationPrep.ditherBayerShared(rgba, side: side),
+                       AnimationPrep.packRGB565Bayer(rgba, side: side))
+    }
+
+    /// The JPEG transfer body: delays, lengths, JPEGs, and it reads back to the same frames.
+    func testJPEGPayloadRoundTrip() throws {
+        let j1 = Data([0xFF, 0xD8, 1, 2, 3]), j2 = Data([0xFF, 0xD8, 9])
+        let a = KeychainAnimation(frames: [solidFrame(1), solidFrame(2)], delaysMs: [100, 2000],
+                                  posterJPEG: Data(), jpegFrames: [j1, j2])
+        let p = try XCTUnwrap(a.jpegPayload)
+        XCTAssertEqual(p.count, 2 * 2 + 2 * 4 + j1.count + j2.count)
+        XCTAssertEqual(Array(p.prefix(12)), [100, 0, 0xD0, 0x07, 5, 0, 0, 0, 3, 0, 0, 0])
+        XCTAssertEqual(KeychainAnimation.jpegFrames(fromPayload: p, count: 2), [j1, j2])
+        XCTAssertNil(KeychainAnimation.jpegFrames(fromPayload: p.dropLast(), count: 2))
+        XCTAssertNil(KeychainAnimation(frames: [solidFrame(1)], delaysMs: [100], posterJPEG: Data()).jpegPayload)
+    }
+
+    /// A built GIF carries one JPEG per frame, each a real 120x120 JPEG.
+    func testBuiltAnimationHasJPEGFrames() throws {
+        let cs = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        ctx.setFillColor(CGColor(srgbRed: 0.9, green: 0.3, blue: 0.1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+        let image = try XCTUnwrap(ctx.makeImage())
+        let a = try XCTUnwrap(AnimationPrep.build([.init(image: image, ms: 100), .init(image: image, ms: 100)]))
+        let jpegs = try XCTUnwrap(a.jpegFrames)
+        XCTAssertEqual(jpegs.count, 2)
+        XCTAssertEqual(Array(jpegs[0].prefix(2)), [0xFF, 0xD8])
+        XCTAssertEqual(a.frames[0].count, side * side * 2)
+        XCTAssertLessThan(try XCTUnwrap(a.jpegPayload).count, a.rawPayload.count)
+    }
 }

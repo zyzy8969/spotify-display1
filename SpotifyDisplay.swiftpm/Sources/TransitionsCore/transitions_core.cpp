@@ -1981,3 +1981,36 @@ void tx_dither_atkinson(const uint8_t* rgb, int bytesPerPixel, uint8_t* out, int
     memset(e0, 0, sizeof(int32_t) * ROW);
   }
 }
+
+// Ordered dither (BLE_PROTOCOL 1.27 GIF frames). See transitions_core.h. Fixed point x128: the app's
+// float threshold (b + 0.5) / 64 * step becomes (2b + 1) * 8 for 5-bit channels and (2b + 1) * 4 for
+// 6-bit green, so the result matches AnimationPrep.packRGB565Bayer exactly.
+static const uint8_t kTxBayer8[64] = {
+   0, 32,  8, 40,  2, 34, 10, 42,
+  48, 16, 56, 24, 50, 18, 58, 26,
+  12, 44,  4, 36, 14, 46,  6, 38,
+  60, 28, 52, 20, 62, 30, 54, 22,
+   3, 35, 11, 43,  1, 33,  9, 41,
+  51, 19, 59, 27, 49, 17, 57, 25,
+  15, 47,  7, 39, 13, 45,  5, 37,
+  63, 31, 55, 23, 61, 29, 53, 21,
+};
+
+void tx_dither_bayer(const uint8_t* rgb, int bytesPerPixel, int width, int height, uint8_t* out) {
+  const int32_t top = 255 * 128;
+  for (int y = 0; y < height; y++) {
+    const uint8_t* src = rgb + (size_t)y * width * bytesPerPixel;
+    uint8_t* dst = out + (size_t)y * width * 2;
+    for (int x = 0; x < width; x++) {
+      const int32_t t = 2 * kTxBayer8[((y & 7) << 3) | (x & 7)] + 1;
+      const uint8_t* px = src + x * bytesPerPixel;
+      int32_t r = px[0] * 128 + t * 8, g = px[1] * 128 + t * 4, b = px[2] * 128 + t * 8;
+      if (r > top) r = top;
+      if (g > top) g = top;
+      if (b > top) b = top;
+      const uint16_t c = (uint16_t)(((r >> 10) << 11) | ((g >> 9) << 5) | (b >> 10));
+      dst[x * 2] = (uint8_t)(c & 0xFF);
+      dst[x * 2 + 1] = (uint8_t)(c >> 8);
+    }
+  }
+}

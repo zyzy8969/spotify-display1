@@ -50,6 +50,9 @@ final class GifLibrary: ObservableObject {
 
     func framesURL(for id: String) -> URL? { directory?.appendingPathComponent(id + ".bin") }
     func posterURL(for id: String) -> URL? { directory?.appendingPathComponent(id + ".jpg") }
+    /// BLE_PROTOCOL 1.27: the frames as JPEGs (`KeychainAnimation.jpegPayload`), so a saved GIF is sent
+    /// as JPEG too. Missing for GIFs saved before 1.27 (those go deflated).
+    func jpegsURL(for id: String) -> URL? { directory?.appendingPathComponent(id + ".jpgs") }
 
     /// A GIPHY GIF that was shown (or starred from search).
     @discardableResult
@@ -68,6 +71,10 @@ final class GifLibrary: ObservableObject {
         if !FileManager.default.fileExists(atPath: framesURL.path) {
             guard (try? raw.write(to: framesURL, options: .atomic)) != nil else { return nil }
             try? animation.posterJPEG.write(to: posterURL, options: .atomic)
+        }
+        if let jpegs = animation.jpegPayload, let jpegsURL = jpegsURL(for: id),
+           !FileManager.default.fileExists(atPath: jpegsURL.path) {
+            try? jpegs.write(to: jpegsURL, options: .atomic)
         }
         return insert(Item(id: id, added: Date(), frameCount: animation.count))
     }
@@ -96,12 +103,17 @@ final class GifLibrary: ObservableObject {
             guard let animation = AnimationPrep.fromGIF(data) else { throw SpotifyDisplayError.conversionFailed }
             return animation
         }
-        let (framesURL, posterURL) = await MainActor.run { (self.framesURL(for: item.id), self.posterURL(for: item.id)) }
+        let (framesURL, posterURL, jpegsURL) = await MainActor.run {
+            (self.framesURL(for: item.id), self.posterURL(for: item.id), self.jpegsURL(for: item.id))
+        }
         guard let framesURL, let count = item.frameCount,
               let raw = try? Data(contentsOf: framesURL),
-              let animation = KeychainAnimation(raw: raw, count: count,
+              var animation = KeychainAnimation(raw: raw, count: count,
                                                 posterJPEG: posterURL.flatMap { try? Data(contentsOf: $0) } ?? Data())
         else { throw SpotifyDisplayError.conversionFailed }
+        if let jpegsURL, let payload = try? Data(contentsOf: jpegsURL) {
+            animation.jpegFrames = KeychainAnimation.jpegFrames(fromPayload: payload, count: count)
+        }
         return animation
     }
 
@@ -125,7 +137,7 @@ final class GifLibrary: ObservableObject {
 
     private func deleteFiles(of item: Item) {
         guard item.giphy == nil else { return }
-        for url in [framesURL(for: item.id), posterURL(for: item.id)].compactMap({ $0 }) {
+        for url in [framesURL(for: item.id), posterURL(for: item.id), jpegsURL(for: item.id)].compactMap({ $0 }) {
             try? FileManager.default.removeItem(at: url)
         }
     }
