@@ -7,17 +7,16 @@ Version: **1.29** (the board reports transfer progress, so a backgrounded iPhone
 Changes in 1.29 (2026-12-04; owner: "how can we speed up new songs even more", chose "board wakes the app").
 Additive.
 - **`CAPS:rxcredit`** in the stats reply (after the 1.28 CAPS): during any Image-characteristic transfer (cover,
-  photo, GIF) the board notifies **`RX:<payload bytes received>`** on Message each time another 1024 bytes (2048 in the first 1.29 build, 127)
+  photo, GIF) the board notifies **`RX:<payload bytes received>`** on Message each time another 2048 bytes
   have arrived (sent from `loop()`, decimal, counted from the first payload chunk; the header isn't counted).
   No `RX:` for the last partial step; the ACK follows as before.
 - Why: iOS freezes a backgrounded app between Bluetooth events, and writes without response produce none, so
   the app used one write with response per round (~2 connection events per 290 B, ~8 KB/s; 43-49 KB/s with
   the app open, owner's serial log). A notify wakes the app, which then refills iOS's write-without-response
-  queue. The app keeps the write-with-response round only when fewer than 1024 bytes are still unreported
+  queue. The app keeps the write-with-response round only when fewer than 2048 bytes are still unreported
   (end of payload) or iOS takes no write.
-- Step 1024, not 2048: build 127 held a flat 12-16 KB/s in the background (owner's screenshot). With a 2 KB
-  step iOS's queue is about empty when the ping arrives, and the link sits idle for the wake-up; a ping
-  every 1 KB arrives while ~1 KB is still queued.
+- Step 2048: build 128 tried 1024 and was slower with the app closed (8-14 KB/s against build 127's 12-16,
+  owner's screenshots and serial log, 2026-12-04), so 2048 it stays.
 - Clients that ignore `RX:` and boards without `CAPS:rxcredit` behave as in 1.28. The Python sender ignores it.
 
 Version 1.28 (GIFs send only what changed between frames, and the board can keep GIFs made from your
@@ -503,7 +502,7 @@ message they do not recognise.
 |---------|------|---------|
 | `READY` | Connect callback (usually lost; read Status instead) | Readiness |
 | `LINK:phy=<n>M,dle=<bytes>,int=<ms>,mtu=<bytes>` | When the PHY, packet length, connection interval or MTU changes, and with every stats reply (1.28) | iOS: shown in Lifetime stats. `0` = not known yet. Informational only |
-| `RX:<bytes>` | During a transfer, every 1024 payload bytes received (1.29) | iOS: wakes a backgrounded send for its next burst. Not logged |
+| `RX:<bytes>` | During a transfer, every 2048 payload bytes received (1.29) | iOS: wakes a backgrounded send for its next burst. Not logged |
 | `CAPS:rxcredit` | Stats request, after the 1.28 CAPS (1.29) | iOS: background sends wait for `RX:` instead of replied writes |
 | `HB` | Every ~450 ms while connected (1 s before 1.28) | iOS: background poll tick. Not a reply to anything |
 | `CACHE_HIT_MS:<ms>` | Cache hit, after SD load + transition | Telemetry only |

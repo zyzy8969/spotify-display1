@@ -235,7 +235,7 @@ uint32_t receivedBytes = 0;
 // BLE_PROTOCOL 1.29: bumped by the image callback at each transfer's first chunk, so loop() restarts its
 // "RX:" count per transfer.
 volatile uint32_t rxTransferSeq = 0;
-#define RX_CREDIT_STEP 1024
+#define RX_CREDIT_STEP 2048
 // Frame being received is deflate-compressed or JPEG (10-byte header). Chunks go to rxPacked.
 bool rxCompressed = false;
 // Its 10-byte header's format byte (IMAGE_FORMAT_DEFLATE or IMAGE_FORMAT_JPEG); 0 for raw.
@@ -2005,7 +2005,7 @@ static bool cacheIdxResize(size_t newCap) {
   if (!keys || !state) {
     free(keys);
     free(state);
-    Serial.printf("WARN: Cache index can't grow to %u slots; lookups past it ask the card@N", (unsigned)newCap);
+    Serial.printf("WARN: Cache index can't grow to %u slots; lookups past it ask the card\n", (unsigned)newCap);
     return false;
   }
   memset(state, 0, newCap);
@@ -2118,9 +2118,9 @@ void buildCacheIndex() {
     }
     dir.close();
   }
-  Serial.printf("Cache index: %lu covers in %u subfolders (%lums)@N", (unsigned long)cacheEntryCount,
+  Serial.printf("Cache index: %lu covers in %u subfolders (%lums)\n", (unsigned long)cacheEntryCount,
                 (unsigned)dirs.size(), millis() - t0);
-  if (ignored) Serial.printf("Cache: %lu old covers outside the subfolders are ignored; Clear cache deletes them@N",
+  if (ignored) Serial.printf("Cache: %lu old covers outside the subfolders are ignored; Clear cache deletes them\n",
                              (unsigned long)ignored);
 }
 

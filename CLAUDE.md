@@ -21,7 +21,7 @@ Since BLE 1.27 each frame goes over the air as a JPEG and the board decodes and 
 Since BLE 1.28 frames after the first carry only the changed rectangle (format 0x03, `tx_dither_bayer_rect`), and
 GIFs made from the owner's videos may be kept on the board's SD card (`/gif`, lookup magic `0xCAC4E1EF`); GIPHY
 GIFs are never stored on SD (GIPHY's terms).
-Since BLE 1.29 the board notifies `RX:<bytes>` every 1 KB of any transfer (`CAPS:rxcredit`): it wakes a
+Since BLE 1.29 the board notifies `RX:<bytes>` every 2 KB of any transfer (`CAPS:rxcredit`): it wakes a
 backgrounded app so background sends use fast writes instead of one replied write per round.
 The app's cover plays the same frames (`BLEManager.playingAnimation`). The board keeps its last GIF in PSRAM
 for a cover tap to replay it (BLE 1.26). The GIPHY key is the app's own, built in by CI from the
