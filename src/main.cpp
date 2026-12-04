@@ -236,6 +236,10 @@ static void notifyImageTransferRejected(const char* utf8message) {
 // BLE Connection state
 bool deviceConnected = false;
 bool oldDeviceConnected = false;
+// Disconnects counted by the callback. loop() compares counts, not just the flag: a connection that starts
+// and ends while loop() is busy (a transition takes ~1 s) used to leave the flag where it was, so the
+// disconnect path (waiting screen, advertising) never ran.
+volatile uint32_t bleDisconnectCount = 0;
 
 // Spotify brand color (vibrant dark green)
 #define SPOTIFY_GREEN 0x064C  // RGB565(0, 200, 100) - vibrant dark green
@@ -533,6 +537,7 @@ class MyServerCallbacks: public NimBLEServerCallbacks {
 
     void onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) override {
         deviceConnected = false;
+        bleDisconnectCount++;
         nextDrawTransition = 0xFF;
         ledIdleRainbow = false;  // 1.22: the app sends it again after reconnecting
         peerAddrValid = false;
@@ -1727,8 +1732,10 @@ void setupBLE() {
     // Create BLE server
     pServer = NimBLEDevice::createServer();
     pServer->setCallbacks(new MyServerCallbacks());
-    // loop() restarts advertising after a disconnect (single-owner disconnect path), not NimBLE.
-    pServer->advertiseOnDisconnect(false);
+    // NimBLE restarts advertising itself after a disconnect, as Bluedroid did. With that off (first NimBLE
+    // build) a phone that connected and dropped before loop() noticed left the board invisible for good
+    // (2026-12-04). loop()'s own restart below is then a harmless repeat.
+    pServer->advertiseOnDisconnect(true);
     Serial.println("BLE Server created");
 
     // Create BLE service. NimBLE sizes the attribute table itself and adds the notify descriptor (CCCD)
@@ -3880,7 +3887,10 @@ void loop() {
   }
 
   // Handle BLE connection state changes
-  if (!deviceConnected && oldDeviceConnected) {
+  static uint32_t disconnectsHandled = 0;
+  const uint32_t disconnects = bleDisconnectCount;
+  if (!deviceConnected && (oldDeviceConnected || disconnects != disconnectsHandled)) {
+    disconnectsHandled = disconnects;
     // Client just disconnected
     linkPhy = 0;
     linkDle = 0;
@@ -3893,7 +3903,9 @@ void loop() {
     oldDeviceConnected = deviceConnected;
   }
 
-  if (deviceConnected && !oldDeviceConnected) {
+  // A drop and reconnect while loop() was busy counts as a new connection too (per-connection setup).
+  if (deviceConnected && (!oldDeviceConnected || bleDisconnectCount != disconnectsHandled)) {
+    disconnectsHandled = bleDisconnectCount;
     // Client just connected
     oldDeviceConnected = deviceConnected;
     ledEverConnected = true;

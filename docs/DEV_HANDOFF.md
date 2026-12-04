@@ -10,6 +10,11 @@ Last updated: 2026-12-04
   record sends `L2CAP:error`. App: `L2CAPLink` (streams), `BLEManager.sendOverL2CAP` (whole records only; a skip
   finishes the record on its way), refilled on stream space, `RX:` and heartbeats; GATT fallback on any channel
   failure. Script: `docs/VALIDATION_CHECKLIST.md` "L2CAP image transfers".
+  First device run (same day): the phone opened the channel (peer MTU 1251) and ~20 covers and prefetches went
+  over it at 60-74 KB/s (GATT: ~45 app open, 13-16 closed), no errors. Found on the way, from the NimBLE port: a
+  phone that connected during boot and dropped during the first transition left the board not advertising
+  (loop() never saw the connection; NimBLE's own restart was off). Fixed: `advertiseOnDisconnect(true)` and
+  loop() counts disconnects (`bleDisconnectCount`) instead of comparing two flags.
 - **2026-12-04, `feat/l2cap` (L2CAP Phase 1, firmware only, awaiting device test):** the firmware's Bluetooth
   stack moved from the core's Bluedroid to NimBLE-Arduino 2.6.0 (`platformio.ini` lib_deps), as the first step
   of `docs/L2CAP_PLAN.md`. Same GATT table, UUIDs, properties, advert (UUID in the advert, name in the scan
