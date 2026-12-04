@@ -3,6 +3,25 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## GIF delta frames + SD GIF cache (BLE 1.28, branch feat/jpeg-transfer)
+
+Flash the firmware and install the CI build from the same branch. Keep `pio device monitor -b 921600` open.
+
+- [ ] On connect the Live log shows `CAPS:animdelta` and `CAPS:animcache`.
+- [ ] Send a GIPHY GIF with a still background: Live log says `… KB jpeg delta`, and it is smaller than the
+      same GIF was before. Serial says `JPEG frames (delta)`. It plays with no smearing, stuck patches or
+      blocks at patch edges; the app's cover matches.
+- [ ] While it sends, the app's cover shows no text over it; only the status line counts up.
+- [ ] Send a video GIF: Live phase says `gif: not on the keychain yet, sending…`; serial says
+      `will save to SD`, then `GIF cache: saved /gif/<key>.anm` a few seconds later. The GIF keeps its pace
+      while saving.
+- [ ] Show a cover, then the same video GIF from Recent: serial says `shown from memory`. Power-cycle the
+      board, show it again: `shown from SD`, with no transfer (well under a second plus the transition).
+- [ ] Send a GIPHY GIF: no `GIF cache` lines on serial, no `/gif` file for it.
+- [ ] Clear cache in Settings: serial says `GIF cache cleared: <n> files`; the video GIF is sent again next time.
+- [ ] Skip songs quickly right after sending a video GIF: covers still draw right, nothing saved under a
+      wrong key (the GIF from SD is the right one).
+
 ## JPEG covers (BLE 1.27, branch feat/jpeg-transfer)
 
 Flash the firmware and install the CI build from the same branch. Keep `pio device monitor -b 921600` open.

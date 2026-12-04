@@ -1997,12 +1997,19 @@ static const uint8_t kTxBayer8[64] = {
 };
 
 void tx_dither_bayer(const uint8_t* rgb, int bytesPerPixel, int width, int height, uint8_t* out) {
+  tx_dither_bayer_rect(rgb, bytesPerPixel, width, height, 0, 0, out, width);
+}
+
+void tx_dither_bayer_rect(const uint8_t* rgb, int bytesPerPixel, int width, int height, int x0, int y0,
+                          uint8_t* out, int outWidth) {
   const int32_t top = 255 * 128;
   for (int y = 0; y < height; y++) {
     const uint8_t* src = rgb + (size_t)y * width * bytesPerPixel;
-    uint8_t* dst = out + (size_t)y * width * 2;
+    const int fy = y0 + y;
+    uint8_t* dst = out + ((size_t)fy * outWidth + x0) * 2;
     for (int x = 0; x < width; x++) {
-      const int32_t t = 2 * kTxBayer8[((y & 7) << 3) | (x & 7)] + 1;
+      const int fx = x0 + x;
+      const int32_t t = 2 * kTxBayer8[((fy & 7) << 3) | (fx & 7)] + 1;
       const uint8_t* px = src + x * bytesPerPixel;
       int32_t r = px[0] * 128 + t * 8, g = px[1] * 128 + t * 4, b = px[2] * 128 + t * 8;
       if (r > top) r = top;

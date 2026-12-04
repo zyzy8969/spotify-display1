@@ -4,6 +4,12 @@ Last updated: 2026-12-03
 
 ## What was committed
 
+- **2026-12-03, `feat/jpeg-transfer` (BLE 1.28, awaiting CI and device test):** GIF frames after the first
+  carry only the changed rectangle ("ANIM" format 0x03, `CAPS:animdelta`; shared-core
+  `tx_dither_bayer_rect`; app `AnimationPrep.changedRect`). Video GIFs can be kept on the board's SD card
+  (`CAPS:animcache`, lookup `0xCAC4E1EF` + MD5 key, `/gif/<key>.anm`, saved 8 KB at a time between frames,
+  max 64, cleared with the cover cache). GIPHY GIFs are still never stored. The GIF text pill over the app's
+  cover is gone (status line only). Not tested on hardware.
 - **2026-12-03, `feat/jpeg-transfer` (BLE 1.27, awaiting CI and device test):** covers go over BLE as a
   240x240 JPEG (quality 0.88) when the board says `CAPS:jpeg`; the board decodes with the S3 ROM's TJpgDec
   and Atkinson-dithers with the new shared-core `tx_dither_atkinson`, then draws/saves as before. The app

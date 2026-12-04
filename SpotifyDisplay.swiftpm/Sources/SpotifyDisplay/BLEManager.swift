@@ -1,6 +1,7 @@
 import SwiftUI
 import CoreBluetooth
 import UIKit
+import CryptoKit
 
 /// ESP32 GATT contract — repo `spotify-display1`: `docs/BLE_PROTOCOL.md`, `src/main.cpp`, `python/spotify_album_sender.py`.
 @MainActor
@@ -276,19 +277,34 @@ final class BLEManager: NSObject, ObservableObject {
     /// Board said `CAPS:animjpeg` (BLE_PROTOCOL 1.27): "ANIM" transfers may carry JPEG frames (format
     /// 0x02). Cleared on disconnect, and for the connection after an `ERROR: Animation JPEG…`.
     private var boardSupportsAnimJPEG = false
+    /// Board said `CAPS:animdelta` (BLE_PROTOCOL 1.28): "ANIM" may carry format 0x03, frames as changed
+    /// rectangles. Cleared like `boardSupportsAnimJPEG`.
+    private var boardSupportsAnimDelta = false
+    /// Board said `CAPS:animcache` (BLE_PROTOCOL 1.28): it can keep GIFs on its SD card by key. Used only
+    /// for GIFs made from the owner's videos (`KeychainAnimation.keepOnKeychain`), never GIPHY ones.
+    private var boardSupportsAnimCache = false
 
     /// The last GIF sent, kept ready to show again (replay, or a re-send without converting it again).
     struct PreparedAnimation {
         let animation: KeychainAnimation
         let raw: Data
-        /// What goes over the air: the deflated `raw` (1.25) or the `jpegPayload` (1.27, `isJPEG`).
+        /// What goes over the air: the deflated `raw` (1.25), the `jpegPayload` (1.27, `isJPEG`) or the
+        /// `deltaPayload` (1.28, `isJPEG` and `isDelta`).
         let packed: Data
         var isJPEG = false
+        var isDelta = false
         let firstFrame: Data
         let preview: UIImage?
 
         /// What the board compares a replay against (1.26): frame count u16 + raw size u32 + packed size
         /// u32, padded to the 16 bytes of a cache key.
+        /// The board's SD GIF cache key (1.28): MD5 of the header's format byte and what goes over the air.
+        var cacheKey: Data {
+            var d = Data([isDelta ? 0x03 : (isJPEG ? 0x02 : 0x01)])
+            d.append(packed)
+            return Data(Insecure.MD5.hash(data: d))
+        }
+
         var replayKey: Data {
             var key = Data()
             withUnsafeBytes(of: UInt16(animation.count).littleEndian) { key.append(contentsOf: $0) }
@@ -354,6 +370,9 @@ final class BLEManager: NSObject, ObservableObject {
     private let animMagic = UInt32(0x4D49_4E41)
     /// BLE_PROTOCOL 1.26: Cache characteristic write "show the GIF you still hold" (+ its identity).
     private let animReplayMagic = UInt32(0xCAC4_E1EE)
+    /// BLE_PROTOCOL 1.28: a GIF by key, from the board's memory or SD card (0x01 shown, 0x00 send it).
+    private let animCacheMagic = UInt32(0xCAC4_E1EF)
+    private let jpegDeltaFormat: UInt8 = 0x03
     /// Board said `CAPS:deflate` (in reply to the stats request sent on every connect). Cleared on
     /// disconnect, and for the rest of the connection if the board ever fails to inflate a frame.
     private var boardSupportsDeflate = false
@@ -1282,7 +1301,9 @@ final class BLEManager: NSObject, ObservableObject {
             let prep: PreparedAnimation
             // 1.27: JPEG frames when the board takes them and this GIF has them; else 1.25 deflate.
             let useJPEG = boardSupportsAnimJPEG && animation.jpegFrames != nil
-            if let cached, cached.isJPEG == useJPEG {
+            // 1.28: only what changed between frames, when the board takes it.
+            let useDelta = useJPEG && boardSupportsAnimDelta
+            if let cached, cached.isJPEG == useJPEG, cached.isDelta == useDelta {
                 prep = cached
             } else {
                 setLivePhase("gif: compressing…")
@@ -1290,6 +1311,11 @@ final class BLEManager: NSObject, ObservableObject {
                 // cover's animation.
                 let made = await Task.detached(priority: .userInitiated, operation: { () -> PreparedAnimation? in
                     let raw = animation.rawPayload
+                    if useDelta, let delta = animation.deltaPayload {
+                        return PreparedAnimation(animation: animation, raw: raw, packed: delta, isJPEG: true,
+                                                 isDelta: true, firstFrame: animation.firstFrame240,
+                                                 preview: animation.previewImage())
+                    }
                     if useJPEG, let jpegs = animation.jpegPayload {
                         return PreparedAnimation(animation: animation, raw: raw, packed: jpegs, isJPEG: true,
                                                  firstFrame: animation.firstFrame240, preview: animation.previewImage())
@@ -1314,20 +1340,24 @@ final class BLEManager: NSObject, ObservableObject {
             let convertMs = ms(since: convertStart)
             try ensureTransferEpoch(epochAtStart)
 
+            // 1.28: a GIF from the owner's video may be in the board's memory or on its SD card: show it from
+            // there. On a miss the board saves the transfer that follows. GIPHY GIFs are never stored.
+            let fromCard = boardSupportsAnimCache && animation.keepOnKeychain && prep.isJPEG
             // 1.26: the board may still hold this GIF in memory: show it from there (about a second).
-            if replay && boardSupportsAnimReplay {
-                setLivePhase("gif: replay from the keychain's memory…")
+            if fromCard || (replay && boardSupportsAnimReplay) {
+                setLivePhase(fromCard ? "gif: looking on the keychain…" : "gif: replay from the keychain's memory…")
                 noteDrawRequest(.image(firstFrame))
                 let replayDrawGen = drawRequestGen
                 let checkStart = CFAbsoluteTimeGetCurrent()
-                let shown = try await sendCacheQuery(magic: animReplayMagic, cacheKey: prep.replayKey)
+                let shown = try await sendCacheQuery(magic: fromCard ? animCacheMagic : animReplayMagic,
+                                                     cacheKey: fromCard ? prep.cacheKey : prep.replayKey)
                 try ensureTransferEpoch(epochAtStart)
                 if shown {
                     if drawRequestGen == replayDrawGen { boardFrame = firstFrame }
                     playingAnimation = photoHold ? preview : nil
                     let totalMs = ms(since: totalStart)
-                    lastTransferResult = "GIF from memory  \(secondsLabel(fromMs: totalMs))"
-                    boardAckStatus = "Board ACK: GIF replayed"
+                    lastTransferResult = "GIF from the keychain  \(secondsLabel(fromMs: totalMs))"
+                    boardAckStatus = fromCard ? "Board ACK: GIF from the keychain" : "Board ACK: GIF replayed"
                     appendLog(TransferLogEntry(
                         cacheHit: true, transitionName: lastTransitionName, cacheCheckMs: ms(since: checkStart),
                         downloadMs: nil, convertMs: nil, uploadMs: 0,
@@ -1336,7 +1366,7 @@ final class BLEManager: NSObject, ObservableObject {
                     setLivePhase("last: GIF from memory \(secondsLabel(fromMs: totalMs))")
                     return
                 }
-                setLivePhase("gif: not on the keychain any more, sending…")
+                setLivePhase(fromCard ? "gif: not on the keychain yet, sending…" : "gif: not on the keychain any more, sending…")
             }
             try ensureGattReady()
             guard let p = peripheral, let img = imageChar else { throw SpotifyDisplayError.notConnected }
@@ -1353,12 +1383,12 @@ final class BLEManager: NSObject, ObservableObject {
 
             var header = Data()
             withUnsafeBytes(of: animMagic.littleEndian) { header.append(contentsOf: $0) }
-            header.append(prep.isJPEG ? jpegFormat : deflateFormat)
+            header.append(prep.isDelta ? jpegDeltaFormat : (prep.isJPEG ? jpegFormat : deflateFormat))
             header.append(UInt8(KeychainAnimation.side))
             withUnsafeBytes(of: UInt16(animation.count).littleEndian) { header.append(contentsOf: $0) }
             withUnsafeBytes(of: UInt32(raw.count).littleEndian) { header.append(contentsOf: $0) }
             withUnsafeBytes(of: UInt32(packed.count).littleEndian) { header.append(contentsOf: $0) }
-            log("tx      animation header, \(animation.count) frames, \(raw.count / 1024) KB -> \(packed.count / 1024) KB \(prep.isJPEG ? "jpeg" : "deflated")", kind: .tx)
+            log("tx      animation header, \(animation.count) frames, \(raw.count / 1024) KB -> \(packed.count / 1024) KB \(prep.isDelta ? "jpeg delta" : (prep.isJPEG ? "jpeg" : "deflated"))", kind: .tx)
 
             boardLight = .new  // the board shows its loading light while the GIF arrives
             loadingSince = Date()
@@ -1504,6 +1534,8 @@ final class BLEManager: NSObject, ObservableObject {
         boardSupportsAnimation = false
         boardSupportsAnimReplay = false
         boardSupportsAnimJPEG = false
+        boardSupportsAnimDelta = false
+        boardSupportsAnimCache = false
         boardLight = .off  // the board turns its LED off on disconnect
         flipNextDraw = false
         photoHold = false  // the board resets to its waiting screen on disconnect; the photo is gone
@@ -1625,9 +1657,12 @@ final class BLEManager: NSObject, ObservableObject {
         if text == "CAPS:anim" { boardSupportsAnimation = true }
         if text == "CAPS:replay" { boardSupportsAnimReplay = true }
         if text == "CAPS:animjpeg" { boardSupportsAnimJPEG = true }
+        if text == "CAPS:animdelta" { boardSupportsAnimDelta = true }
+        if text == "CAPS:animcache" { boardSupportsAnimCache = true }
         if text.hasPrefix("ERROR: Animation JPEG") {
             // The next GIF this connection goes deflated (1.25).
             boardSupportsAnimJPEG = false
+            boardSupportsAnimDelta = false
         }
         if text == "CAPS:lights" {
             // Repeated on every stats reply: send the style + colour once per connection.

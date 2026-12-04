@@ -187,4 +187,83 @@ final class AnimationPrepTests: XCTestCase {
         XCTAssertEqual(a.frames[0].count, side * side * 2)
         XCTAssertLessThan(try XCTUnwrap(a.jpegPayload).count, a.rawPayload.count)
     }
+
+    // MARK: 1.28 delta frames
+
+    private func image(_ fill: (CGContext) -> Void) throws -> CGImage {
+        let cs = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        fill(ctx)
+        return try XCTUnwrap(ctx.makeImage())
+    }
+
+    /// The delta body: delays, then x/y/w/h + length per frame, then the JPEGs; reads back the same.
+    func testDeltaPayloadRoundTrip() throws {
+        let j1 = Data([0xFF, 0xD8, 1, 2]), j3 = Data([0xFF, 0xD8, 7])
+        let rects: [KeychainAnimation.DeltaRect] = [.whole(side), .unchanged, .init(x: 8, y: 16, w: 24, h: 8)]
+        let a = KeychainAnimation(frames: [solidFrame(1), solidFrame(1), solidFrame(2)], delaysMs: [100, 100, 50],
+                                  posterJPEG: Data(), jpegFrames: [j1, Data(), j3], jpegRects: rects)
+        let p = try XCTUnwrap(a.deltaPayload)
+        XCTAssertEqual(p.count, 3 * 10 + j1.count + j3.count)
+        XCTAssertEqual(Array(p[6..<14]), [0, 0, UInt8(side), UInt8(side), 4, 0, 0, 0])
+        XCTAssertEqual(Array(p[14..<22]), [0, 0, 0, 0, 0, 0, 0, 0])
+        XCTAssertEqual(Array(p[22..<30]), [8, 16, 24, 8, 3, 0, 0, 0])
+        let back = try XCTUnwrap(KeychainAnimation.deltaFrames(fromPayload: p, count: 3))
+        XCTAssertEqual(back.jpegs, [j1, Data(), j3])
+        XCTAssertEqual(back.rects, rects)
+        XCTAssertNil(a.jpegPayload)  // part-frames can't go as 1.27 whole JPEGs
+    }
+
+    /// Only the blocks that changed are sent; an identical frame sends nothing; a big change sends it whole.
+    func testChangedRect() {
+        let n = side * side * 4
+        let old = [UInt8](repeating: 100, count: n)
+        XCTAssertEqual(AnimationPrep.changedRect(old, old, side: side), .unchanged)
+        var small = old
+        for y in 20..<30 { for x in 50..<53 { small[(y * side + x) * 4] = 250 } }
+        XCTAssertEqual(AnimationPrep.changedRect(small, old, side: side), .init(x: 48, y: 16, w: 8, h: 16))
+        var noise = old
+        for i in stride(from: 0, to: n, by: 4) { noise[i] = 102 }  // tiny change everywhere: not sent
+        XCTAssertEqual(AnimationPrep.changedRect(noise, old, side: side), .unchanged)
+        let all = [UInt8](repeating: 200, count: n)
+        XCTAssertEqual(AnimationPrep.changedRect(all, old, side: side), .whole(side))
+    }
+
+    /// A GIF where only a small square moves: later frames are part-frames, and outside the part the frame
+    /// is the one before, exactly.
+    func testBuildSendsOnlyTheChangedPart() throws {
+        func frame(_ at: Int) throws -> CGImage {
+            try image { ctx in
+                ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.4, blue: 0.8, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: self.side, height: self.side))
+                ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 0, alpha: 1))
+                ctx.fill(CGRect(x: at, y: 40, width: 16, height: 16))
+            }
+        }
+        let a = try XCTUnwrap(AnimationPrep.build([.init(image: try frame(10), ms: 100),
+                                                   .init(image: try frame(10), ms: 100),
+                                                   .init(image: try frame(30), ms: 100)]))
+        let rects = try XCTUnwrap(a.jpegRects)
+        XCTAssertEqual(rects[0], .whole(side))
+        XCTAssertEqual(rects[1], .unchanged)
+        XCTAssertEqual(a.frames[1], a.frames[0])
+        let r = rects[2]
+        XCTAssertFalse(r.isWhole(side))
+        XCTAssertGreaterThan(r.w, 0)
+        for y in 0..<side where y < Int(r.y) || y >= Int(r.y) + Int(r.h) {
+            let o = y * side * 2
+            XCTAssertEqual(a.frames[2][o..<(o + side * 2)], a.frames[0][o..<(o + side * 2)], "row \(y)")
+        }
+        XCTAssertNotNil(a.deltaPayload)
+    }
+
+    /// The patch dither over the whole frame is the plain one (same pattern, frame coordinates).
+    func testBayerRectMatchesWhole() {
+        var rgba = [UInt8](repeating: 255, count: side * side * 4)
+        for i in 0..<(side * side) { rgba[i * 4] = UInt8(i % 251); rgba[i * 4 + 1] = UInt8((i * 7) % 253) }
+        var frame = Data(count: side * side * 2)
+        AnimationPrep.ditherBayerRect(rgba, width: side, height: side, x: 0, y: 0, into: &frame, side: side)
+        XCTAssertEqual(frame, AnimationPrep.ditherBayerShared(rgba, side: side))
+    }
 }

@@ -759,20 +759,7 @@ struct NowPlayingScreen: View {
             // A GIF on the keychain plays here too, frame for frame (only while it is the front card).
             animation: shownIsPhoto ? bleManager.playingAnimation : nil
         )
-        .overlay(alignment: .bottom) {
-            if bleManager.sendingAnimation {
-                Text(gifPillText)
-                    .themeText(.footnote)
-                    .foregroundStyle(theme.ink)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(theme.background.opacity(0.9), in: Capsule())
-                    .padding(.bottom, 8)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-            }
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: bleManager.sendingAnimation)
+        // No text over the cover while a GIF sends (owner, 2026-12-03): the status line shows its progress.
     }
 
     /// The progress line: under the big cover in normal mode; full width and thinner under the cover
@@ -798,12 +785,6 @@ struct NowPlayingScreen: View {
 
     // MARK: Derived state (read-only views of BLEManager / SpotifyManager)
 
-    /// The pill on the cover while a GIF sends: its real percentage, then the board's decode.
-    private var gifPillText: String {
-        let p = bleManager.transferProgress
-        if bleManager.isTransferring && p >= 1 { return "GIF sent, the keychain is getting it ready" }
-        return "Sending GIF \(Int((p * 100).rounded()))%, about \(bleManager.sendingAnimationSeconds) s"
-    }
 
     private var stripState: StripState {
         StripState.derive(

@@ -169,6 +169,12 @@ void tx_dither_atkinson(const uint8_t* rgb, int bytesPerPixel, uint8_t* out, int
 /// out: width * height * 2 bytes, LE RGB565.
 void tx_dither_bayer(const uint8_t* rgb, int bytesPerPixel, int width, int height, uint8_t* out);
 
+/// The same Bayer dither for a width x height patch that belongs at (x0, y0) of a frame `outWidth`
+/// pixels wide (GIF delta frames, BLE_PROTOCOL 1.28): writes it into place in `out` (the whole frame,
+/// LE RGB565), with the pattern taken from frame coordinates, so the patch lines up with the rest.
+void tx_dither_bayer_rect(const uint8_t* rgb, int bytesPerPixel, int width, int height, int x0, int y0,
+                          uint8_t* out, int outWidth);
+
 #ifdef __cplusplus
 }
 #endif

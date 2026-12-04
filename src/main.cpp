@@ -99,9 +99,10 @@ static uint16_t* composeBuffer = nullptr;
 
 // BLE_PROTOCOL 1.25 animations (GIFs). One transfer carries every frame, deflated: it lands in
 // animPacked, loop() inflates it into animFrames = [count x u16 LE delay ms][count frames, side x side
-// RGB565 LE]. Frames are 120x120 (drawn doubled) or 240x240. PSRAM only, never written to SD: a GIF is
-// gone after a power cycle (GIPHY's terms forbid storing copies). Without these buffers the board never
-// says CAPS:anim.
+// RGB565 LE]. Frames are 120x120 (drawn doubled) or 240x240. Held in PSRAM; since 1.28 the app may ask the
+// board to keep one on SD (/gif, ANIM_CACHE_MAGIC). The app only does that for GIFs made from the owner's
+// own videos: GIPHY's terms forbid storing copies, so those stay PSRAM-only. Without these buffers the
+// board never says CAPS:anim.
 #define ANIM_MAGIC 0x4D494E41u  // "ANIM" as bytes
 #define ANIM_HEADER_LEN 16
 #define ANIM_MAX_FRAMES 96
@@ -136,6 +137,10 @@ static bool animFrameReady[ANIM_MAX_FRAMES];
 static uint32_t animJpegOff[ANIM_MAX_FRAMES];
 static uint32_t animJpegLen[ANIM_MAX_FRAMES];
 static bool animLazy = false;
+// 1.28 delta GIFs (format 0x03): each frame is the frame before it with one rectangle replaced (x, y, w, h in
+// frame pixels; w = 0: unchanged). Frame 0 is whole. For 1.27 frames the rectangle is the whole frame.
+static uint8_t animRect[ANIM_MAX_FRAMES][4];
+static bool animDelta = false;
 // Set (BTC_TASK) when a new GIF starts arriving in animPacked: the held JPEGs are being overwritten, so
 // frames not decoded yet can no longer be, and the held GIF can't be replayed. Cleared in loop().
 static volatile bool animJpegsClobbered = false;
@@ -146,6 +151,29 @@ volatile bool animReplayPending = false;
 volatile uint16_t animReplayCount = 0;
 volatile uint32_t animReplayRaw = 0;
 volatile uint32_t animReplayPacked = 0;
+// BLE_PROTOCOL 1.28 GIF cache: Cache characteristic, 20 bytes: ANIM_CACHE_MAGIC + 16-byte key (the app's MD5 of
+// the GIF). The board shows it from memory (held, same key) or from /gif/<key>.anm on SD and replies 0x01;
+// else replies 0x00 and saves the next "ANIM" transfer (within 5 s) under that key.
+#define ANIM_CACHE_MAGIC 0xCAC4E1EFu
+#define ANIM_CACHE_DIR "/gif"
+#define ANIM_CACHE_MAX_FILES 64
+#define ANIM_SAVE_ARM_MS 5000
+volatile bool animCacheQueryPending = false;
+uint8_t animCacheQueryKey[16];
+// Set by loop() on a miss; taken (and cleared) by BTC_TASK at the next "ANIM" header.
+volatile bool animSaveArmed = false;
+volatile unsigned long animSaveArmedAt = 0;
+uint8_t animSaveKey[16];
+bool rxAnimSave = false;
+uint8_t rxAnimSaveKey[16];
+volatile bool completedAnimSave = false;
+uint8_t completedAnimSaveKey[16];
+// Key of the GIF in animFrames when it came with one (cache hit or a saved transfer).
+static uint8_t animHeldKey[16];
+static bool animHeldKeyValid = false;
+// Bumped whenever animPacked starts to be overwritten (BTC_TASK receive, or loop() loading from SD): a save
+// in progress reads animPacked, so it stops when this changes.
+volatile uint32_t animPackedGen = 0;
 // False whenever a non-cover screen (startup / ready / Bluetooth) is up: the old frame is then
 // treated as black instead of a stale cover.
 static bool panelShowsImage = false;
@@ -220,6 +248,7 @@ volatile bool completedAnim = false;
 AnimHeader completedAnimHeader = {0, 0, 0, 0};
 #define IMAGE_FORMAT_DEFLATE 0x01
 #define IMAGE_FORMAT_JPEG 0x02  // BLE_PROTOCOL 1.27: baseline 240x240 JPEG, decoded + dithered here
+#define IMAGE_FORMAT_JPEG_DELTA 0x03  // BLE_PROTOCOL 1.28, "ANIM" only: JPEG frames as changed rectangles
 uint8_t currentCacheKey[16];
 // Key of the frame being received, snapshotted when its header arrives. A later cache check
 // overwrites currentCacheKey, so saving with currentCacheKey could file this frame's pixels
@@ -524,7 +553,16 @@ class CacheCheckCallbacks: public BLECharacteristicCallbacks {
             };
             animReplayRaw = le32(6);
             animReplayPacked = le32(10);
+            animSaveArmed = false;
             animReplayPending = true;
+            return;
+        }
+
+        // GIF cache lookup (iOS app, 1.28). Only copies the key; loop() looks and draws.
+        if (magic == ANIM_CACHE_MAGIC) {
+            memcpy(animCacheQueryKey, value.data() + 4, 16);
+            animSaveArmed = false;
+            animCacheQueryPending = true;
             return;
         }
 
@@ -542,6 +580,7 @@ class CacheCheckCallbacks: public BLECharacteristicCallbacks {
         // Extract and store cache key (next 16 bytes). A store-only transfer that follows a probe
         // snapshots this key at its header, exactly like a normal miss → transfer.
         memcpy(currentCacheKey, value.data() + 4, 16);
+        animSaveArmed = false;  // a cover comes next, not the GIF the last miss was for
         cacheProbeOnly = (magic == CACHE_PROBE_MAGIC);
         cacheCheckNewSong = (magic == CACHE_NEW_SONG_MAGIC);
 
@@ -608,7 +647,7 @@ static bool parseAnimHeader(const std::string& v, AnimHeader& a) {
     if (v.length() != ANIM_HEADER_LEN || decodeLE32At(v, 0) != ANIM_MAGIC) return false;
     if (!animFrames || !animPacked || !inflator) return false;
     a.format = (uint8_t)v[4];
-    if (a.format == IMAGE_FORMAT_JPEG) {
+    if (a.format == IMAGE_FORMAT_JPEG || a.format == IMAGE_FORMAT_JPEG_DELTA) {
         if (!jpegRGB || !jpegWork) return false;
     } else if (a.format != IMAGE_FORMAT_DEFLATE) {
         return false;
@@ -714,14 +753,28 @@ static bool decodeJpegFrame(const uint8_t* in, size_t inBytes, uint8_t* out, uns
 
 static uint32_t frameGlowColour(const uint16_t* px, size_t pixels);
 
-// Makes frame i of the held GIF ready in animFrames (decodes it if it's a 1.27 JPEG frame not decoded
-// yet) and works out its LED colour. loop() only. A frame that can't be decoded shows the frame before it.
-static void animEnsureFrame(uint16_t i) {
-    if (i >= anim.count || animFrameReady[i]) return;
+// Decodes frame i of the held GIF into its animFrames slot (a 1.27 JPEG frame, or a 1.28 rectangle over the
+// frame before) and works out its LED colour. loop() only. A frame that can't be decoded shows the frame
+// before it.
+static void animDecodeOne(uint16_t i) {
     const size_t px = (size_t)anim.side * anim.side;
     uint16_t* slot = (uint16_t*)(animFrames + (size_t)anim.count * 2) + (size_t)i * px;
+    const uint8_t rx = animRect[i][0], ry = animRect[i][1], rw = animRect[i][2], rh = animRect[i][3];
+    const bool whole = rx == 0 && ry == 0 && rw == anim.side && rh == anim.side;
     bool ok = false;
-    if (!animJpegsClobbered) {
+    if (!whole) {
+        // 1.28 delta: start from the frame before (always ready, see animEnsureFrame), then patch it.
+        memcpy(slot, slot - px, px * 2);
+        if (rw == 0) {
+            ok = true;  // unchanged
+        } else if (!animJpegsClobbered && decodeJpegRGB(animPacked + animJpegOff[i], animJpegLen[i], rw, rh)) {
+            tx_dither_bayer_rect(jpegRGB, 3, rw, rh, rx, ry, (uint8_t*)slot, anim.side);
+            ok = true;
+        }
+        if (!ok) Serial.printf("Animation: delta frame %u not decodable, keeping frame %u\n", (unsigned)i,
+                               (unsigned)(i - 1));
+        ok = true;  // the copy of the frame before stands in
+    } else if (!animJpegsClobbered) {
         ok = decodeJpegRGB(animPacked + animJpegOff[i], animJpegLen[i], anim.side, anim.side);
         if (ok) tx_dither_bayer(jpegRGB, 3, anim.side, anim.side, (uint8_t*)slot);
     }
@@ -735,6 +788,17 @@ static void animEnsureFrame(uint16_t i) {
     }
     animFrameRGB[i] = frameGlowColour(slot, px);
     animFrameReady[i] = true;
+}
+
+// Makes frame i of the held GIF ready in animFrames. A 1.28 delta frame needs every frame before it first.
+static void animEnsureFrame(uint16_t i) {
+    if (i >= anim.count || animFrameReady[i]) return;
+    if (animDelta) {
+        for (uint16_t j = 1; j < i; j++) {
+            if (!animFrameReady[j]) animDecodeOne(j);
+        }
+    }
+    animDecodeOne(i);
 }
 
 // Decodes the next not-yet-ready frame of a playing JPEG GIF, if any. loop() only, when there is time.
@@ -757,13 +821,28 @@ static bool animDecodeAhead() {
 // `anim` must already be `a`. False if the table doesn't add up or frame 0 doesn't decode.
 static bool prepareJpegAnimation(const uint8_t* in, size_t inBytes, const AnimHeader& a, uint8_t* out) {
     const size_t c = a.count;
-    const size_t table = c * 2 + c * 4;
+    const bool delta = a.format == IMAGE_FORMAT_JPEG_DELTA;
+    const size_t rec = delta ? 8 : 4;  // 1.28: x, y, w, h (u8) before each length
+    const size_t table = c * 2 + c * rec;
     if (inBytes < table) return false;
     size_t at = table;
     for (size_t i = 0; i < c; i++) {
-        const uint8_t* l = in + c * 2 + i * 4;
-        const uint32_t len = l[0] | (l[1] << 8) | (l[2] << 16) | ((uint32_t)l[3] << 24);
-        if (len == 0 || len > inBytes - at) return false;
+        const uint8_t* r = in + c * 2 + i * rec;
+        uint8_t x = 0, y = 0, w = (uint8_t)a.side, h = (uint8_t)a.side;
+        if (delta) {
+            x = r[0]; y = r[1]; w = r[2]; h = r[3];
+            r += 4;
+        }
+        const uint32_t len = r[0] | (r[1] << 8) | (r[2] << 16) | ((uint32_t)r[3] << 24);
+        if (delta) {
+            if (i == 0 && (x != 0 || y != 0 || w != a.side || h != a.side)) return false;
+            if ((w == 0) != (len == 0)) return false;
+            if (w != 0 && (h == 0 || x + w > a.side || y + h > a.side)) return false;
+        } else if (len == 0) {
+            return false;
+        }
+        if (len > inBytes - at) return false;
+        animRect[i][0] = x; animRect[i][1] = y; animRect[i][2] = w; animRect[i][3] = h;
         animJpegOff[i] = (uint32_t)at;
         animJpegLen[i] = len;
         animFrameReady[i] = false;
@@ -772,6 +851,7 @@ static bool prepareJpegAnimation(const uint8_t* in, size_t inBytes, const AnimHe
     if (at != inBytes) return false;
     memcpy(out, in, c * 2);  // delays
     animJpegsClobbered = false;
+    animDelta = delta;
     animLazy = true;
     if (!decodeJpegRGB(in + animJpegOff[0], animJpegLen[0], a.side, a.side)) return false;
     const size_t px = (size_t)a.side * a.side;
@@ -791,10 +871,16 @@ static void beginAnimReceive(const AnimHeader& a) {
     rxAnim = true;
     rxAnimHeader = a;
     animJpegsClobbered = true;  // animPacked is about to be overwritten (see animEnsureFrame)
+    animPackedGen++;
+    // 1.28: this is the GIF the last cache miss was for (if it came soon enough): save it once it's whole.
+    rxAnimSave = animSaveArmed && (millis() - animSaveArmedAt) < ANIM_SAVE_ARM_MS;
+    animSaveArmed = false;
+    if (rxAnimSave) memcpy(rxAnimSaveKey, animSaveKey, 16);
     receivedBytes = 0;
     imageState = RECEIVING_DATA;
-    Serial.printf("BLE: Expecting animation, %u frames %ux%u, %u bytes deflated\n", (unsigned)a.count,
-                  (unsigned)a.side, (unsigned)a.side, (unsigned)a.packedBytes);
+    Serial.printf("BLE: Expecting animation, %u frames %ux%u, %u bytes (format %u)%s\n", (unsigned)a.count,
+                  (unsigned)a.side, (unsigned)a.side, (unsigned)a.packedBytes, (unsigned)a.format,
+                  rxAnimSave ? ", will save to SD" : "");
 }
 
 // Image transfer callbacks - handle image data reception
@@ -898,6 +984,9 @@ class ImageTransferCallbacks: public BLECharacteristicCallbacks {
                 completedFormat = rxFormat;
                 completedAnim = rxAnim;
                 completedAnimHeader = rxAnimHeader;
+                completedAnimSave = rxAnim && rxAnimSave;
+                if (completedAnimSave) memcpy(completedAnimSaveKey, rxAnimSaveKey, 16);
+                rxAnimSave = false;
 
                 // Set flag for loop() to handle inflate/display/save
                 // CRITICAL: Don't do display/SD card work here - BTC_TASK stack is tiny!
@@ -2661,6 +2750,218 @@ static void animTick() {
   if ((long)(animNextAt - millis()) > 30) animDecodeAhead();
 }
 
+// ---- 1.25-1.28 GIF start + 1.28 SD GIF cache. loop() only. ----
+
+// animPacked holds a whole GIF body (`a`, `bodyBytes`): makes frames ready (inflate, or JPEG frame 0), draws
+// frame 0 with a transition and starts it looping. False (nothing drawn) if the body is bad.
+static bool animStartFromPacked(const AnimHeader& a, size_t bodyBytes, String* transitionName) {
+  animStop();
+  animValid = false;  // animFrames is overwritten now; only a clean prepare makes it replayable again
+  animHeldKeyValid = false;
+  unsigned long prepStart = millis();
+  size_t outBytes = 0;
+  bool ok;
+  animLazy = false;
+  animDelta = false;
+  if (a.format == IMAGE_FORMAT_JPEG || a.format == IMAGE_FORMAT_JPEG_DELTA) {
+    anim = a;  // animEnsureFrame reads it
+    ok = prepareJpegAnimation(animPacked, bodyBytes, a, animFrames);
+    Serial.printf("BLE: Animation %u JPEG frames%s (%u bytes), frame 0 ready in %lums (%s); the rest decode as it plays\n",
+                  (unsigned)a.count, animDelta ? " (delta)" : "", (unsigned)bodyBytes, millis() - prepStart,
+                  ok ? "ok" : "FAILED");
+  } else {
+    ok = inflateInto(animPacked, bodyBytes, animFrames, a.rawBytes, &outBytes);
+    for (uint16_t i = 0; i < a.count && i < ANIM_MAX_FRAMES; i++) animFrameReady[i] = true;
+    Serial.printf("BLE: Animation inflated %u -> %u bytes in %lums (%s)\n", (unsigned)bodyBytes,
+                  (unsigned)outBytes, millis() - prepStart, ok ? "ok" : "FAILED");
+  }
+  if (!ok) return false;
+  anim = a;
+  animValid = true;
+  // Each frame's LED colour, once (~2,000 samples a frame). JPEG GIFs get theirs as each frame decodes.
+  if (a.format == IMAGE_FORMAT_DEFLATE) {
+    const size_t px = (size_t)a.side * a.side;
+    const uint16_t* frames0 = (const uint16_t*)(animFrames + (size_t)a.count * 2);
+    for (uint16_t i = 0; i < a.count; i++) animFrameRGB[i] = frameGlowColour(frames0 + (size_t)i * px, px);
+  }
+  animIndex = 0;
+  animRenderFrame(0);
+  showingStartupScreen = false;
+  unsigned long displayStart = millis();
+  *transitionName = drawImageWithTransitionChoice(imageBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+                                                  TRANSITION_DISPLAY_ONLY, /*quick=*/false);
+  ledSetMode(LED_DONE);
+  notifyDrawn();
+  animActive = true;
+  animNextAt = millis() + animDelayMs(0);
+  Serial.printf("⚡ Animation: %u frames, %s draw %lums\n", (unsigned)a.count, transitionName->c_str(),
+                millis() - displayStart);
+  return true;
+}
+
+static String gifCachePath(const uint8_t* key) {
+  char name[48];
+  char* p = name + snprintf(name, sizeof(name), ANIM_CACHE_DIR "/");
+  for (int i = 0; i < 16; i++) p += sprintf(p, "%02x", key[i]);
+  strcpy(p, ".anm");
+  return String(name);
+}
+
+static uint32_t crc32Update(uint32_t crc, const uint8_t* data, size_t len) {
+  for (size_t i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (int b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1u));
+  }
+  return crc;
+}
+
+// The GIF being written to SD, a chunk at a time (animSaveStep), so the GIF on screen keeps its pace.
+// File: the 16-byte "ANIM" header, the body exactly as it came over BLE, CRC32 of the body (u32 LE).
+#define ANIM_SAVE_TMP ANIM_CACHE_DIR "/save.tmp"
+#define ANIM_SAVE_CHUNK 8192
+static File animSaveFile;
+static bool animSaving = false;
+static size_t animSaveAt = 0, animSaveLen = 0;
+static uint32_t animSaveCrc = 0, animSaveGen = 0;
+static uint8_t animSavingKey[16];
+
+static void animSaveAbort() {
+  if (!animSaving) return;
+  animSaving = false;
+  animSaveFile.close();
+  SD.remove(ANIM_SAVE_TMP);
+  Serial.println("GIF cache: save stopped");
+}
+
+// Paths of the GIF cache's files (never the temp file).
+static std::vector<String> gifCacheFiles() {
+  std::vector<String> paths;
+  File root = SD.open(ANIM_CACHE_DIR);
+  if (!root || !root.isDirectory()) {
+    if (root) root.close();
+    return paths;
+  }
+  for (;;) {
+    bool isDir = false;
+    String path = root.getNextFileName(&isDir);
+    if (path.length() == 0) break;
+    if (isDir) continue;
+    if (!path.startsWith("/")) path = String(ANIM_CACHE_DIR "/") + path;
+    if (path.endsWith(".anm")) paths.push_back(path);
+  }
+  root.close();
+  return paths;
+}
+
+void clearGifCache() {
+  animSaveAbort();
+  uint32_t removed = 0;
+  for (const String& path : gifCacheFiles()) {
+    if (SD.remove(path)) removed++;
+  }
+  animHeldKeyValid = false;
+  Serial.printf("GIF cache cleared: %lu files\n", (unsigned long)removed);
+}
+
+static void animSaveBegin(const uint8_t* key, const AnimHeader& a, size_t bodyBytes) {
+  animSaveAbort();
+  if (!SD.exists(ANIM_CACHE_DIR)) SD.mkdir(ANIM_CACHE_DIR);
+  if (SD.exists(gifCachePath(key))) return;
+  std::vector<String> files = gifCacheFiles();
+  // Full: drop whichever the card lists first (no clock for "oldest"; the app resends a dropped one).
+  for (size_t i = 0; i + ANIM_CACHE_MAX_FILES <= files.size(); i++) SD.remove(files[i]);
+  animSaveFile = SD.open(ANIM_SAVE_TMP, FILE_WRITE);
+  if (!animSaveFile) {
+    Serial.println("GIF cache: could not open the temp file");
+    return;
+  }
+  uint8_t h[ANIM_HEADER_LEN];
+  const uint32_t magic = ANIM_MAGIC;
+  memcpy(h, &magic, 4);
+  h[4] = a.format;
+  h[5] = (uint8_t)a.side;
+  h[6] = (uint8_t)(a.count & 0xFF);
+  h[7] = (uint8_t)(a.count >> 8);
+  memcpy(h + 8, &a.rawBytes, 4);
+  memcpy(h + 12, &a.packedBytes, 4);
+  if (animSaveFile.write(h, sizeof(h)) != sizeof(h)) {
+    animSaveFile.close();
+    SD.remove(ANIM_SAVE_TMP);
+    return;
+  }
+  animSaving = true;
+  animSaveAt = 0;
+  animSaveLen = bodyBytes;
+  animSaveCrc = 0xFFFFFFFFu;
+  animSaveGen = animPackedGen;
+  memcpy(animSavingKey, key, 16);
+  Serial.printf("GIF cache: saving %u bytes\n", (unsigned)bodyBytes);
+}
+
+// One chunk of the GIF save, when the board has a moment (not just before a GIF frame is due).
+static void animSaveStep() {
+  if (!animSaving) return;
+  if (animPackedGen != animSaveGen) {  // a new GIF is overwriting the bytes being saved
+    animSaveAbort();
+    return;
+  }
+  if (imageTransferComplete || cacheCheckPending || animCacheQueryPending) return;
+  if (animActive && (long)(animNextAt - millis()) < 15) return;
+  const size_t n = min((size_t)ANIM_SAVE_CHUNK, animSaveLen - animSaveAt);
+  if (n > 0) {
+    if (animSaveFile.write(animPacked + animSaveAt, n) != n) {
+      Serial.println("GIF cache: write failed");
+      animSaveAbort();
+      return;
+    }
+    animSaveCrc = crc32Update(animSaveCrc, animPacked + animSaveAt, n);
+    animSaveAt += n;
+    if (animSaveAt < animSaveLen) return;
+  }
+  const uint32_t crc = ~animSaveCrc;
+  const bool wrote = animSaveFile.write((const uint8_t*)&crc, 4) == 4;
+  animSaveFile.close();
+  animSaving = false;
+  const String path = gifCachePath(animSavingKey);
+  if (!wrote || !SD.rename(ANIM_SAVE_TMP, path)) {
+    SD.remove(ANIM_SAVE_TMP);
+    Serial.println("GIF cache: could not finish the file");
+    return;
+  }
+  Serial.printf("GIF cache: saved %s\n", path.c_str());
+}
+
+// Reads /gif/<key>.anm into animPacked. False (animPacked possibly overwritten) if missing or damaged.
+static bool animLoadFromSD(const uint8_t* key, AnimHeader& a, size_t* bodyBytes) {
+  const String path = gifCachePath(key);
+  if (!SD.exists(path)) return false;
+  File f = SD.open(path, FILE_READ);
+  if (!f) return false;
+  const size_t size = f.size();
+  uint8_t h[ANIM_HEADER_LEN];
+  bool ok = size > ANIM_HEADER_LEN + 4 && f.read(h, sizeof(h)) == sizeof(h) &&
+            parseAnimHeader(std::string((const char*)h, sizeof(h)), a) &&
+            size == ANIM_HEADER_LEN + (size_t)a.packedBytes + 4;
+  if (ok) {
+    animSaveAbort();
+    animJpegsClobbered = true;
+    animPackedGen++;
+    animValid = false;
+    animHeldKeyValid = false;
+    ok = f.read(animPacked, a.packedBytes) == a.packedBytes;
+    uint32_t crc = 0;
+    ok = ok && f.read((uint8_t*)&crc, 4) == 4 && crc == computeCRC32(animPacked, a.packedBytes);
+  }
+  f.close();
+  if (!ok) {
+    Serial.printf("GIF cache: %s damaged, removing it\n", path.c_str());
+    SD.remove(path);
+    return false;
+  }
+  *bodyBytes = a.packedBytes;
+  return true;
+}
+
 void loop() {
   ledPoll();
 
@@ -2774,6 +3075,11 @@ void loop() {
       if (jpegRGB && jpegWork) {
         pMsgChar->setValue("CAPS:animjpeg");
         pMsgChar->notify();
+        // BLE_PROTOCOL 1.28: delta GIFs (format 0x03) and the SD GIF cache (ANIM_CACHE_MAGIC).
+        pMsgChar->setValue("CAPS:animdelta");
+        pMsgChar->notify();
+        pMsgChar->setValue("CAPS:animcache");
+        pMsgChar->notify();
       }
     }
     publishCacheCount();
@@ -2784,6 +3090,7 @@ void loop() {
     clearCachePending = false;
     unsigned long clearStart = millis();
     clearCacheDirectory();
+    clearGifCache();
     String msg = "CACHE_CLEARED";
     pMsgChar->setValue(msg.c_str());
     pMsgChar->notify();
@@ -2967,6 +3274,70 @@ void loop() {
     pCacheChar->notify();
   }
 
+  // 1.28: a GIF by key: from memory if it's the one held, else from the SD GIF cache; a miss arms the save
+  // of the transfer the app sends next. Same ordering rules as a replay.
+  if (animCacheQueryPending && !imageTransferComplete && !cacheCheckPending) {
+    animCacheQueryPending = false;
+    uint8_t key[16];
+    memcpy(key, animCacheQueryKey, 16);
+    if (imageState == RECEIVING_DATA) {
+      Serial.println("BLE: GIF lookup — clearing partial image receive state");
+      imageState = WAITING_FOR_SIZE;
+      receivedBytes = 0;
+      expectedSize = 0;
+      completedImageBytes = 0;
+      rxCompressed = false;
+      rxAnim = false;
+      pendingTransition = 0xFF;
+    }
+    ledPreviewHold = false;
+    unsigned long lookupStart = millis();
+    const char* where = nullptr;
+    String transitionName;
+    if (animValid && animHeldKeyValid && memcmp(animHeldKey, key, 16) == 0 && !(animLazy && animJpegsClobbered)) {
+      animStop();
+      ledSetMode(LED_OFF);
+      ledAtDrawStart = LED_CACHE;
+      animIndex = 0;
+      animRenderFrame(0);
+      showingStartupScreen = false;
+      transitionName = drawImageWithTransitionChoice(imageBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+                                                     TRANSITION_DISPLAY_ONLY, /*quick=*/false);
+      ledSetMode(LED_DONE);
+      notifyDrawn();
+      animActive = true;
+      animNextAt = millis() + animDelayMs(0);
+      where = "memory";
+    } else {
+      AnimHeader a;
+      size_t body = 0;
+      if (animLoadFromSD(key, a, &body)) {
+        ledSetMode(LED_OFF);
+        ledAtDrawStart = LED_CACHE;
+        if (animStartFromPacked(a, body, &transitionName)) {
+          memcpy(animHeldKey, key, 16);
+          animHeldKeyValid = true;
+          where = "SD";
+        }
+      }
+    }
+    if (where) {
+      Serial.printf("BLE: GIF lookup — shown from %s in %lums\n", where, millis() - lookupStart);
+      String msg = "TRANSITION:" + transitionName;
+      pMsgChar->setValue(msg.c_str());
+      pMsgChar->notify();
+      delay(5);
+    } else {
+      Serial.println("BLE: GIF lookup — not here, the app will send it (saving it when it comes)");
+      memcpy(animSaveKey, key, 16);
+      animSaveArmedAt = millis();
+      animSaveArmed = true;
+    }
+    uint8_t response = where ? 0x01 : 0x00;
+    pCacheChar->setValue(&response, 1);
+    pCacheChar->notify();
+  }
+
   // Handle image transfer complete (triggered by lightweight callback)
   // This runs in main task with large stack - safe for SD card/display ops
   // While a frame is arriving nothing is drawn: the old picture stays up, and a transfer cut off by
@@ -2980,54 +3351,25 @@ void loop() {
       // 1.25: a whole GIF. Inflate every frame, draw the first with a transition, then animTick loops it.
       completedAnim = false;
       completedCompressed = false;
-      animStop();
       const AnimHeader a = completedAnimHeader;
-      animValid = false;  // animFrames is overwritten now; only a clean inflate makes it replayable again
-      unsigned long inflateStart = millis();
-      size_t outBytes = 0;
-      bool ok;
-      animLazy = false;
-      if (a.format == IMAGE_FORMAT_JPEG) {
-        anim = a;  // animEnsureFrame reads it
-        ok = prepareJpegAnimation(animPacked, completedImageBytes, a, animFrames);
-        Serial.printf("BLE: Animation %u JPEG frames (%u bytes), frame 0 ready in %lums (%s); the rest decode as it plays\n",
-                      (unsigned)a.count, (unsigned)completedImageBytes, millis() - inflateStart, ok ? "ok" : "FAILED");
-      } else {
-        ok = inflateInto(animPacked, completedImageBytes, animFrames, a.rawBytes, &outBytes);
-        for (uint16_t i = 0; i < a.count && i < ANIM_MAX_FRAMES; i++) animFrameReady[i] = true;
-        Serial.printf("BLE: Animation inflated %u -> %u bytes in %lums (%s)\n", (unsigned)completedImageBytes,
-                      (unsigned)outBytes, millis() - inflateStart, ok ? "ok" : "FAILED");
-      }
+      const size_t body = completedImageBytes;
+      const bool save = completedAnimSave;
+      completedAnimSave = false;
+      String transitionName;
+      const bool ok = animStartFromPacked(a, body, &transitionName);
       pendingTransition = 0xFF;
       completedImageBytes = 0;
       if (!ok) {
         // Not "ERROR: Decompress": that one makes the app send covers raw for the rest of the connection.
         // A JPEG one sends the app back to deflated GIFs for the connection (1.27).
-        notifyImageTransferRejected(a.format == IMAGE_FORMAT_JPEG ? "ERROR: Animation JPEG failed"
-                                                                  : "ERROR: Animation decompress failed");
+        notifyImageTransferRejected(a.format == IMAGE_FORMAT_DEFLATE ? "ERROR: Animation decompress failed"
+                                                                     : "ERROR: Animation JPEG failed");
       } else {
-        anim = a;
-        animValid = true;
-        // Each frame's LED colour, once (~2,000 samples a frame). JPEG GIFs get theirs as each frame decodes.
-        if (a.format != IMAGE_FORMAT_JPEG) {
-          unsigned long glowStart = millis();
-          const size_t px = (size_t)a.side * a.side;
-          const uint16_t* frames0 = (const uint16_t*)(animFrames + (size_t)a.count * 2);
-          for (uint16_t i = 0; i < a.count; i++) animFrameRGB[i] = frameGlowColour(frames0 + (size_t)i * px, px);
-          Serial.printf("Animation glow colours: %lums\n", millis() - glowStart);
+        if (save) {
+          memcpy(animHeldKey, completedAnimSaveKey, 16);
+          animHeldKeyValid = true;
+          animSaveBegin(completedAnimSaveKey, a, body);  // written a chunk at a time after the ACK
         }
-        animIndex = 0;
-        animRenderFrame(0);
-        showingStartupScreen = false;
-        unsigned long displayStart = millis();
-        String transitionName = drawImageWithTransitionChoice(imageBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT,
-                                                              TRANSITION_DISPLAY_ONLY, /*quick=*/false);
-        ledSetMode(LED_DONE);
-        notifyDrawn();
-        animActive = true;
-        animNextAt = millis() + animDelayMs(0);
-        Serial.printf("⚡ Animation: %u frames, %s draw %lums\n", (unsigned)a.count, transitionName.c_str(),
-                      millis() - displayStart);
         String msg = "TRANSITION:" + transitionName;
         pMsgChar->setValue(msg.c_str());
         pMsgChar->notify();
@@ -3138,6 +3480,7 @@ void loop() {
   }
 
   animTick();
+  animSaveStep();
 
   // Handle BLE connection state changes
   if (!deviceConnected && oldDeviceConnected) {

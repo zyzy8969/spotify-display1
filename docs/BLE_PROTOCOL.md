@@ -2,7 +2,37 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.27** (JPEG covers and GIF frames: the phone sends JPEGs, the board decodes and dithers them.)
+Version: **1.28** (GIFs send only what changed between frames, and the board can keep GIFs made from your
+videos on its SD card.)
+
+Changes in 1.28 (2026-12-03; owner: "for gifs we should only send what changed between frames ... lets add
+caching gifs"). Additive; both announced in the stats reply right after `CAPS:animjpeg`.
+- **Delta GIFs** (`CAPS:animdelta`): the 16-byte "ANIM" header may carry format **`0x03`**. Side, count and
+  raw size as in 1.27; packed size = the body's size. Body: `count x u16 LE` delay ms, then per frame an
+  8-byte record `x, y, w, h` (u8 each, frame pixels) + `u32 LE` JPEG length, then the JPEGs back to back.
+  Frame 0 must be whole (`0, 0, side, side`). A frame is the frame before it with its rectangle replaced by
+  its JPEG (a baseline `w x h` JPEG, quality 0.88), Bayer-dithered in place with `tx_dither_bayer_rect`
+  (the pattern follows frame coordinates, so patches line up). `w = 0` (and length 0) = unchanged. The
+  app sends a rectangle (whole 8 x 8 blocks) around every block that differs from what it last sent by
+  more than ~4 levels on average or 48 on one pixel; when that box covers 70 % of the frame or more it
+  sends the frame whole. A bad table gets `ERROR: Animation JPEG failed` (the app then sends GIFs deflated
+  for the connection); a patch that won't decode just leaves the frame before it. The board decodes frames
+  in order as they play, as in 1.27. The app's cover is built the same way (same patches, same dither).
+- **SD GIF cache** (`CAPS:animcache`): Cache characteristic, 20 bytes: magic **`0xCAC4E1EF`** + 16-byte key
+  (the app's MD5 of the header's format byte followed by the transfer body). The board shows the GIF from
+  memory (when the one it holds came with that key) or from `/gif/<key hex>.anm` on its SD card, then
+  replies `0x01` (after the transition, with `TRANSITION:<name>`); otherwise it replies `0x00`, and the
+  next "ANIM" transfer that starts within 5 s is saved under that key once it has played (8 KB at a time
+  between frames; file = the 16-byte header, the body, CRC32 of the body). Any cover cache check or 1.26
+  replay in between cancels that. A damaged file is removed and counts as a miss. At most 64 files; when
+  full the board drops whichever its card lists first. The clear-cache command (`0xCAC4E1EA`) empties
+  `/gif` too. GIF files are not in `CACHE_COUNT`.
+- **What is cached**: the app asks only for GIFs made from the owner's own videos. GIPHY GIFs are never
+  stored on the board (GIPHY's terms: no stored copies), as before: they use 1.26 replay from memory only.
+  This reverses "GIFs are never on SD" for video GIFs only.
+- Old firmware never says either CAPS, so the app keeps sending format `0x02` / `0x01` and uses replay.
+
+Changes in 1.27 (JPEG covers and GIF frames: the phone sends JPEGs, the board decodes and dithers them.)
 
 Changes in 1.27 (2026-12-03; owner-approved: "phone send board decod and dither"). Additive: a new format
 byte in the 1.11 **10-byte image header**, `0x02` = **JPEG**, announced by `CAPS:jpeg` in the stats reply
@@ -388,7 +418,10 @@ Subscribe to **Status**, **Cache**, **Image**, and **Message** notifications aft
 - `CACHE_COUNT:<n>` (required for app UI)
 - `CACHE_HEALTH:count=<n>,crc=<failures>,recoveries=<n>,ver=<cacheVersion>` (optional telemetry)
 
-**Alternative magic** `0xCAC4E1EA` + 16 bytes padding — clear `/cache/*.bin`; firmware responds in order:
+**Alternative magic** `0xCAC4E1EF` + 16-byte key — GIF cache lookup (1.28, see the 1.28 notes at the top):
+`0x01` shown from memory or SD, `0x00` send it (and the board saves that transfer).
+
+**Alternative magic** `0xCAC4E1EA` + 16 bytes padding — clear `/cache/*.bin` (and since 1.28 `/gif/*.anm`); firmware responds in order:
 1) `CACHE_CLEARED` (authoritative clear ACK),
 2) `CACHE_COUNT:0` (or post-clear count),
 3) `CACHE_CLEAR_MS:<elapsedMs>` (timing metric).
@@ -456,6 +489,8 @@ message they do not recognise.
 | `CAPS:anim` | Stats request, after `CAPS:lights`, only if the animation buffers exist (1.25) | iOS: may send 16-byte "ANIM" transfers (GIFs) |
 | `CAPS:replay` | Stats request, right after `CAPS:anim` (1.26) | iOS: may send the GIF replay write (cover <-> GIF flip) |
 | `CAPS:animjpeg` | Stats request, right after `CAPS:replay`, only if the decode buffers exist (1.27) | iOS: "ANIM" transfers may use format `0x02` (JPEG frames) |
+| `CAPS:animdelta` | Stats request, right after `CAPS:animjpeg` (1.28) | iOS: "ANIM" transfers may use format `0x03` (changed rectangles) |
+| `CAPS:animcache` | Stats request, right after `CAPS:animdelta` (1.28) | iOS: may send the GIF cache lookup (`0xCAC4E1EF` + key) for video GIFs |
 | `TRANSITION:<name>` | Cache hit, right after `CACHE_HIT_MS`; since 1.12 also after every fresh draw, before the ACK | iOS: replayed on the cover, shown in the Live tab and the transfer log |
 | `CAPS:transitions` | Stats request, next to `CAPS:deflate` (1.12) | iOS: may send the transitions mask and `0xFD` frames this connection |
 | `CACHE_RENDERED` | Cache hit, after `TRANSITION` | Authoritative hit confirmation |

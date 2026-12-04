@@ -25,14 +25,29 @@ struct KeychainAnimation {
     /// BLE_PROTOCOL 1.27: each frame as the `side` x `side` JPEG it was made from (`frames[i]` is that
     /// JPEG decoded and Bayer-dithered with the board's own code). Nil for GIFs saved before 1.27.
     var jpegFrames: [Data]? = nil
+    /// BLE_PROTOCOL 1.28 delta frames: the part of the frame `jpegFrames[i]` covers (w = 0: the frame is the
+    /// one before, unchanged, and its JPEG is empty). Nil = every JPEG is a whole frame.
+    var jpegRects: [DeltaRect]? = nil
+    /// Made from the owner's own video: the keychain may keep it on its SD card (1.28 GIF cache). Never for
+    /// GIPHY GIFs (GIPHY's terms: no stored copies).
+    var keepOnKeychain = false
+
+    /// Where a delta frame's JPEG goes, in frame pixels.
+    struct DeltaRect: Equatable {
+        var x: UInt8, y: UInt8, w: UInt8, h: UInt8
+        static func whole(_ side: Int) -> DeltaRect { DeltaRect(x: 0, y: 0, w: UInt8(side), h: UInt8(side)) }
+        static let unchanged = DeltaRect(x: 0, y: 0, w: 0, h: 0)
+        func isWhole(_ side: Int) -> Bool { self == .whole(side) }
+    }
 
     var count: Int { frames.count }
 
     /// What goes over the air to a board that said `CAPS:animjpeg` (1.27): every delay (u16 LE), every
     /// JPEG's length (u32 LE), then the JPEGs. The board decodes and dithers them into `rawPayload`'s
-    /// layout. Nil without JPEG frames.
+    /// layout. Nil without JPEG frames, or when some of them are only part of a frame (delta frames).
     var jpegPayload: Data? {
         guard let jpegs = jpegFrames, jpegs.count == count, count > 0 else { return nil }
+        if let rects = jpegRects, !rects.allSatisfy({ $0.isWhole(Self.side) }) { return nil }
         var out = Data(capacity: count * 6 + jpegs.reduce(0) { $0 + $1.count })
         for d in delaysMs {
             withUnsafeBytes(of: d.littleEndian) { out.append(contentsOf: $0) }
@@ -42,6 +57,46 @@ struct KeychainAnimation {
         }
         for j in jpegs { out.append(j) }
         return out
+    }
+
+    /// The 1.28 delta transfer (format 0x03, boards that said `CAPS:animdelta`): every delay (u16 LE), then
+    /// per frame x, y, w, h (u8) and its JPEG's length (u32 LE), then the JPEGs (empty for an unchanged
+    /// frame). The board patches each frame's rectangle over the frame before. Nil without JPEG frames.
+    var deltaPayload: Data? {
+        guard let jpegs = jpegFrames, jpegs.count == count, count > 0 else { return nil }
+        let rects = jpegRects ?? Array(repeating: .whole(Self.side), count: count)
+        guard rects.count == count, rects[0].isWhole(Self.side) else { return nil }
+        var out = Data(capacity: count * 10 + jpegs.reduce(0) { $0 + $1.count })
+        for d in delaysMs {
+            withUnsafeBytes(of: d.littleEndian) { out.append(contentsOf: $0) }
+        }
+        for (r, j) in zip(rects, jpegs) {
+            out.append(contentsOf: [r.x, r.y, r.w, r.h])
+            withUnsafeBytes(of: UInt32(j.count).littleEndian) { out.append(contentsOf: $0) }
+        }
+        for j in jpegs { out.append(j) }
+        return out
+    }
+
+    /// The JPEGs and rectangles back out of a saved `deltaPayload`. Nil when it doesn't fit `count`.
+    static func deltaFrames(fromPayload p: Data, count: Int) -> (jpegs: [Data], rects: [DeltaRect])? {
+        let b = [UInt8](p)
+        let table = count * 10
+        guard count > 0, b.count >= table else { return nil }
+        var jpegs: [Data] = []
+        var rects: [DeltaRect] = []
+        var at = table
+        for i in 0..<count {
+            let o = count * 2 + i * 8
+            let r = DeltaRect(x: b[o], y: b[o + 1], w: b[o + 2], h: b[o + 3])
+            let len = Int(b[o + 4]) | Int(b[o + 5]) << 8 | Int(b[o + 6]) << 16 | Int(b[o + 7]) << 24
+            guard (r.w == 0) == (len == 0), at + len <= b.count else { return nil }
+            jpegs.append(Data(b[at..<(at + len)]))
+            rects.append(r)
+            at += len
+        }
+        guard at == b.count, rects.first?.isWhole(side) == true else { return nil }
+        return (jpegs, rects)
     }
 
     /// The JPEG frames back out of a saved `jpegPayload`. Nil when it doesn't fit `count`.
@@ -249,7 +304,9 @@ enum AnimationPrep {
             progress(Double(k + 1) / Double(count))
         }
         if Task.isCancelled { return nil }
-        return build(frames)
+        var animation = build(frames)
+        animation?.keepOnKeychain = true  // the owner's own video: fine to keep on the keychain's card
+        return animation
     }
 
     // MARK: Building
@@ -259,43 +316,158 @@ enum AnimationPrep {
         let side = KeychainAnimation.side
         var packed: [Data] = []
         var jpegs: [Data]? = []
+        var rects: [KeychainAnimation.DeltaRect] = []
+        // 1.28: the source pixels as last sent, per pixel. A part of the picture is sent again only once it
+        // has moved away from these, so slow drift can't pile up past the threshold.
+        var sent: [UInt8]? = nil
         var delays: [UInt16] = []
         for f in frames.prefix(KeychainAnimation.maxFrames) {
-            // 1.27: the frame goes over the air as this JPEG; what the keychain shows is its decode,
-            // Bayer-dithered by the board's code, so build exactly that here for the app's cover.
-            if let made = jpegFrame(f.image, side: side) {
-                packed.append(made.rgb565)
-                jpegs?.append(made.jpeg)
-            } else {
-                guard let px = rgb565(f.image, side: side) else { return nil }
-                packed.append(px)
-                jpegs = nil  // all frames or none
-            }
             delays.append(UInt16(clamping: max(KeychainAnimation.minDelayMs, f.ms)))
+            // 1.27/1.28: the frame (or the part of it that changed) goes over the air as a JPEG; what the
+            // keychain shows is its decode, Bayer-dithered by the board's code, so build exactly that here
+            // for the app's cover.
+            if jpegs != nil, let src = squareRGBA(f.image, side: side) {
+                let rect: KeychainAnimation.DeltaRect
+                if let prev = sent, !packed.isEmpty {
+                    rect = changedRect(src, prev, side: side)
+                } else {
+                    rect = .whole(side)
+                }
+                if rect == .unchanged, let last = packed.last {
+                    packed.append(last)
+                    jpegs?.append(Data())
+                    rects.append(rect)
+                    continue
+                }
+                let w = Int(rect.w), h = Int(rect.h), x0 = Int(rect.x), y0 = Int(rect.y)
+                let crop = rect.isWhole(side) ? src : cropRGBA(src, side: side, x: x0, y: y0, w: w, h: h)
+                if let made = jpegPatch(crop, width: w, height: h) {
+                    var frame = rect.isWhole(side) ? Data(count: side * side * 2) : packed.last!
+                    ditherBayerRect(made.rgba, width: w, height: h, x: x0, y: y0, into: &frame, side: side)
+                    packed.append(frame)
+                    jpegs?.append(made.jpeg)
+                    rects.append(rect)
+                    var ref = sent ?? src
+                    for y in y0..<(y0 + h) {
+                        let o = (y * side + x0) * 4
+                        ref.replaceSubrange(o..<(o + w * 4), with: src[o..<(o + w * 4)])
+                    }
+                    sent = ref
+                    continue
+                }
+            }
+            guard let px = rgb565(f.image, side: side) else { return nil }
+            packed.append(px)
+            jpegs = nil  // all frames or none
         }
         guard let poster = squareImage(first.image, side: 480),
               let jpeg = UIImage(cgImage: poster).jpegData(compressionQuality: 0.9) else { return nil }
-        return KeychainAnimation(frames: packed, delaysMs: delays, posterJPEG: jpeg, jpegFrames: jpegs)
+        return KeychainAnimation(frames: packed, delaysMs: delays, posterJPEG: jpeg, jpegFrames: jpegs,
+                                 jpegRects: jpegs == nil ? nil : rects)
+    }
+
+    /// 1.28: the part of `new` that differs from `old` (both `side` x `side` RGBA), in whole 8 x 8 blocks:
+    /// `.unchanged` when no block moved, the whole frame when the changed box covers most of it anyway.
+    /// A block counts as changed when its average difference is over ~4 levels or one pixel's over 48, so
+    /// video noise and JPEG wobble don't make every frame whole.
+    static func changedRect(_ new: [UInt8], _ old: [UInt8], side: Int) -> KeychainAnimation.DeltaRect {
+        let blocks = side / 8
+        var minX = blocks, minY = blocks, maxX = -1, maxY = -1
+        new.withUnsafeBufferPointer { n in
+            old.withUnsafeBufferPointer { o in
+                for by in 0..<blocks {
+                    for bx in 0..<blocks {
+                        var sum = 0, peak = 0
+                        for y in (by * 8)..<(by * 8 + 8) {
+                            var i = (y * side + bx * 8) * 4
+                            for _ in 0..<8 {
+                                for c in 0..<3 {
+                                    let d = abs(Int(n[i + c]) - Int(o[i + c]))
+                                    sum += d
+                                    if d > peak { peak = d }
+                                }
+                                i += 4
+                            }
+                        }
+                        if sum > 4 * 192 || peak > 48 {
+                            minX = min(minX, bx); maxX = max(maxX, bx)
+                            minY = min(minY, by); maxY = max(maxY, by)
+                        }
+                    }
+                }
+            }
+        }
+        guard maxX >= 0 else { return .unchanged }
+        let w = (maxX - minX + 1) * 8, h = (maxY - minY + 1) * 8
+        if w * h * 10 >= side * side * 7 { return .whole(side) }
+        return .init(x: UInt8(minX * 8), y: UInt8(minY * 8), w: UInt8(w), h: UInt8(h))
+    }
+
+    /// `w` x `h` RGBA cut out of a `side`-wide RGBA frame at (x, y).
+    static func cropRGBA(_ src: [UInt8], side: Int, x: Int, y: Int, w: Int, h: Int) -> [UInt8] {
+        var out = [UInt8]()
+        out.reserveCapacity(w * h * 4)
+        for row in y..<(y + h) {
+            let o = (row * side + x) * 4
+            out.append(contentsOf: src[o..<(o + w * 4)])
+        }
+        return out
+    }
+
+    /// `image` stretched to a `side` square over black, as RGBA bytes.
+    static func squareRGBA(_ image: CGImage, side: Int) -> [UInt8]? {
+        guard let square = squareImage(image, side: side) else { return nil }
+        return rgba(of: square, width: side, height: side)
+    }
+
+    private static func rgba(of image: CGImage, width: Int, height: Int) -> [UInt8]? {
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var out = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = out.withUnsafeMutableBytes { ptr -> Bool in
+            guard let ctx = CGContext(data: ptr.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: cs,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        return drawn ? out : nil
+    }
+
+    /// A `width` x `height` RGBA patch as a JPEG (same quality as covers), and that JPEG decoded again
+    /// (what the board will decode).
+    static func jpegPatch(_ rgba: [UInt8], width: Int, height: Int) -> (jpeg: Data, rgba: [UInt8])? {
+        guard rgba.count == width * height * 4, let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: Data(rgba) as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: width * 4, space: cs,
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              let jpeg = UIImage(cgImage: image).jpegData(compressionQuality: ImageProcessor.jpegQuality),
+              let decoded = UIImage(data: jpeg)?.cgImage,
+              let back = Self.rgba(of: decoded, width: width, height: height) else { return nil }
+        return (jpeg, back)
     }
 
     /// `image` stretched to a `side` square, as a JPEG (same quality as covers) and as that JPEG decoded
     /// and Bayer-dithered by the shared core (`tx_dither_bayer`), i.e. what the board will show.
     static func jpegFrame(_ image: CGImage, side: Int) -> (jpeg: Data, rgb565: Data)? {
-        guard let square = squareImage(image, side: side),
-              let jpeg = UIImage(cgImage: square).jpegData(compressionQuality: ImageProcessor.jpegQuality),
-              let decoded = UIImage(data: jpeg)?.cgImage,
-              let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        let bytesPerRow = side * 4
-        var rgba = [UInt8](repeating: 0, count: side * bytesPerRow)
-        let drawn = rgba.withUnsafeMutableBytes { ptr -> Bool in
-            guard let ctx = CGContext(data: ptr.baseAddress, width: side, height: side, bitsPerComponent: 8,
-                                      bytesPerRow: bytesPerRow, space: cs,
-                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
-            ctx.draw(decoded, in: CGRect(x: 0, y: 0, width: side, height: side))
-            return true
+        guard let src = squareRGBA(image, side: side), let made = jpegPatch(src, width: side, height: side) else {
+            return nil
         }
-        guard drawn else { return nil }
-        return (jpeg, ditherBayerShared(rgba, side: side))
+        return (made.jpeg, ditherBayerShared(made.rgba, side: side))
+    }
+
+    /// `tx_dither_bayer_rect`: a `width` x `height` RGBA patch dithered into place at (x, y) of a `side`-wide
+    /// RGB565 frame, with the pattern of the whole frame (the board's delta-frame code).
+    static func ditherBayerRect(_ rgba: [UInt8], width: Int, height: Int, x: Int, y: Int, into frame: inout Data,
+                                side: Int) {
+        precondition(rgba.count == width * height * 4 && frame.count == side * side * 2)
+        rgba.withUnsafeBufferPointer { src in
+            frame.withUnsafeMutableBytes { dst in
+                tx_dither_bayer_rect(src.baseAddress, 4, Int32(width), Int32(height), Int32(x), Int32(y),
+                                     dst.bindMemory(to: UInt8.self).baseAddress, Int32(side))
+            }
+        }
     }
 
     /// `tx_dither_bayer` over `side` x `side` RGBA: the board's GIF dither (matches `packRGB565Bayer`).
