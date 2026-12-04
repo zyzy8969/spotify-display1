@@ -25,6 +25,10 @@ BOARD = os.path.join(PCB, {"v1": "spotify_display", "v2": "spotify_display_v2",
 WORK = os.path.join(PCB, ".pcba-workflow", "03-arch-layout", "routing") if VARIANT == "v1"     else os.path.join(PCB, ".pcba-workflow", "06-variants", VARIANT, "routing")
 FR = r"C:\Users\Zyan\tools\freerouting"
 PASSES = sys.argv[1] if len(sys.argv) > 1 else "60"
+# SPOTIFY_ROUTE_3V3=1 also lifts the In2 3V3 pour before routing, so Freerouting wires every 3V3 pin with real
+# tracks instead of trusting the plane (its own In2 tracks can cut the plane into islands and leave a 3V3 pin
+# unconnected). The pour is put back afterwards on top of those tracks.
+STRIP_LAYERS = (pcbnew.F_Cu, pcbnew.B_Cu) + ((pcbnew.In2_Cu,) if os.environ.get("SPOTIFY_ROUTE_3V3") else ())
 
 
 def java():
@@ -40,7 +44,7 @@ def main():
     # remember and remove the outer-layer pours
     outer = []
     for z in list(board.Zones()):
-        if not z.GetIsRuleArea() and z.GetLayer() in (pcbnew.F_Cu, pcbnew.B_Cu):
+        if not z.GetIsRuleArea() and z.GetLayer() in STRIP_LAYERS:
             o = z.Outline().Outline(0)
             outer.append(dict(layer=z.GetLayer(), net=z.GetNetname(),
                               pts=[(o.CPoint(k).x, o.CPoint(k).y) for k in range(o.PointCount())]))

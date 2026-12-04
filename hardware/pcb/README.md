@@ -250,7 +250,7 @@ GPIO numbers below are unchanged from the module plan.
   Arrives finished; you only:
   1. plug the panel's flex into the board's FPC connector (latch, no soldering),
   2. plug in the battery,
-  3. flash the firmware over USB-C (assembly houses do not program boards unless asked),
+  3. flash the firmware over USB-C (assembly houses do not program boards unless asked; step by step, pads and pins: [FLASHING.md](FLASHING.md)),
   4. close the printed case.
 - Cost: PCBWay quotes each BOM by hand, so get the real number from their upload once the layout
   exists. JLCPCB stays a fallback (it needs every part in LCSC stock, or Global Sourcing /
@@ -364,6 +364,41 @@ in two rows between the module and the buck, three charger pull-ups (R6-R8) and 
 card and the battery plug, and the fuel gauge moves left of J2. Test pads TP1 (TX), TP2 (RX) and TP5 (3V3) move
 to the back (B.Cu: bare pads, nothing to assemble) under the card zone. The socket's card-detect switch (J4 pad G)
 is left open: no spare GPIO is assigned to it.
+
+**JLCPCB build: `v1-1u` (2026-11-26, owner: "make a build with the n16r16va through jlc").** v1's board with U5 =
+ESP32-S3-WROOM-1U-N16R16VA (16 MB quad flash + 16 MB octal PSRAM, U.FL; JLCPCB C50033030, pre-order, 0 stock; Espressif
+quote for 5 requested) and an external stub antenna.
+**Orientation:** F.Cu (the parts side, KiCad's top view) faces the battery, so KiCad's top view is the BACK of the
+keychain. The other boards (v1, v2, microsd) are therefore left-right mirrored against Layout E seen from the screen.
+This variant is mirrored to match Layout E (owner: antenna on the left): in KiCad, U5 sits unrotated in the top-RIGHT
+corner, below the antenna notch, which is the top-LEFT seen from the screen; SW1 is KiCad top-left (front top-right),
+USB-C still bottom centre. The top half's x was mirrored (U5's 3V3/EN parts C9, C10, R15, C8, TP3 and R27/R28 sit in
+the strip between U5 and U6 beside those pins). Owner, later the same day: side button + LED on the RIGHT seen from the
+screen, so the bottom band keeps v1's original spots: SW2/D1 (+R16, R22, R23, TP4, Q1, C13) on the KiCad left edge,
+USB ESD/CC parts left of J1, battery plug J2 + fuel gauge U3 on the KiCad right (front bottom-left); TP5 left of J1.
+Owner, 2026-11-27: button + LED higher: the button group moved up 9.5 mm (SW2 at about mid-edge, LED just below) and
+the charger block (U2, C2, C3, R3-R8) swapped down into the old button spot.
+**Antenna (owner, 2026-11-26): screw-on, at the far front-left of the top edge, only black rubber showing.**
+- Antenna (owner 2026-11-27: shortest straight stub, top-left only): Siretta DELTA19/X/SMAM/RP/S/35, 19 mm long incl.
+  RP-SMA male, 7.8 mm dia., 0 dBi (inside Espressif's 2.33 dBi limit; a monopole, so Espressif must confirm the type).
+  With its nut sunk in the case pocket about 12 mm shows. RP-SMA also meets FCC 15.203 (non-standard coupling).
+  Rejected for looks: right-angle stubs (DELTA25) along the top or the side; the 28.5 mm DELTA20 (too tall); Taoglas
+  WCM.01.0151 "button" (14.3 mm tall but 19.8 x 16.4 mm wide, and 2-4.5 dBi on a ground plane).
+- Socket: RP-SMA female bulkhead with a factory U.FL pigtail. Prototype: Data Alliance "U.FL to RP-SMA-female" in the
+  stock 2-inch (~50 mm) length (nut + washer included; O-ring by special order), or Rokland's 2.25-inch pair. Branded
+  waterproof option: LSR 080-0013 (O-ring, 1.13 mm, but 105 mm long, so more cable to coil). Held by the CASE in a ~10 mm pocket in the top wall, so knocks load the case,
+  not solder joints; the antenna's nut sinks into the pocket (~21 mm of rubber shows). The U.FL clicks onto U5.
+- Board: a 10 x 6.3 mm NOTCH at the KiCad top-right corner (front top-left) takes the bulkhead's back end; U5 and its
+  support parts moved 6.2 mm down (U5 at 28.0, 16.7), SW2 0.4 mm down. No new board parts, no schematic change,
+  board stays 0.8 mm. Antenna centre ~7 mm from the case's left side.
+- Rejected: an edge-launch RP-SMA soldered to the board (needs a 1.2-1.6 mm board and its pads reach ~4 mm into the
+  board, forcing a full re-pack; solder joints take the knocks); the 21 mm U.FL-pigtail stub (owner wants screw-on).
+Netlist identical to v1 except U5 (242 pin memberships); ERC same as v1; DRC 0 unconnected, only the 4 waived SW2 hole
+items. Routed with `SPOTIFY_ROUTE_3V3=1` (3V3 as real tracks under the In2 pour, so no plane island leaves a pin open).
+Files: `spotify_display_1u.*`; evidence and renders in `.pcba-workflow/06-variants/v1-1u/`; JLCPCB package from
+`tools/export_jlc.py` in `fab/v1-1u-jlc/` (gerber zip, BOM, CPL). Before ordering: J3 still has the placeholder
+footprint and no LCSC number; U6 (C2691596) and U5 have 0 stock; the stub antenna must match Espressif's certified
+antenna type/gain; firmware needs the WROOM-1U memory setting (quad flash + octal PSRAM, not octal flash).
 
 **Fallback, not for ordering: `antenna-out` (2026-11-26).** `SPOTIFY_PCB_VARIANT=antenna-out` places U5 6.55 mm higher so
 the WROOM-2's antenna end hangs past the board's top edge (out from under the panel), and writes

@@ -111,9 +111,52 @@ if VARIANT == "antenna-out":
 # frees the strip above it. No printed antenna, so no copper keepout: instead a no-parts zone at the top-left, where the
 # stub's mount (bulkhead or pigtail grommet through the case's top wall) and the U.FL cable sit inside the case.
 STUB_MOUNT = None
+NOTCH = None
 if VARIANT == "v1-1u":
     ANTENNA_KEEPOUT = []
-    STUB_MOUNT = (0.4, 0.4, 12.0, 6.0)          # x1, y1, x2, y2: no footprints (copper allowed)
+    # Owner, 2026-11-26: antenna closer to the top-left corner -> U5 rotated 90 deg CCW into that corner, so its U.FL
+    # socket sits ~3 mm from the left edge and ~4 mm from the top, right under the stub's hole in the case top wall.
+    # Pads 27/40 end 0.5 mm from the top edge. The module's old left-strip support parts move under its new bottom
+    # edge beside the 3V3/EN pins (2, 3), and R27/R28 beside the USB pins (13, 14), which are on that edge now.
+    PLACE.update({"U5": (10.7, 10.0, 90),
+                  "C9": (3.4, 21.3, 0), "C10": (5.8, 21.3, 0), "R15": (7.8, 21.3, 0), "C8": (9.8, 21.3, 0),
+                  "TP3": (12.2, 21.5, 0), "R27": (16.6, 21.3, 90), "R28": (18.3, 21.3, 90)})
+    # Owner, 2026-11-26: antenna on the LEFT seen from the screen. F.Cu (this view) faces the battery, so KiCad's view is
+    # the back of the keychain and every earlier layout was left-right mirrored against Layout E. Mirror x for this
+    # variant: edge parts keep facing their edge (J1 USB-C, J3 panel FPC, SW1 power switch, J2 battery plug keep their
+    # rotation; SW2 side button turns 180 to face the other edge); the rest get 180-rot so x-aligned pins keep their
+    # neighbours. U5 then goes in the KiCad top-right corner unrotated, which puts its U.FL at that corner (front top-left);
+    # its 3V3/EN and USB pins face left, so their parts sit in the strip between U5 and U6.
+    _orig = dict(PLACE)
+    _keep = {"J1", "J3", "SW1", "J2"}
+    PLACE = {r: (W - v[0], v[1], v[2] if r in _keep else (v[2] + 180) % 360 if r == "SW2" else (180 - v[2]) % 360)
+             + tuple(v[3:]) for r, v in PLACE.items()}
+    # Owner, 2026-11-26: screw-on antenna with only the black rubber showing. An RP-SMA bulkhead (U.FL pigtail, LSR
+    # 080-0013) is held by the case in a pocket at the front top-left; the antenna's nut sinks into that pocket. The
+    # bulkhead's back end needs a NOTCH in the board corner (KiCad top-right), so U5 and its support parts move 6.2 mm
+    # down into the free strip above J3/SW2 (U5's bottom pads end ~0.5 mm above J3's); SW2 nudges 0.4 mm down.
+    PLACE.update({"U5": (28.0, 16.7, 0),
+                  "C9": (16.6, 8.4, 90), "C10": (16.6, 11.2, 90), "R15": (16.6, 13.2, 90), "C8": (16.6, 15.2, 90),
+                  "TP3": (16.4, 17.2, 0), "R27": (16.6, 21.8, 0), "R28": (16.6, 23.4, 0),
+                  "SW2": (W - 2.4, 29.4, PLACE["SW2"][2])})
+    # Owner, 2026-11-26: side button + status LED on the RIGHT edge seen from the screen (KiCad left edge). The bottom
+    # band goes back to v1's original (un-mirrored) spots: SW2/D1 and their parts on the KiCad left edge, USB ESD/CC
+    # parts left of J1, battery plug J2 + fuel gauge on the KiCad right; TP5 (3V3) moves into the gap left of J1.
+    PLACE.update({r: _orig[r] for r in ("SW2", "R16", "TP4", "D1", "C13", "Q1", "R22", "R23", "U1", "C1", "R1",
+                                         "R2", "R24", "C14", "U3", "C4", "J2", "TP6", "TP7")})
+    PLACE["TP5"] = (13.0, 34.6, 0)
+    PLACE["SW2"] = (_orig["SW2"][0], _orig["SW2"][1] + 0.5, _orig["SW2"][2])   # peg hole clear of R8
+    # Owner, 2026-11-27: button + LED higher up the right edge (seen from the screen). Swap the button/LED group with
+    # the charger block above it on the KiCad left edge: button group up 9.5 mm (SW2 centred ~mid-edge, LED just
+    # below), charger (U2 + its R/C) down 11.8 mm into the old button spot; C14 steps right to clear Q1.
+    for r in ("SW2", "R16", "TP4", "R23", "D1", "Q1", "C13", "R22"):
+        x, y, rot = PLACE[r][:3]
+        PLACE[r] = (x, y - 9.5, rot)
+    for r in ("U2", "C2", "C3", "R3", "R4", "R5", "R6", "R7", "R8"):
+        x, y, rot = PLACE[r][:3]
+        PLACE[r] = (x, y + 11.8, rot)
+    PLACE["C14"] = (10.0, 27.4, _orig["C14"][2])
+    NOTCH = (W - 10.0, 0.0, W, 6.3)            # x1, y1, x2, y2 cut out of the board (bulkhead + antenna nut pocket)
 
 
 def mm(v):
@@ -227,6 +270,9 @@ def main():
 
     # outline
     pts = [(0, 0), (W, 0), (W, H), (0, H)]
+    if NOTCH:                                   # notch at the top-right corner of this view
+        nx1, _, _, ny2 = NOTCH
+        pts = [(0, 0), (nx1, 0), (nx1, ny2), (W, ny2), (W, H), (0, H)]
     for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
         s = pcbnew.PCB_SHAPE(board)
         s.SetShape(pcbnew.SHAPE_T_SEGMENT)
@@ -272,7 +318,11 @@ def main():
     # 0.35 mm no-track/no-via ring inside the outline: Freerouting can't see the 0.3 mm
     # copper-to-edge rule, but it does respect rule areas exported in the DSN.
     e = 0.35
-    for i, (x1, y1, x2, y2) in enumerate(((0, 0, W, e), (0, H - e, W, H), (0, 0, e, H), (W - e, 0, W, H))):
+    rings = [(0, 0, W, e), (0, H - e, W, H), (0, 0, e, H), (W - e, 0, W, H)]
+    if NOTCH:                                   # same ring along the notch's two edges
+        nx1, _, _, ny2 = NOTCH
+        rings += [(nx1 - e, 0, nx1, ny2 + e), (nx1 - e, ny2, W, ny2 + e)]
+    for i, (x1, y1, x2, y2) in enumerate(rings):
         r = pcbnew.ZONE(board)
         r.SetIsRuleArea(True)
         r.SetLayerSet(pcbnew.LSET.AllCuMask())
