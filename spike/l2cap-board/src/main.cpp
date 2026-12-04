@@ -14,6 +14,10 @@ static const uint16_t PSM = 150;
 static const uint16_t COC_MTU = 5000;  // L2CAP SDU size the board accepts (like the library's example)
 #define SERVICE_UUID "dcbc7255-1e9e-49a0-a360-b0430b6c6905"
 #define PSM_CHAR_UUID "371a55c8-f251-4ad2-90b3-c7c195b049be"
+// Round-done notify (0xAC + u32 ms) and a 450 ms heartbeat (0x48 'H'), like the real firmware's Message
+// characteristic: a GATT notify wakes a suspended iOS app, L2CAP data does not (owner's test, build 133).
+#define NOTIFY_CHAR_UUID "a3c87500-8ed3-4bdf-8a39-a01bebede295"
+static NimBLECharacteristic* notifyChar = nullptr;
 
 // Written by the NimBLE host task, read by loop().
 static volatile uint32_t expected = 0;     // payload length of this round (0 = waiting for a header)
@@ -93,6 +97,7 @@ void setup() {
   server->setCallbacks(&serverCb);
   NimBLEService* svc = server->createService(SERVICE_UUID);
   svc->createCharacteristic(PSM_CHAR_UUID, NIMBLE_PROPERTY::READ)->setValue(PSM);
+  notifyChar = svc->createCharacteristic(NOTIFY_CHAR_UUID, NIMBLE_PROPERTY::NOTIFY);
   svc->start();
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(SERVICE_UUID);
@@ -111,10 +116,16 @@ void loop() {
     Serial.printf("SPIKE round %lu: %lu bytes in %lu ms (%lu KB/s), %lu SDUs\n", (unsigned long)roundNo,
                   (unsigned long)bytes, (unsigned long)ms,
                   ms ? (unsigned long)(bytes * 1000UL / 1024UL / ms) : 0UL, (unsigned long)n);
-    if (chan) {
-      std::vector<uint8_t> ack = {0xAC, (uint8_t)ms, (uint8_t)(ms >> 8), (uint8_t)(ms >> 16), (uint8_t)(ms >> 24)};
-      chan->write(ack);
-    }
+    uint8_t ack[5] = {0xAC, (uint8_t)ms, (uint8_t)(ms >> 8), (uint8_t)(ms >> 16), (uint8_t)(ms >> 24)};
+    notifyChar->setValue(ack, 5);
+    notifyChar->notify();
+  }
+  static unsigned long lastHb = 0;
+  if (millis() - lastHb >= 450) {
+    lastHb = millis();
+    const uint8_t hb = 0x48;
+    notifyChar->setValue(&hb, 1);
+    notifyChar->notify();
   }
   delay(2);
 }

@@ -11,6 +11,9 @@ import UIKit
 final class L2CAPSpike: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate, StreamDelegate {
     static let psm: CBL2CAPPSM = 150
     static let serviceUUID = CBUUID(string: "dcbc7255-1e9e-49a0-a360-b0430b6c6905")
+    /// Round-done (0xAC + u32 ms) and a 450 ms heartbeat (0x48), as GATT notifies: those wake a suspended
+    /// app; data on the L2CAP channel does not (build 133: rounds stopped while the phone was locked).
+    static let notifyUUID = CBUUID(string: "a3c87500-8ed3-4bdf-8a39-a01bebede295")
     static let roundBytes = 30_000
     static let rounds = 150  // ~60 s: long enough to outlast the few seconds iOS gives a freshly closed app
 
@@ -28,6 +31,7 @@ final class L2CAPSpike: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var inBuf = [UInt8]()
     private var fgKBs = [Double]()
     private var bgKBs = [Double]()
+    private var heartbeats = 0
 
     func start() {
         guard !running else { return }
@@ -90,8 +94,40 @@ final class L2CAPSpike: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
-        say("connected, opening L2CAP PSM \(Self.psm)")
+        say("connected, subscribing to the board's notifies")
+        p.discoverServices([Self.serviceUUID])
+    }
+
+    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard let svc = p.services?.first(where: { $0.uuid == Self.serviceUUID }) else {
+            say("service not found: \(error?.localizedDescription ?? "?")")
+            return
+        }
+        p.discoverCharacteristics([Self.notifyUUID], for: svc)
+    }
+
+    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor svc: CBService, error: Error?) {
+        guard let ch = svc.characteristics?.first(where: { $0.uuid == Self.notifyUUID }) else {
+            say("notify characteristic not found (old spike firmware?)")
+            return
+        }
+        p.setNotifyValue(true, for: ch)
+        say("subscribed, opening L2CAP PSM \(Self.psm)")
         p.openL2CAPChannel(Self.psm)
+    }
+
+    /// Board notifies: round done, or the heartbeat. Each one runs a suspended app for a moment, so also
+    /// hand iOS more of the round here.
+    func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
+        guard let v = ch.value, let first = v.first else { return }
+        if first == 0xAC, v.count >= 5 {
+            let b = [UInt8](v)
+            let boardMs = UInt32(b[1]) | UInt32(b[2]) << 8 | UInt32(b[3]) << 16 | UInt32(b[4]) << 24
+            roundFinished(boardMs: Int(boardMs))
+        } else {
+            heartbeats += 1
+            pump()
+        }
     }
 
     func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
@@ -170,11 +206,7 @@ final class L2CAPSpike: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 if n <= 0 { break }
                 inBuf += buf[0..<n]
             }
-            while inBuf.count >= 5, inBuf[0] == 0xAC {
-                let boardMs = UInt32(inBuf[1]) | UInt32(inBuf[2]) << 8 | UInt32(inBuf[3]) << 16 | UInt32(inBuf[4]) << 24
-                inBuf.removeFirst(5)
-                roundFinished(boardMs: Int(boardMs))
-            }
+            inBuf.removeAll()  // the board answers by notify now
         case .errorOccurred:
             say("stream error: \(s.streamError?.localizedDescription ?? "?")")
         case .endEncountered:
