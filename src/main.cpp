@@ -196,6 +196,26 @@ NimBLECharacteristic* pImageChar = nullptr;
 NimBLECharacteristic* pMsgChar = nullptr;
 NimBLECharacteristic* pBrightnessChar = nullptr;
 
+// Sends the characteristic's current value as one notify, with that value's own bytes. NimBLE's
+// argument-less notify() reads the value only when it gets a buffer, so a burst (the stats reply sends ~14
+// `CAPS:` lines in a row) collapsed into its last line when buffers ran out: `CAPS:jpeg` was lost and every
+// new song went raw (first NimBLE flash, 2026-12-04). Out of buffers, loop() waits for the radio to free one
+// (up to ~50 ms); the NimBLE host task never waits (it is the task that frees them) and drops instead.
+static TaskHandle_t loopTaskHandle = nullptr;
+static volatile uint32_t bleNotifyDrops = 0;
+static bool bleNotify(NimBLECharacteristic* c) {
+  if (!c) return false;
+  const NimBLEAttValue v = c->getValue();
+  for (int tries = 0;; tries++) {
+    if (c->notify(v.data(), v.size())) return true;
+    if (tries >= 25 || xTaskGetCurrentTaskHandle() != loopTaskHandle) {
+      bleNotifyDrops++;
+      return false;
+    }
+    delay(2);
+  }
+}
+
 // Set from BLE callbacks (flag only); loop() turns it into the red status-LED blink.
 volatile bool ledErrorPending = false;
 
@@ -204,12 +224,12 @@ static void notifyImageTransferRejected(const char* utf8message) {
   ledErrorPending = true;
   if (pMsgChar) {
     pMsgChar->setValue(utf8message);
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
   }
   if (pImageChar) {
     uint8_t b = 0x02;
     pImageChar->setValue(&b, 1);
-    pImageChar->notify();
+    bleNotify(pImageChar);
   }
 }
 
@@ -465,7 +485,7 @@ static void publishLink() {
   Serial.printf("BLE link: %s\n", line + 5);
   if (deviceConnected && pMsgChar) {
     pMsgChar->setValue(line);
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
   }
 }
 
@@ -480,11 +500,11 @@ class MyServerCallbacks: public NimBLEServerCallbacks {
         // this value after subscribing instead of relying on the notify below.
         uint8_t ready = 0x01;
         pStatusChar->setValue(&ready, 1);
-        pStatusChar->notify();
+        bleNotify(pStatusChar);
 
         // Send READY message (best-effort; reaches clients that subscribe quickly)
         pMsgChar->setValue("READY");
-        pMsgChar->notify();
+        bleNotify(pMsgChar);
         Serial.println("BLE: Sent READY signal");
         // Display drawing is deferred to loop() — the NimBLE host task stack is small.
 
@@ -1322,7 +1342,7 @@ static void announceTransitionStart(int drawn, uint32_t seed, bool oldBlack, flo
   snprintf(msg, sizeof(msg), "TRANSITION_START:%d:%lu:%u:%d:%u", drawn, (unsigned long)seed,
            expected, oldBlack ? 1 : 0, (unsigned)(speed * 100.0f + 0.5f));
   pMsgChar->setValue(msg);
-  pMsgChar->notify();
+  bleNotify(pMsgChar);
 }
 
 // Draw `buffer` (the new cover) with transition `t`. Frame-composed transitions read the old
@@ -1493,7 +1513,7 @@ static String drawWithoutTransition(uint16_t* buffer, int width, int height) {
     char msg[48];
     snprintf(msg, sizeof(msg), "TRANSITION_START:%d:0:0:%d", TRANSITION_NONE_INDEX, oldBlack ? 1 : 0);
     pMsgChar->setValue(msg);
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
   }
   ledApplyDrawStart();
   gfx->draw16bitRGBBitmap(0, 0, buffer, width, height);
@@ -1693,6 +1713,7 @@ void setupBLE() {
 }
 
 void setup() {
+  loopTaskHandle = xTaskGetCurrentTaskHandle();  // setup() and loop() share Arduino's loop task
   // Initialize SD card (REQUIRED for caching)
   pinMode(SD_CS, OUTPUT);
 
@@ -2341,7 +2362,7 @@ static uint32_t countCacheBinFiles() {
 void publishCacheCount() {
   String msg = "CACHE_COUNT:" + String((unsigned long)countCacheBinFiles());
   pMsgChar->setValue(msg.c_str());
-  pMsgChar->notify();
+  bleNotify(pMsgChar);
   Serial.printf("BLE: %s\n", msg.c_str());
 }
 
@@ -2351,7 +2372,7 @@ void publishCacheStats() {
                ",recoveries=" + String((unsigned long)cacheRecoveries) +
                ",ver=" + String((unsigned long)CACHE_KEY_VERSION);
   pMsgChar->setValue(msg.c_str());
-  pMsgChar->notify();
+  bleNotify(pMsgChar);
   Serial.printf("BLE: %s\n", msg.c_str());
 }
 
@@ -2696,7 +2717,7 @@ static void ledUpdate() {
 static void notifyDrawn() {
   if (!pMsgChar || !deviceConnected) return;
   pMsgChar->setValue("DRAWN");
-  pMsgChar->notify();
+  bleNotify(pMsgChar);
 }
 
 static void ledSetMode(LedMode m) {
@@ -3154,7 +3175,7 @@ void loop() {
       char msg[20];
       snprintf(msg, sizeof(msg), "RX:%lu", (unsigned long)got);
       pMsgChar->setValue(msg);
-      pMsgChar->notify();
+      bleNotify(pMsgChar);
     }
   }
 
@@ -3185,6 +3206,15 @@ void loop() {
     Serial.printf("BLE: PHY tx=%uM rx=%uM (status %u)\n", (unsigned)phyTx, (unsigned)phyRx, (unsigned)phyStatus);
     if (phyStatus == 0) linkPhy = phyTx;
     publishLink();
+  }
+
+  {
+    static uint32_t dropsLogged = 0;
+    const uint32_t drops = bleNotifyDrops;
+    if (drops != dropsLogged) {
+      dropsLogged = drops;
+      Serial.printf("BLE: WARNING %lu notifies dropped (no free buffer)\n", (unsigned long)drops);
+    }
   }
 
   if (mtuUpdatePending) {
@@ -3241,55 +3271,55 @@ void loop() {
     // Sent before CACHE_COUNT, which the app awaits right after connecting.
     if (rxPacked && inflator) {
       pMsgChar->setValue("CAPS:deflate");
-      pMsgChar->notify();
+      bleNotify(pMsgChar);
     }
     // BLE_PROTOCOL 1.27: the board takes 10-byte headers with format 0x02 (JPEG; decoded + dithered here).
     if (rxPacked && jpegRGB && jpegWork) {
       pMsgChar->setValue("CAPS:jpeg");
-      pMsgChar->notify();
+      bleNotify(pMsgChar);
     }
     // BLE_PROTOCOL 1.12: the board understands the enabled-transitions mask and the 0xFD display-only
     // header byte, and announces TRANSITION:<name> after fresh draws too.
     pMsgChar->setValue("CAPS:transitions");
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
     // BLE_PROTOCOL 1.14: the board understands the transition-speeds write and appends the speed
     // to TRANSITION_START.
     pMsgChar->setValue("CAPS:speeds");
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
     // BLE_PROTOCOL 1.15: transitions 52-116 exist, the mask is 128 bits and the speeds write may
     // carry 117 slots.
     pMsgChar->setValue("CAPS:t128");
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
     // BLE_PROTOCOL 1.16: the board takes the one-shot next-draw transition write.
     pMsgChar->setValue("CAPS:next");
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
     // BLE_PROTOCOL 1.17: the board takes the new-song cache check (orange LED).
     pMsgChar->setValue("CAPS:newsong");
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
     // BLE_PROTOCOL 1.19: ffe6 takes [level, style, loading colour] (consumer / developer lights).
     pMsgChar->setValue("CAPS:lights");
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
     // BLE_PROTOCOL 1.25: the board takes 16-byte "ANIM" headers (GIFs, kept in PSRAM).
     if (animFrames && animPacked) {
       pMsgChar->setValue("CAPS:anim");
-      pMsgChar->notify();
+      bleNotify(pMsgChar);
       // BLE_PROTOCOL 1.26: the last GIF can be shown again from memory (replay write).
       pMsgChar->setValue("CAPS:replay");
-      pMsgChar->notify();
+      bleNotify(pMsgChar);
       // BLE_PROTOCOL 1.27: "ANIM" headers may carry format 0x02 (JPEG frames, decoded + dithered here).
       if (jpegRGB && jpegWork) {
         pMsgChar->setValue("CAPS:animjpeg");
-        pMsgChar->notify();
+        bleNotify(pMsgChar);
         // BLE_PROTOCOL 1.28: delta GIFs (format 0x03) and the SD GIF cache (ANIM_CACHE_MAGIC).
         pMsgChar->setValue("CAPS:animdelta");
-        pMsgChar->notify();
+        bleNotify(pMsgChar);
         pMsgChar->setValue("CAPS:animcache");
-        pMsgChar->notify();
+        bleNotify(pMsgChar);
       }
     }
     // BLE_PROTOCOL 1.29: "RX:<bytes>" progress notifies during transfers (wake a backgrounded app).
     pMsgChar->setValue("CAPS:rxcredit");
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
     publishLink();
     publishCacheCount();
     publishCacheStats();
@@ -3302,12 +3332,12 @@ void loop() {
     clearGifCache();
     String msg = "CACHE_CLEARED";
     pMsgChar->setValue(msg.c_str());
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
     publishCacheCount();
     unsigned long clearElapsed = millis() - clearStart;
     String timing = "CACHE_CLEAR_MS:" + String((unsigned long)clearElapsed);
     pMsgChar->setValue(timing.c_str());
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
     Serial.println("BLE: CACHE_CLEARED");
   }
 
@@ -3342,7 +3372,7 @@ void loop() {
       Serial.printf("BLE: Prefetch probe — %s\n", have ? "already cached" : "not cached");
       uint8_t response = have ? 0x01 : 0x00;
       pCacheChar->setValue(&response, 1);
-      pCacheChar->notify();
+      bleNotify(pCacheChar);
     } else {
 
     animStop();  // a cover is coming (hit now, or a transfer after the miss)
@@ -3394,29 +3424,29 @@ void loop() {
         Serial.printf("⚡ Cache hit total: %lums (display: %lums)\n", totalTime, displayTime);
         String hitTiming = "CACHE_HIT_MS:" + String((unsigned long)totalTime);
         pMsgChar->setValue(hitTiming.c_str());
-        pMsgChar->notify();
+        bleNotify(pMsgChar);
 
         // Send transition name FIRST (before cache response)
         // This ensures Python receives it before printing the cache hit message
         String transitionMsg = "TRANSITION:" + transitionName;
         pMsgChar->setValue(transitionMsg.c_str());
-        pMsgChar->notify();
+        bleNotify(pMsgChar);
         delay(10);  // Small delay to ensure message is sent before cache response
 
         // Authoritative cache-hit render confirmation for app-side reliability.
         pMsgChar->setValue("CACHE_RENDERED");
-        pMsgChar->notify();
+        bleNotify(pMsgChar);
         delay(5);
 
         // Notify CACHED response AFTER drawing completes
         // This prevents Python from sending new data while we're still drawing
         uint8_t response = 0x01;
         pCacheChar->setValue(&response, 1);
-        pCacheChar->notify();
+        bleNotify(pCacheChar);
 
         // Send SUCCESS message
         pMsgChar->setValue("SUCCESS");
-        pMsgChar->notify();
+        bleNotify(pMsgChar);
       } else {
         ledAtDrawStart = LED_OFF;
         Serial.println("ERROR: Cache load failed — reporting miss so the client sends fresh");
@@ -3424,19 +3454,19 @@ void loop() {
         // reply it times out instead of falling back to a normal transfer.
         uint8_t response = 0x00;
         pCacheChar->setValue(&response, 1);
-        pCacheChar->notify();
+        bleNotify(pCacheChar);
         ledSetMode(LED_WAITING);  // orange with the miss reply; a fresh transfer follows
       }
     } else {
       Serial.println("BLE: Cache MISS");
       String missTiming = "CACHE_MISS_MS:" + String((unsigned long)cacheCheckMs);
       pMsgChar->setValue(missTiming.c_str());
-      pMsgChar->notify();
+      bleNotify(pMsgChar);
 
       // Notify: NEED (0x00)
       uint8_t response = 0x00;
       pCacheChar->setValue(&response, 1);
-      pCacheChar->notify();
+      bleNotify(pCacheChar);
       ledSetMode(LED_WAITING);  // orange with the reply, while the phone downloads + converts the cover
     }
     }  // not a probe
@@ -3475,12 +3505,12 @@ void loop() {
       animNextAt = millis() + animDelayMs(0);
       String msg = "TRANSITION:" + transitionName;
       pMsgChar->setValue(msg.c_str());
-      pMsgChar->notify();
+      bleNotify(pMsgChar);
       delay(5);
     }
     uint8_t response = held ? 0x01 : 0x00;
     pCacheChar->setValue(&response, 1);
-    pCacheChar->notify();
+    bleNotify(pCacheChar);
   }
 
   // 1.28: a GIF by key: from memory if it's the one held, else from the SD GIF cache; a miss arms the save
@@ -3534,7 +3564,7 @@ void loop() {
       Serial.printf("BLE: GIF lookup — shown from %s in %lums\n", where, millis() - lookupStart);
       String msg = "TRANSITION:" + transitionName;
       pMsgChar->setValue(msg.c_str());
-      pMsgChar->notify();
+      bleNotify(pMsgChar);
       delay(5);
     } else {
       Serial.println("BLE: GIF lookup — not here, the app will send it (saving it when it comes)");
@@ -3544,7 +3574,7 @@ void loop() {
     }
     uint8_t response = where ? 0x01 : 0x00;
     pCacheChar->setValue(&response, 1);
-    pCacheChar->notify();
+    bleNotify(pCacheChar);
   }
 
   // Handle image transfer complete (triggered by lightweight callback)
@@ -3581,13 +3611,13 @@ void loop() {
         }
         String msg = "TRANSITION:" + transitionName;
         pMsgChar->setValue(msg.c_str());
-        pMsgChar->notify();
+        bleNotify(pMsgChar);
         delay(5);
         uint8_t success = 0x01;
         pImageChar->setValue(&success, 1);
-        pImageChar->notify();
+        bleNotify(pImageChar);
         pMsgChar->setValue("SUCCESS");
-        pMsgChar->notify();
+        bleNotify(pMsgChar);
       }
     } else {
 
@@ -3628,7 +3658,7 @@ void loop() {
       // cache-hit render in the app, and a late one could be credited to the next real song.
       uint8_t success = 0x01;
       pImageChar->setValue(&success, 1);
-      pImageChar->notify();
+      bleNotify(pImageChar);
       completedImageBytes = 0;
     } else {
 
@@ -3668,7 +3698,7 @@ void loop() {
     // 1.12: tell the app which transition just ran (cache hits already do), before the ACK.
     String freshTransitionMsg = "TRANSITION:" + transitionName;
     pMsgChar->setValue(freshTransitionMsg.c_str());
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
     delay(5);
 
     Serial.printf("⚡ Processing: %s draw %lums, save %lums\n", transitionName.c_str(), displayTime, saveTime);
@@ -3678,10 +3708,10 @@ void loop() {
     Serial.println("BLE: Signaling SUCCESS (post-processing — safe for next transfer)");
     uint8_t success = 0x01;
     pImageChar->setValue(&success, 1);
-    pImageChar->notify();
+    bleNotify(pImageChar);
 
     pMsgChar->setValue("SUCCESS");
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
 
     completedImageBytes = 0;
     }  // not store-only
@@ -3787,7 +3817,7 @@ void loop() {
   if (deviceConnected && millis() - lastHeartbeatMs >= HEARTBEAT_INTERVAL_MS) {
     lastHeartbeatMs = millis();
     pMsgChar->setValue("HB");
-    pMsgChar->notify();
+    bleNotify(pMsgChar);
   }
 
   // Small delay to prevent tight loop

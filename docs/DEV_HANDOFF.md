@@ -12,6 +12,12 @@ Last updated: 2026-12-04
   logged as they happen (`BLE: MTU now …`), and boot prints the board's Bluetooth address. 14.5 KB less RAM,
   396 KB less flash. Phase 2 (images over L2CAP, BLE 1.30) waits for this to pass on the device. Script:
   `docs/VALIDATION_CHECKLIST.md` "NimBLE port".
+  First flash (same day): the current app connected by itself (15 ms, 2M, DLE 251, MTU 293) but every new song
+  went raw: NimBLE's argument-less `notify()` reads the value only when a buffer is free, so the stats reply's
+  burst of `CAPS:` lines collapsed and `CAPS:jpeg` was lost. Now every notify goes through `bleNotify()` (sends
+  that value's own bytes; loop() retries up to ~50 ms, the host task never waits) and NimBLE has 48 buffers
+  instead of 12. Second flash: JPEG covers again, no dropped notifies. One `Cache write failed image=65536` in
+  9 saves (save code unchanged; watch whether it repeats).
 - **2026-12-04, `feat/jpeg-transfer` (BLE 1.29, awaiting CI and device test):** background sends. The board
   notifies `RX:<bytes>` every 2 KB of a transfer (`CAPS:rxcredit`, from `loop()`); a backgrounded app wakes on
   each and refills iOS's write-without-response queue instead of paying one replied write per round
