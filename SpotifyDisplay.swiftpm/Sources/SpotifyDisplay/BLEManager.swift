@@ -157,6 +157,13 @@ final class BLEManager: NSObject, ObservableObject {
     private var lastDrawRequest: DrawRequest?
     /// Bumped per draw request; a late cache-hit conversion only sets `boardFrame` if none came after.
     private var drawRequestGen: UInt64 = 0
+    /// Bumped per `TRANSITION_START`: what the board shows is the frame of the newest one.
+    private var transitionStartGen: UInt64 = 0
+    /// The newest transition was a cache hit whose picture is still being converted: the board shows
+    /// that picture, not `boardFrame`, so the next transition's old frame must wait for it. (Before, a
+    /// quick skip dropped the late picture and the app's next transition started from the cover before,
+    /// flashing an old song.) Cleared when it lands.
+    private var boardFrameTask: Task<Data?, Never>?
     /// Cache-key sources of covers stored ahead of time this session (prefetch). A later cache hit on
     /// one of them is a song the person has not seen yet: the pop-up says "new", not "cache".
     private var prefetchedKeySources: Set<String> = SavedAhead.load() {
@@ -912,9 +919,15 @@ final class BLEManager: NSObject, ObservableObject {
                     // Back from a photo to the same song: its cover is already here, no download wait.
                     currentAlbumArt = behind.art
                 } else {
+                    let tGenAtHit = transitionStartGen
                     Task { @MainActor in
-                        // Skip if a newer track started meanwhile: its art must not be replaced by ours.
-                        if let data = try? await previewDownload.value, self.sendStageGen == myStageGen {
+                        guard let data = try? await previewDownload.value else { return }
+                        // The board shows this cover until its next transition starts, so the app shows it
+                        // too, even after a skip. (Dropping it whenever a newer track had started left the
+                        // app on the song before, which then flashed before the next cover.) Not while a
+                        // fresh send holds its own picture as `currentAlbumArt`.
+                        if self.sendStageGen == myStageGen
+                            || (self.transitionStartGen == tGenAtHit && self.sendStage != .preparingFresh) {
                             self.currentAlbumArt = data
                         }
                     }
@@ -1497,6 +1510,8 @@ final class BLEManager: NSObject, ObservableObject {
         photoHoldIsStartup = false
         // Waiting screen: nothing of ours is on the panel any more.
         boardFrame = nil
+        boardFrameTask = nil
+        transitionStartGen &+= 1
         lastDrawRequest = nil
         drawRequestGen &+= 1
         transitionStart = nil
@@ -1731,23 +1746,34 @@ final class BLEManager: NSObject, ObservableObject {
             return
         }
         let old: Data? = event.oldBlack ? nil : boardFrame
+        // The board's current picture is a cache hit's that is still converting: wait for it below.
+        let oldTask: Task<Data?, Never>? = event.oldBlack ? nil : boardFrameTask
         let request = lastDrawRequest
         lastDrawRequest = nil  // one request, one draw
-        let gen = drawRequestGen
+        transitionStartGen &+= 1
+        let tGen = transitionStartGen
         switch request {
         case .image(let frame)?:
             event.newFrame = frame
             boardFrame = frame
+            boardFrameTask = nil
         case .cacheCheck(let frameTask)?:
             // Hit: the cover is still downloading / converting; hand it over when ready.
+            boardFrameTask = frameTask
             let id = event.id
             let received = event.received
             Task { @MainActor in
-                guard let frame = await frameTask.value else { return }
+                let frame = await frameTask.value
+                // This transition is still the board's newest: its picture is what the board shows,
+                // even if the app has since asked for another song (that one hasn't started drawing).
+                if self.transitionStartGen == tGen {
+                    if let frame { self.boardFrame = frame }
+                    self.boardFrameTask = nil
+                }
+                guard let frame else { return }
                 // Usually 0 now (FrameCache); anything larger is how late the mirror starts.
                 let lateMs = Int(Date().timeIntervalSince(received) * 1000)
                 if lateMs > 30 { self.log("mirror  cover frame ready \(lateMs) ms after the board started", kind: .info) }
-                if self.drawRequestGen == gen { self.boardFrame = frame }
                 if self.transitionStart?.id == id {
                     self.transitionStart?.newFrame = frame
                     self.mirror.provideFrame(frame, for: id)
@@ -1769,7 +1795,17 @@ final class BLEManager: NSObject, ObservableObject {
             applyTransitionPrefs(beforeCaps: true)
         }
         transitionStart = event
-        mirror.begin(event, old: old)
+        if let oldTask {
+            mirror.begin(event, old: nil, oldLater: true)
+            let id = event.id
+            let fallback = old
+            Task { @MainActor in
+                let previous = await oldTask.value
+                self.mirror.provideOld(previous ?? fallback, for: id)
+            }
+        } else {
+            mirror.begin(event, old: old)
+        }
     }
 
     private func onCharacteristicsReady() async {

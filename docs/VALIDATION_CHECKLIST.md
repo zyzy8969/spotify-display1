@@ -29,6 +29,8 @@ Flash the firmware and install the CI build from the same branch. Keep `pio devi
 - [ ] A starred video GIF from before this build still sends (deflated); a new one sends as JPEG.
 - [ ] Old covers already on the SD card still load as cache hits.
 - [ ] Rapid skip x10 and disconnect mid-transfer: no half frames, no stuck "Sending…".
+- [ ] App cover on quick skips (songs already on the card, and new ones): it never flashes a cover from an
+      earlier song before the new one; it always matches what the keychain shows.
 
 ## BLE transfer + track switching
 

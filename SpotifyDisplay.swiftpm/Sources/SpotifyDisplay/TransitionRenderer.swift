@@ -478,25 +478,47 @@ final class TransitionMirror: ObservableObject {
 
     private var pendingOld: Data?
     private var pendingSeed: UInt32 = 0
+    /// The old frame is still being worked out (the previous cover was a cache hit whose picture is
+    /// not converted yet); the new frame waits here until `provideOld`.
+    private var oldPending = false
+    private var waitingNew: Data?
 
     private init() {}
 
-    /// The board is starting a transition. `old` = its previous frame (nil = black).
-    func begin(_ event: TransitionStartEvent, old: Data?) {
+    /// The board is starting a transition. `old` = its previous frame (nil = black). `oldLater`: the
+    /// previous frame is not known yet and comes through `provideOld` (rendering waits for it).
+    func begin(_ event: TransitionStartEvent, old: Data?, oldLater: Bool = false) {
         boardAnnouncesStart = true
         playback = Playback(id: event.id, index: event.index, start: event.received,
                             expected: Double(event.expectedMs) / 1000,
                             speed: Double(event.speedPercent) / 100, rendered: nil)
         pendingOld = old
         pendingSeed = event.seed
+        oldPending = oldLater
+        waitingNew = nil
         if let frame = event.newFrame {
             provideFrame(frame, for: event.id)
+        }
+    }
+
+    /// The previous frame for a playback begun with `oldLater` (nil = black).
+    func provideOld(_ old: Data?, for id: UUID) {
+        guard let pb = playback, pb.id == id, oldPending else { return }
+        pendingOld = old
+        oldPending = false
+        if let frame = waitingNew {
+            waitingNew = nil
+            provideFrame(frame, for: id)
         }
     }
 
     /// The frame the board is drawing, once known. Renders it with the shared core off the main thread.
     func provideFrame(_ frame: Data, for id: UUID) {
         guard let pb = playback, pb.id == id, pb.rendered == nil else { return }
+        if oldPending {
+            waitingNew = frame
+            return
+        }
         let old = pendingOld
         let seed = pendingSeed
         let index = pb.index
@@ -523,6 +545,8 @@ final class TransitionMirror: ObservableObject {
     func reset() {
         playback = nil
         pendingOld = nil
+        oldPending = false
+        waitingNew = nil
         boardAnnouncesStart = false
     }
 }
