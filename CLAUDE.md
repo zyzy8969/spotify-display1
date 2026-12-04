@@ -17,7 +17,7 @@ listening as album art. Three cooperating parts:
 
 GIFs (BLE 1.25, 2026-11-24): GIPHY search or 4 s of one video on the Photos page's GIFs tab (nothing saved;
 frames stretched to square), 120x120 frames held in PSRAM and looped by `animTick()` in `loop()`. Since BLE 1.31
-(`CAPS:anim240`) new GIFs are 240x240, up to 15 s (180 frames at 12 fps): the board keeps only their JPEGs
+(`CAPS:anim240`) new GIFs are 240x240, up to 15 s (192 frames: 15 fps up to 12.8 s): the board keeps only their JPEGs
 (`ANIM_MAX_PACKED`, 4.5 MiB) and decodes each frame as it plays (`animStream`); saved 120 px GIFs still work.
 Since BLE 1.27 each frame goes over the air as a JPEG and the board decodes and Bayer-dithers it (`tx_dither_bayer`).
 Since BLE 1.28 frames after the first carry only the changed rectangle (format 0x03, `tx_dither_bayer_rect`), and
@@ -111,7 +111,7 @@ Copy `env.example` to `.env` for `SPOTIFY_CLIENT_ID`/`SECRET`. `.env` is gitigno
 ### Data flow
 
 Spotify Web API (poll ~1 Hz) → art URL → download JPEG → `ImageProcessor` resize (native colour, no grade)/
-JPEG at 0.95 (BLE_PROTOCOL 1.27; 0.88 until 2026-12-04; GIF frames 0.90) → app decodes it and dithers with the shared core's `tx_dither_atkinson`
+JPEG at 0.95 (BLE_PROTOCOL 1.27; 0.88 until 2026-12-04; GIF frames 0.80) → app decodes it and dithers with the shared core's `tx_dither_atkinson`
 (the mirror frame) → BLE cache-key probe → hit: firmware renders from SD; miss: send the JPEG if the board
 sent `CAPS:jpeg`, else raw-DEFLATE the frame if it sent `CAPS:deflate` (1.11), else raw → chunked BLE
 image write → (nothing drawn until complete) → firmware decodes (ROM TJpgDec → `jpegRGB` → Atkinson →

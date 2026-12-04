@@ -11,8 +11,9 @@ import TransitionsCore
 struct KeychainAnimation {
     /// The size new GIFs are made at. A saved GIF keeps its own (`side`).
     static let newSide = 240
-    /// 15 s of video at 12 fps (1.31; was 72 at 120 px, what fit the board's 2 MiB of decoded frames).
-    static let maxFrames = 180
+    /// The board's frame cap (ANIM_MAX_FRAMES, 1.31): 12.8 s of video at 15 fps, a 15 s clip at ~12.8 fps
+    /// (was 72 at 120 px, what fit the board's 2 MiB of decoded frames).
+    static let maxFrames = 192
     /// The board's limit for a deflated or 120 px transfer (ANIM_MAX_RAW).
     static let maxPackedBytes = 2 * 1024 * 1024
     /// The board's limit for a 240 px JPEG GIF (ANIM_MAX_PACKED, 1.31): it keeps only the JPEGs.
@@ -257,11 +258,13 @@ enum AnimationPrep {
         let ms: Int
     }
 
-    /// GIF frames' JPEG quality: 0.90 (2026-12-04; was the covers' 0.88). Covers went to 0.95, but a 15 s
-    /// 240 px GIF must fit the board's 4.5 MiB (ANIM_MAX_PACKED).
-    static let gifJPEGQuality: CGFloat = 0.90
+    /// GIF frames' JPEG quality: 0.80 (owner 2026-12-04: "a little lower quality but more fps"; was 0.90).
+    /// About a third smaller than 0.90, so a busy 15 s 240 px GIF fits the board's 4.5 MiB (ANIM_MAX_PACKED),
+    /// and a little quicker for the board to decode.
+    static let gifJPEGQuality: CGFloat = 0.80
 
-    static let videoFPS = 12.0
+    /// 15 fps since 2026-12-04 (was 12; owner chose more fps).
+    static let videoFPS = 15.0
     /// Longest video clip (owner's choice 2026-11-24). The iOS trimmer caps the clip at this.
     static let videoMaxSeconds = 15.0
 
@@ -317,7 +320,7 @@ enum AnimationPrep {
     }
 
     /// The whole (already trimmed) video, at most `videoMaxSeconds`, as evenly spaced frames: up to
-    /// `videoFPS`, fewer for a long clip so it fits `maxFrames` (15 s at 12 fps since 1.31).
+    /// `videoFPS`, fewer for a long clip so it fits `maxFrames` (15 fps up to 12.8 s; a 15 s clip at ~12.8 fps).
     /// `progress` gets 0...1 as frames are read. Nil when cancelled or unreadable.
     static func fromVideo(url: URL,
                           progress: @escaping @Sendable (Double) -> Void = { _ in }) async -> KeychainAnimation? {

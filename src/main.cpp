@@ -102,7 +102,7 @@ static uint16_t* composeBuffer = nullptr;
 // board never says CAPS:anim.
 #define ANIM_MAGIC 0x4D494E41u  // "ANIM" as bytes
 #define ANIM_HEADER_LEN 16
-#define ANIM_MAX_FRAMES 192  // 1.31: 15 s at 12 fps (180) plus room; was 96
+#define ANIM_MAX_FRAMES 192  // 1.31: 12.8 s at 15 fps (the app's cap); was 96
 #define ANIM_MAX_RAW (2u * 1024u * 1024u)
 // BLE_PROTOCOL 1.31: full-size (240x240) JPEG GIFs, up to 15 s (owner, 2026-12-04). 180 decoded frames would
 // be 20 MB, so these keep only their JPEGs (animPacked, this big) and decode each frame as it plays, one frame

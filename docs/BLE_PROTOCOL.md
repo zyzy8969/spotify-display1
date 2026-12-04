@@ -10,10 +10,11 @@ Additive.
   and format 0x02 / 0x03 (JPEG, JPEG delta) of up to **192 frames** and up to **4,718,592 packed bytes**
   (ANIM_MAX_PACKED, 4.5 MiB). The header's raw size stays `count * 2 + count * 240 * 240 * 2` (no longer
   capped at 2 MiB for these). The board keeps only the JPEGs and decodes each frame as it plays, in order,
-  one frame ahead; a frame that changes everywhere takes ~90 ms, so such GIFs may play a little under 12 fps.
+  one frame ahead; a frame that changes everywhere takes ~90 ms, so busy GIFs may play under the app's 15 fps.
 - 120 px GIFs and deflate GIFs keep the 1.25-1.28 limits (2 MiB decoded). A side-240 deflate GIF is still
   limited to 2 MiB raw (about 17 frames). ANIM_MAX_FRAMES is 192 for every format.
-- iOS: new GIFs are 240x240 (GIPHY and video), up to 180 frames (15 s at 12 fps), frame JPEGs at quality 0.90.
+- iOS: new GIFs are 240x240 (GIPHY and video), up to 192 frames (videos at 15 fps: 12.8 s, a 15 s clip at
+  ~12.8 fps), frame JPEGs at quality 0.80.
   They are sent only to a board that said `CAPS:anim240` (else an error asks for the new firmware). GIFs saved
   before stay 120 px and go as before. Saved 240 px video GIFs keep only their delta JPEGs on the phone.
 - Covers' JPEG quality is now 0.95 (was 0.88; app only, the board reads any baseline JPEG).

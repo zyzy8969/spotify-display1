@@ -5,7 +5,8 @@ Last updated: 2026-12-04
 ## What was committed
 
 - **2026-12-04, `feat/l2cap` (BLE 1.31, awaiting CI and device test):** full-size GIFs. New GIFs are 240x240,
-  up to 180 frames (15 s at 12 fps; owner chose 15 s), frame JPEGs at 0.90. Board: `CAPS:anim240`, animPacked
+  up to 192 frames (owner chose 15 s; then "0.80 + 15 fps": videos at 15 fps, so 12.8 s full rate, a 15 s clip
+  at ~12.8 fps), frame JPEGs at 0.80. Board: `CAPS:anim240`, animPacked
   4.5 MiB (`ANIM_MAX_PACKED`), ANIM_MAX_FRAMES 192; 240 px JPEG GIFs are "streamed": decoded in order into one
   slot, one frame ahead (`animStream`, `animSlotFrame`), held still while a new GIF overwrites their JPEGs.
   App: `KeychainAnimation.side` is per GIF (old saved 120 px GIFs still work), 240 GIFs only to `anim240` boards,
