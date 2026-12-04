@@ -12,7 +12,7 @@ final class L2CAPSpike: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     static let psm: CBL2CAPPSM = 150
     static let serviceUUID = CBUUID(string: "dcbc7255-1e9e-49a0-a360-b0430b6c6905")
     static let roundBytes = 30_000
-    static let rounds = 40
+    static let rounds = 150  // ~60 s: long enough to outlast the few seconds iOS gives a freshly closed app
 
     @Published private(set) var lines: [String] = []
     @Published private(set) var running = false
