@@ -3613,6 +3613,38 @@ void loop() {
   animTick();
   animSaveStep();
 
+  // The cache's missing subfolders, made while idle (2026-12-04). Making a folder clears a whole cluster on
+  // the card: ~540 ms (owner's serial log: every save into a new folder 655-670 ms, into an existing one
+  // 120 ms), and that sat in front of each new song's ACK. One mkdir at most every second, only after 3 s
+  // with nothing going on; a cache check arriving meanwhile waits at most one mkdir. ~2.5 min once per card.
+  {
+    static unsigned long lastBusyMs = 0, lastMkdirMs = 0;
+    static int nextShard = 0;
+    static int madeIdle = 0;
+    const bool busy = imageState != WAITING_FOR_SIZE || imageTransferComplete || cacheCheckPending ||
+                      animCacheQueryPending || animReplayPending || animActive || animSaving;
+    if (busy) {
+      lastBusyMs = millis();
+    } else if (nextShard < 256 && millis() - lastBusyMs > 3000 && millis() - lastMkdirMs > 1000) {
+      lastMkdirMs = millis();
+      while (nextShard < 256 && (cacheShardMade[nextShard >> 3] & (1 << (nextShard & 7)))) nextShard++;
+      if (nextShard < 256) {
+        char path[12];
+        snprintf(path, sizeof(path), "/cache/%02X", nextShard);
+        const unsigned long t0 = millis();
+        SD.mkdir(path);
+        cacheShardMade[nextShard >> 3] |= 1 << (nextShard & 7);  // never retried: a save makes it if it failed
+        madeIdle++;
+        if (madeIdle <= 3 || madeIdle % 32 == 0) {
+          Serial.printf("Cache: made subfolder %s while idle (%lums, %d so far)\n", path + 7, millis() - t0, madeIdle);
+        }
+        nextShard++;
+      } else if (madeIdle) {
+        Serial.printf("Cache: all 256 subfolders exist (%d made while idle)\n", madeIdle);
+      }
+    }
+  }
+
   // Handle BLE connection state changes
   if (!deviceConnected && oldDeviceConnected) {
     // Client just disconnected
