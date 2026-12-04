@@ -133,6 +133,8 @@ final class BLEManager: NSObject, ObservableObject {
     private var imageWriteAcksPending = 0
     /// Chunks of this transfer sent with response because the app was in the background.
     private var ackedWrites = 0
+    /// Chunks of this transfer sent without response in background rounds.
+    private var fastWrites = 0
     /// Writes with response handed to iOS at once in the background (~9 KB at 290 B, about a second on air).
     private static let backgroundBatchWrites = 32
     private var boardIdleGen: UInt64 = 0
@@ -1212,6 +1214,7 @@ final class BLEManager: NSObject, ObservableObject {
         drainWaits = 0
         drainFallbacks = 0
         ackedWrites = 0
+        fastWrites = 0
         imageWriteAcksPending = 1
         p.writeValue(header, for: img, type: .withResponse)
 
@@ -1245,9 +1248,21 @@ final class BLEManager: NSObject, ObservableObject {
             // not. The app waits for the batch's replies (a reply, or the next heartbeat, wakes it), then
             // queues the next batch, so a skip still stops the transfer within one batch. Same bytes to the
             // board (it takes both kinds of write), so not a protocol change.
+            // Each round first fills iOS's write-without-response queue (several packets per connection
+            // event, much faster), then tops the round up to `backgroundBatchWrites` with writes with
+            // response; the last reply wakes the app for the next round. A round is never smaller than
+            // the all-with-response batch that measured ~8 KB/s (owner, 2026-12-04).
             if useWithoutResponse, UIApplication.shared.applicationState != .active {
+                var burst = 0
+                while offset < total, p.canSendWriteWithoutResponse, burst < 4 * Self.backgroundBatchWrites {
+                    let end = min(offset + writeChunkSize, total)
+                    p.writeValue(payload.subdata(in: offset..<end), for: img, type: .withoutResponse)
+                    offset = end
+                    burst += 1
+                }
+                fastWrites += burst
                 var n = 0
-                while offset < total, n < Self.backgroundBatchWrites {
+                while offset < total, n < max(1, Self.backgroundBatchWrites - burst) {
                     let end = min(offset + writeChunkSize, total)
                     p.writeValue(payload.subdata(in: offset..<end), for: img, type: .withResponse)
                     offset = end
@@ -1277,7 +1292,7 @@ final class BLEManager: NSObject, ObservableObject {
         try ensureTransferEpoch(epochAtStart)
         // Bluetooth only takes a few writes ahead, so the last one handed over is close to the last one sent.
         lastTransferAirMs = ms(since: airStart)
-        log("info    \(header.count + total) B on air in \(lastTransferAirMs ?? 0) ms, \(writeChunkSize) B writes, waited \(drainWaits)x (\(drainFallbacks) missed ready), \(ackedWrites) acked\(UIApplication.shared.applicationState == .active ? "" : ", bg")", kind: .info)
+        log("info    \(header.count + total) B on air in \(lastTransferAirMs ?? 0) ms, \(writeChunkSize) B writes, waited \(drainWaits)x (\(drainFallbacks) missed ready), \(ackedWrites) acked + \(fastWrites) fast\(UIApplication.shared.applicationState == .active ? "" : ", bg")", kind: .info)
 
         // Every byte is queued: the board will draw, save and ACK this frame even if we skip now.
         imageAckOwed = true
