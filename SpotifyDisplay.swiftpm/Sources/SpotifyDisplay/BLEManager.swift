@@ -133,6 +133,8 @@ final class BLEManager: NSObject, ObservableObject {
     private var imageWriteAcksPending = 0
     /// Chunks of this transfer sent with response because the app was in the background.
     private var ackedWrites = 0
+    /// Writes with response handed to iOS at once in the background (~9 KB at 290 B, about a second on air).
+    private static let backgroundBatchWrites = 32
     private var boardIdleGen: UInt64 = 0
 
     /// Replies the board still owes for requests this app sent, even after the app stopped waiting
@@ -1236,17 +1238,23 @@ final class BLEManager: NSObject, ObservableObject {
         while offset < total {
             try ensureTransferEpoch(epochAtStart)
             // In the background iOS freezes the app between Bluetooth events, and writes without response
-            // make none (`peripheralIsReady` is unreliable): the app then only ran on the board's heartbeat,
-            // ~1 KB/s (owner's test, 2026-12-04). So once the write queue is full, send the next chunk with
-            // response: its reply is an event, which wakes the app to queue the next batch. Same bytes to
-            // the board (it takes both kinds of write), so not a protocol change.
-            if useWithoutResponse, !p.canSendWriteWithoutResponse,
-               UIApplication.shared.applicationState != .active {
-                let end = min(offset + writeChunkSize, total)
-                imageWriteAcksPending += 1
-                ackedWrites += 1
-                p.writeValue(payload.subdata(in: offset..<end), for: img, type: .withResponse)
-                offset = end
+            // need the app awake to queue each next one (`peripheralIsReady` is unreliable): the app then
+            // only ran on the board's heartbeat, ~1 KB/s (owner's tests, 2026-12-04). So in the background
+            // hand iOS a whole batch of writes with response at once: iOS's Bluetooth daemon sends them one
+            // after another by itself (about one per two 15 ms connection events, ~10 KB/s), frozen app or
+            // not. The app waits for the batch's replies (a reply, or the next heartbeat, wakes it), then
+            // queues the next batch, so a skip still stops the transfer within one batch. Same bytes to the
+            // board (it takes both kinds of write), so not a protocol change.
+            if useWithoutResponse, UIApplication.shared.applicationState != .active {
+                var n = 0
+                while offset < total, n < Self.backgroundBatchWrites {
+                    let end = min(offset + writeChunkSize, total)
+                    p.writeValue(payload.subdata(in: offset..<end), for: img, type: .withResponse)
+                    offset = end
+                    n += 1
+                }
+                imageWriteAcksPending += n
+                ackedWrites += n
                 if !storeOnly { transferProgress = Double(offset) / Double(total) }
                 await awaitImageWriteAcks(epochAtStart: epochAtStart)
                 continue
@@ -1664,8 +1672,8 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     /// Parks the chunk loop until every image write with response has been answered (see the background
-    /// branch in `writeTransfer`). The reply wakes a backgrounded app; a 300 ms re-check covers a lost
-    /// reply while the app is awake. Exits when the epoch changes.
+    /// branch in `writeTransfer`). A reply (or the board's heartbeat) wakes a backgrounded app; a 2 s
+    /// re-check covers lost replies while the app is awake. Exits when the epoch changes.
     private func awaitImageWriteAcks(epochAtStart: UInt64) async {
         while imageWriteAcksPending > 0, epochAtStart == transferEpoch {
             await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
@@ -1674,7 +1682,7 @@ final class BLEManager: NSObject, ObservableObject {
                 self.writeDrainGen &+= 1
                 let myGen = self.writeDrainGen
                 Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
                     guard self.writeDrainGen == myGen, let pending = self.writeDrainContinuation else { return }
                     self.drainFallbacks += 1
                     self.imageWriteAcksPending = 0  // a reply went missing: carry on
