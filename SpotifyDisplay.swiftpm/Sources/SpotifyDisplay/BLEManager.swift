@@ -125,6 +125,10 @@ final class BLEManager: NSObject, ObservableObject {
     private var clearCheckGen: UInt64 = 0
     private var transferTimeoutGen: UInt64 = 0
     private var writeDrainGen: UInt64 = 0
+    /// Write-window waits ended by the 5 ms re-check instead of `peripheralIsReady` (this transfer).
+    private var drainFallbacks = 0
+    /// Write-window waits this transfer.
+    private var drainWaits = 0
     private var boardIdleGen: UInt64 = 0
 
     /// Replies the board still owes for requests this app sent, even after the app stopped waiting
@@ -1199,6 +1203,8 @@ final class BLEManager: NSObject, ObservableObject {
                                showProgress: Bool, ackTimeoutNs: UInt64 = 8_000_000_000) async throws {
         let storeOnly = !showProgress
         let airStart = CFAbsoluteTimeGetCurrent()
+        drainWaits = 0
+        drainFallbacks = 0
         p.writeValue(header, for: img, type: .withResponse)
 
         try ensureTransferEpoch(epochAtStart)
@@ -1241,7 +1247,7 @@ final class BLEManager: NSObject, ObservableObject {
         try ensureTransferEpoch(epochAtStart)
         // Bluetooth only takes a few writes ahead, so the last one handed over is close to the last one sent.
         lastTransferAirMs = ms(since: airStart)
-        log("info    \(header.count + total) B on air in \(lastTransferAirMs ?? 0) ms", kind: .info)
+        log("info    \(header.count + total) B on air in \(lastTransferAirMs ?? 0) ms, \(writeChunkSize) B writes, waited \(drainWaits)x (\(drainFallbacks) missed ready)\(UIApplication.shared.applicationState == .active ? "" : ", bg")", kind: .info)
 
         // Every byte is queued: the board will draw, save and ACK this frame even if we skip now.
         imageAckOwed = true
@@ -1611,10 +1617,13 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     /// Parks the chunk loop until CoreBluetooth can take another write-without-response.
-    /// `peripheralIsReady` arrives via a main-actor hop, so it can land before the continuation is
-    /// installed and be lost; the 100 ms re-check bounds that stall. Exits when the epoch changes.
+    /// `peripheralIsReady` is not reliably delivered, above all with the app in the background: with a
+    /// 100 ms re-check, background sends ran at ~3 KB/s, one ~244 B write per 100 ms (owner's test,
+    /// 2026-12-04). Re-check every 5 ms instead; `drainFallbacks` counts how often the callback was missed.
+    /// Exits when the epoch changes.
     private func awaitWriteWindow(peripheral: CBPeripheral, epochAtStart: UInt64) async {
         while !peripheral.canSendWriteWithoutResponse, epochAtStart == transferEpoch {
+            drainWaits += 1
             await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
                 // Never overwrite a parked waiter (that leaks it and hangs its task forever).
                 self.writeDrainContinuation?.resume()
@@ -1622,8 +1631,9 @@ final class BLEManager: NSObject, ObservableObject {
                 self.writeDrainGen &+= 1
                 let myGen = self.writeDrainGen
                 Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    try? await Task.sleep(nanoseconds: 5_000_000)
                     guard self.writeDrainGen == myGen, let pending = self.writeDrainContinuation else { return }
+                    self.drainFallbacks += 1
                     self.writeDrainContinuation = nil
                     pending.resume()
                 }
