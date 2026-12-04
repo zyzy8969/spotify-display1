@@ -59,10 +59,13 @@ struct TransferLogEntry: Identifiable, Codable, Equatable {
     var bytes: Int? = nil
     /// The app was in the background (screen off or another app up) when this finished.
     var background: Bool? = nil
+    /// Milliseconds the bytes took on air: header write to the last chunk handed to Bluetooth. `uploadMs`
+    /// also covers the board drawing its transition and saving to SD before it ACKs.
+    var airMs: Int? = nil
 
-    /// BLE speed of the send phase, KB/s. Nil without bytes or time.
+    /// BLE speed, KB/s, over `airMs` only. Nil without bytes or air time.
     var kbPerSecond: Double? {
-        guard let bytes, let ms = uploadMs, ms > 0, bytes > 0 else { return nil }
+        guard let bytes, let ms = airMs, ms > 0, bytes > 0 else { return nil }
         return Double(bytes) / 1024 / (Double(ms) / 1000)
     }
 }

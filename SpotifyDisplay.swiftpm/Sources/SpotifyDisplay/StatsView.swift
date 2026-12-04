@@ -495,7 +495,9 @@ struct TransferRow: View {
             if let dl = entry.downloadMs { parts.append("dl \(StatsFormat.short(dl))") }
             if let cv = entry.convertMs { parts.append("cv \(StatsFormat.short(cv))") }
             if let ul = entry.uploadMs { parts.append("ble \(StatsFormat.short(ul))") }
-            if let rate = entry.kbPerSecond { parts.append("\(Int(rate.rounded())) KB/s") }
+            if let air = entry.airMs, let rate = entry.kbPerSecond {
+                parts.append("air \(StatsFormat.short(air)) \(Int(rate.rounded())) KB/s")
+            }
         }
         if entry.background == true { parts.append("bg") }
         // Since BLE_PROTOCOL 1.12 fresh sends report their transition too, not only cache hits.

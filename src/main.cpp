@@ -985,6 +985,9 @@ class ImageTransferCallbacks: public BLECharacteristicCallbacks {
 
             // Copy chunk to the receive buffer (memcpy is fast, safe in callback). Never imageBuffer:
             // that holds the last complete picture, which loop() may be reading for a transition.
+            // First chunk of this transfer: start the on-air clock (logged when the last chunk lands).
+            static unsigned long rxFirstChunkMs = 0;
+            if (receivedBytes == 0) rxFirstChunkMs = millis();
             uint8_t* dst = rxAnim ? animPacked : (rxCompressed ? rxPacked : (uint8_t*)rxBuffer);
             memcpy(dst + receivedBytes, value.data(), chunkSize);
             receivedBytes += chunkSize;
@@ -997,7 +1000,9 @@ class ImageTransferCallbacks: public BLECharacteristicCallbacks {
 
             // Check if complete
             if (receivedBytes == expectedSize) {
-                Serial.println("BLE: Image transfer complete");
+                const unsigned long airMs = millis() - rxFirstChunkMs;
+                Serial.printf("BLE: Image transfer complete, %u bytes in %lu ms (%lu KB/s)\n", (unsigned)receivedBytes,
+                              airMs, airMs ? (unsigned long)receivedBytes * 1000UL / 1024UL / airMs : 0UL);
                 completedImageBytes = receivedBytes;
                 completedCompressed = rxCompressed;
                 completedFormat = rxFormat;

@@ -85,6 +85,8 @@ final class BLEManager: NSObject, ObservableObject {
     private var lastWriteSize = 0
     /// Bytes the last `writeTransfer` sent, for the transfer log's KB/s; taken by `appendLog`.
     private var lastTransferBytes: Int?
+    /// On-air milliseconds of the last `writeTransfer` (header to last chunk handed over); taken by `appendLog`.
+    private var lastTransferAirMs: Int?
     /// Track id most recently confirmed on-board (cache hit draw or BLE SUCCESS).
     @Published private(set) var lastConfirmedTrackId: String?
     private let maxLogEntries = 30
@@ -584,8 +586,12 @@ final class BLEManager: NSObject, ObservableObject {
 
     private func appendLog(_ entry: TransferLogEntry) {
         var entry = entry
-        if !entry.cacheHit, entry.bytes == nil { entry.bytes = lastTransferBytes }
+        if !entry.cacheHit, entry.bytes == nil {
+            entry.bytes = lastTransferBytes
+            entry.airMs = lastTransferAirMs
+        }
         lastTransferBytes = nil
+        lastTransferAirMs = nil
         entry.background = UIApplication.shared.applicationState != .active
         lifetime.record(entry)
         lifetime.save()
@@ -1192,6 +1198,7 @@ final class BLEManager: NSObject, ObservableObject {
                                characteristic img: CBCharacteristic, epochAtStart: UInt64,
                                showProgress: Bool, ackTimeoutNs: UInt64 = 8_000_000_000) async throws {
         let storeOnly = !showProgress
+        let airStart = CFAbsoluteTimeGetCurrent()
         p.writeValue(header, for: img, type: .withResponse)
 
         try ensureTransferEpoch(epochAtStart)
@@ -1232,6 +1239,9 @@ final class BLEManager: NSObject, ObservableObject {
         }
 
         try ensureTransferEpoch(epochAtStart)
+        // Bluetooth only takes a few writes ahead, so the last one handed over is close to the last one sent.
+        lastTransferAirMs = ms(since: airStart)
+        log("info    \(header.count + total) B on air in \(lastTransferAirMs ?? 0) ms", kind: .info)
 
         // Every byte is queued: the board will draw, save and ACK this frame even if we skip now.
         imageAckOwed = true
