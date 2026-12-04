@@ -128,6 +128,17 @@ static unsigned long animNextAt = 0;
 // animFrames holds a whole, valid GIF (`anim`): it stays after a cover replaces it on screen, so the app can
 // ask for it again (1.26 replay) until a new GIF is received or the board powers off.
 static bool animValid = false;
+// 1.27 JPEG GIFs are decoded as they play, not all before the first frame (owner, 2026-12-03: "load even
+// faster"): the JPEGs stay in animPacked and each frame is decoded + Bayer-dithered into its animFrames slot
+// the first time it is needed (or ahead of time while the board waits for the next frame). Deflate GIFs
+// (1.25) are inflated whole and are all ready at once.
+static bool animFrameReady[ANIM_MAX_FRAMES];
+static uint32_t animJpegOff[ANIM_MAX_FRAMES];
+static uint32_t animJpegLen[ANIM_MAX_FRAMES];
+static bool animLazy = false;
+// Set (BTC_TASK) when a new GIF starts arriving in animPacked: the held JPEGs are being overwritten, so
+// frames not decoded yet can no longer be, and the held GIF can't be replayed. Cleared in loop().
+static volatile bool animJpegsClobbered = false;
 // BLE_PROTOCOL 1.26 replay: Cache characteristic, 20 bytes: magic + frame count u16 + raw size u32 + packed
 // size u32 + 6 padding. Shows the held GIF again if it is that one; replies 0x01 shown / 0x00 send it.
 #define ANIM_REPLAY_MAGIC 0xCAC4E1EEu
@@ -700,34 +711,73 @@ static bool decodeJpegFrame(const uint8_t* in, size_t inBytes, uint8_t* out, uns
     return true;
 }
 
+static uint32_t frameGlowColour(const uint16_t* px, size_t pixels);
+
+// Makes frame i of the held GIF ready in animFrames (decodes it if it's a 1.27 JPEG frame not decoded
+// yet) and works out its LED colour. loop() only. A frame that can't be decoded shows the frame before it.
+static void animEnsureFrame(uint16_t i) {
+    if (i >= anim.count || animFrameReady[i]) return;
+    const size_t px = (size_t)anim.side * anim.side;
+    uint16_t* slot = (uint16_t*)(animFrames + (size_t)anim.count * 2) + (size_t)i * px;
+    bool ok = false;
+    if (!animJpegsClobbered) {
+        ok = decodeJpegRGB(animPacked + animJpegOff[i], animJpegLen[i], anim.side, anim.side);
+        if (ok) tx_dither_bayer(jpegRGB, 3, anim.side, anim.side, (uint8_t*)slot);
+    }
+    if (!ok) {
+        // Damaged frame, or its JPEG is gone: repeat the nearest earlier ready frame (or black).
+        int prev = (int)i - 1;
+        while (prev >= 0 && !animFrameReady[prev]) prev--;
+        if (prev >= 0) memcpy(slot, (uint16_t*)(animFrames + (size_t)anim.count * 2) + (size_t)prev * px, px * 2);
+        else memset(slot, 0, px * 2);
+        Serial.printf("Animation: frame %u not decodable, repeating frame %d\n", (unsigned)i, prev);
+    }
+    animFrameRGB[i] = frameGlowColour(slot, px);
+    animFrameReady[i] = true;
+}
+
+// Decodes the next not-yet-ready frame of a playing JPEG GIF, if any. loop() only, when there is time.
+static bool animDecodeAhead() {
+    if (!animLazy) return false;
+    for (uint16_t k = 1; k <= anim.count; k++) {
+        const uint16_t i = (uint16_t)((animIndex + k) % anim.count);
+        if (!animFrameReady[i]) {
+            animEnsureFrame(i);
+            return true;
+        }
+    }
+    animLazy = false;  // every frame decoded: the JPEGs are no longer needed
+    return false;
+}
+
 // 1.27 JPEG animation body in `in` (packed bytes): count x u16 delay ms, count x u32 JPEG length, then
-// the JPEGs back to back. Writes the same layout a 1.25 inflate gives into `out` (delays, then each
-// frame Bayer-dithered to side x side RGB565), so animTick, replay and the LED glow need no change.
-static bool decodeJpegAnimation(const uint8_t* in, size_t inBytes, const AnimHeader& a, uint8_t* out) {
+// the JPEGs back to back. Copies the delays into `out` (the same layout a 1.25 inflate gives), records
+// where each JPEG is, and decodes only frame 0 now; the rest are decoded as they play (animEnsureFrame).
+// `anim` must already be `a`. False if the table doesn't add up or frame 0 doesn't decode.
+static bool prepareJpegAnimation(const uint8_t* in, size_t inBytes, const AnimHeader& a, uint8_t* out) {
     const size_t c = a.count;
     const size_t table = c * 2 + c * 4;
     if (inBytes < table) return false;
-    size_t total = table;
+    size_t at = table;
     for (size_t i = 0; i < c; i++) {
         const uint8_t* l = in + c * 2 + i * 4;
         const uint32_t len = l[0] | (l[1] << 8) | (l[2] << 16) | ((uint32_t)l[3] << 24);
-        if (len == 0 || len > inBytes) return false;
-        total += len;
+        if (len == 0 || len > inBytes - at) return false;
+        animJpegOff[i] = (uint32_t)at;
+        animJpegLen[i] = len;
+        animFrameReady[i] = false;
+        at += len;
     }
-    if (total != inBytes) return false;
+    if (at != inBytes) return false;
     memcpy(out, in, c * 2);  // delays
-    const size_t frameBytes = (size_t)a.side * a.side * 2;
-    const uint8_t* jpg = in + table;
-    for (size_t i = 0; i < c; i++) {
-        const uint8_t* l = in + c * 2 + i * 4;
-        const uint32_t len = l[0] | (l[1] << 8) | (l[2] << 16) | ((uint32_t)l[3] << 24);
-        if (!decodeJpegRGB(jpg, len, a.side, a.side)) {
-            Serial.printf("JPEG: animation frame %u failed\n", (unsigned)i);
-            return false;
-        }
-        tx_dither_bayer(jpegRGB, 3, a.side, a.side, out + c * 2 + i * frameBytes);
-        jpg += len;
-    }
+    animJpegsClobbered = false;
+    animLazy = true;
+    if (!decodeJpegRGB(in + animJpegOff[0], animJpegLen[0], a.side, a.side)) return false;
+    const size_t px = (size_t)a.side * a.side;
+    uint16_t* slot0 = (uint16_t*)(out + c * 2);
+    tx_dither_bayer(jpegRGB, 3, a.side, a.side, (uint8_t*)slot0);
+    animFrameRGB[0] = frameGlowColour(slot0, px);
+    animFrameReady[0] = true;
     return true;
 }
 
@@ -739,6 +789,7 @@ static void beginAnimReceive(const AnimHeader& a) {
     rxFormat = 0;
     rxAnim = true;
     rxAnimHeader = a;
+    animJpegsClobbered = true;  // animPacked is about to be overwritten (see animEnsureFrame)
     receivedBytes = 0;
     imageState = RECEIVING_DATA;
     Serial.printf("BLE: Expecting animation, %u frames %ux%u, %u bytes deflated\n", (unsigned)a.count,
@@ -2552,6 +2603,7 @@ static inline uint16_t animDelayMs(uint16_t i) {
 
 // Frame `i` of the animation into imageBuffer (240x240; a 120 frame is pixel-doubled).
 static void animRenderFrame(uint16_t i) {
+  animEnsureFrame(i);
   const size_t px = (size_t)anim.side * anim.side;
   const uint16_t* src = (const uint16_t*)(animFrames + (size_t)anim.count * 2) + (size_t)i * px;
   if (anim.side == DISPLAY_WIDTH) {
@@ -2586,6 +2638,8 @@ static void animTick() {
   // Keep the GIF's own pace, but never try to catch up after a stall (a transition, an SD save).
   animNextAt += animDelayMs(animIndex);
   if ((long)(now - animNextAt) > 0) animNextAt = now + animDelayMs(animIndex);
+  // A JPEG GIF's first loop: use the wait for the next frame to decode one ahead (~10-15 ms at 120 px).
+  if ((long)(animNextAt - millis()) > 30) animDecodeAhead();
 }
 
 void loop() {
@@ -2850,8 +2904,8 @@ void loop() {
       pendingTransition = 0xFF;
     }
     ledPreviewHold = false;
-    const bool held = animValid && anim.count == animReplayCount && anim.rawBytes == animReplayRaw &&
-                      anim.packedBytes == animReplayPacked;
+    const bool held = animValid && !(animLazy && animJpegsClobbered) && anim.count == animReplayCount &&
+                      anim.rawBytes == animReplayRaw && anim.packedBytes == animReplayPacked;
     Serial.printf("BLE: GIF replay — %s\n", held ? "held, showing it" : "not held, app will send it");
     if (held) {
       animStop();
@@ -2895,12 +2949,15 @@ void loop() {
       unsigned long inflateStart = millis();
       size_t outBytes = 0;
       bool ok;
+      animLazy = false;
       if (a.format == IMAGE_FORMAT_JPEG) {
-        ok = decodeJpegAnimation(animPacked, completedImageBytes, a, animFrames);
-        Serial.printf("BLE: Animation %u JPEG frames (%u bytes) decoded + dithered in %lums (%s)\n",
+        anim = a;  // animEnsureFrame reads it
+        ok = prepareJpegAnimation(animPacked, completedImageBytes, a, animFrames);
+        Serial.printf("BLE: Animation %u JPEG frames (%u bytes), frame 0 ready in %lums (%s); the rest decode as it plays\n",
                       (unsigned)a.count, (unsigned)completedImageBytes, millis() - inflateStart, ok ? "ok" : "FAILED");
       } else {
         ok = inflateInto(animPacked, completedImageBytes, animFrames, a.rawBytes, &outBytes);
+        for (uint16_t i = 0; i < a.count && i < ANIM_MAX_FRAMES; i++) animFrameReady[i] = true;
         Serial.printf("BLE: Animation inflated %u -> %u bytes in %lums (%s)\n", (unsigned)completedImageBytes,
                       (unsigned)outBytes, millis() - inflateStart, ok ? "ok" : "FAILED");
       }
@@ -2914,12 +2971,14 @@ void loop() {
       } else {
         anim = a;
         animValid = true;
-        // Each frame's LED colour, once (~2,000 samples a frame).
-        unsigned long glowStart = millis();
-        const size_t px = (size_t)a.side * a.side;
-        const uint16_t* frames0 = (const uint16_t*)(animFrames + (size_t)a.count * 2);
-        for (uint16_t i = 0; i < a.count; i++) animFrameRGB[i] = frameGlowColour(frames0 + (size_t)i * px, px);
-        Serial.printf("Animation glow colours: %lums\n", millis() - glowStart);
+        // Each frame's LED colour, once (~2,000 samples a frame). JPEG GIFs get theirs as each frame decodes.
+        if (a.format != IMAGE_FORMAT_JPEG) {
+          unsigned long glowStart = millis();
+          const size_t px = (size_t)a.side * a.side;
+          const uint16_t* frames0 = (const uint16_t*)(animFrames + (size_t)a.count * 2);
+          for (uint16_t i = 0; i < a.count; i++) animFrameRGB[i] = frameGlowColour(frames0 + (size_t)i * px, px);
+          Serial.printf("Animation glow colours: %lums\n", millis() - glowStart);
+        }
         animIndex = 0;
         animRenderFrame(0);
         showingStartupScreen = false;

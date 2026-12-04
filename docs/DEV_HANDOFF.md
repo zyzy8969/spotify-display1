@@ -10,7 +10,9 @@ Last updated: 2026-12-03
   makes its mirror frame the same way (`ImageProcessor.convertToRGB565`, `JPEGSidecar`; `FrameCache` moved
   to `frames.v2` and keeps each JPEG). Fallbacks: `ERROR: JPEG…` → deflate for the connection; old firmware
   → deflate/raw. GIF frames too (`CAPS:animjpeg`, "ANIM" format 0x02): one JPEG per 120 px frame, the board
-  decodes and Bayer-dithers (`tx_dither_bayer`) into the 1.25 buffer layout. Firmware builds; Swift only CI compiles. Script: `docs/VALIDATION_CHECKLIST.md` "JPEG covers".
+  decodes and Bayer-dithers (`tx_dither_bayer`) into the 1.25 buffer layout. Then: JPEG GIF frames decode
+  as they play (only frame 0 before the first draw; `animEnsureFrame` / `animDecodeAhead`), and the status
+  line + cover pill show a GIF's real send percentage. GIFs stay 120x120 (owner). Firmware builds; Swift only CI compiles. Script: `docs/VALIDATION_CHECKLIST.md` "JPEG covers".
 - **2026-11-24 (latest), `feat/gif`:** merged `feat/startup-picture` (photo stars + start-up picture), added
   GIF Recent + stars (`GifLibrary`), starred GIFs in the start-up pick, iOS video trimmer (max 15 s, up to 72
   frames), send-time estimate on the cover, mirror diagnostics. Open question: the owner saw no app-side

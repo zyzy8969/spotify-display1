@@ -154,6 +154,8 @@ struct NowPlayingScreen: View {
     @State private var stripSinceLogID: UUID?
     /// Highest fill the real BLE progress has reached in this send, so the line never moves back.
     @State private var stripBleFloor: Double = 0
+    /// This run's line shows the real BLE percentage (a GIF), set when its send starts.
+    @State private var stripExact = false
     @State private var stripToken = 0
 
     var body: some View {
@@ -263,12 +265,18 @@ struct NowPlayingScreen: View {
             stageDidChange(stage)
             stripStageDidChange(stage)
         }
+        .onChange(of: bleManager.sendingAnimation) { sending in
+            if sending { stripExact = true }
+        }
         .onChange(of: bleManager.drawnAt) { at in
             if let at { stripDrawn(at: at) }
         }
         .onChange(of: bleManager.transferProgress) { progress in
             guard bleManager.isTransferring, case .running = stripRun else { return }
-            stripBleFloor = max(stripBleFloor, StripTiming.bleFill(progress))
+            // A GIF's line is its real percentage (owner, 2026-12-03): no time-based creep, just the
+            // bytes sent. Covers keep creep + BLE (they are over in about a second).
+            let fill = bleManager.sendingAnimation ? min(1, max(0, progress)) : StripTiming.bleFill(progress)
+            stripBleFloor = max(stripBleFloor, fill)
         }
         .onChange(of: stripFailed) { failed in
             // The error was dismissed or replaced: drop the red line.
@@ -361,6 +369,7 @@ struct NowPlayingScreen: View {
             stripRun = .running(start: Date())
             stripSinceLogID = bleManager.transferLog.last?.id
             stripBleFloor = 0
+            stripExact = bleManager.sendingAnimation
             stripToken &+= 1
             return
         }
@@ -376,7 +385,8 @@ struct NowPlayingScreen: View {
 
     private func endStripRun(at now: Date, succeeded: Bool) {
         guard case .running(let start) = stripRun else { return }
-        let creep = reduceMotion ? StripTiming.creepCeiling : StripTiming.creep(now.timeIntervalSince(start))
+        let creep = stripExact ? 0
+            : (reduceMotion ? StripTiming.creepCeiling : StripTiming.creep(now.timeIntervalSince(start)))
         let reached = min(1, max(creep, stripBleFloor))
         stripRun = succeeded ? .finished(at: now, from: reached) : .ended(at: now, from: reached)
         stripToken &+= 1
@@ -751,7 +761,7 @@ struct NowPlayingScreen: View {
         )
         .overlay(alignment: .bottom) {
             if bleManager.sendingAnimation {
-                Text("GIFs take longer: about \(bleManager.sendingAnimationSeconds) s")
+                Text(gifPillText)
                     .themeText(.footnote)
                     .foregroundStyle(theme.ink)
                     .padding(.horizontal, 10)
@@ -773,6 +783,7 @@ struct NowPlayingScreen: View {
             run: stripRun,
             stage: bleManager.sendStage,
             bleFloor: stripBleFloor,
+            exactProgress: stripExact,
             failed: stripFailed,
             light: bleManager.boardLight,
             style: bleManager.lightStyle,
@@ -786,6 +797,13 @@ struct NowPlayingScreen: View {
     }
 
     // MARK: Derived state (read-only views of BLEManager / SpotifyManager)
+
+    /// The pill on the cover while a GIF sends: its real percentage, then the board's decode.
+    private var gifPillText: String {
+        let p = bleManager.transferProgress
+        if bleManager.isTransferring && p >= 1 { return "GIF sent, the keychain is getting it ready" }
+        return "Sending GIF \(Int((p * 100).rounded()))%, about \(bleManager.sendingAnimationSeconds) s"
+    }
 
     private var stripState: StripState {
         StripState.derive(
@@ -1459,6 +1477,8 @@ struct LiveStrip: View {
     var stage: SendStage = .idle
     /// Highest fill real BLE progress has reached in this send.
     var bleFloor: Double = 0
+    /// The fill is exactly `bleFloor` (a GIF's real percentage), with no time-based creep.
+    var exactProgress = false
     /// The send that just ended failed: the line turns red and stays.
     var failed = false
     /// What the keychain's LED shows right now (`BLEManager.boardLight`); the line uses the same colour.
@@ -1549,7 +1569,9 @@ struct LiveStrip: View {
 
         case .running(let start):
             let creep: Double
-            if reduceMotion {
+            if exactProgress {
+                creep = 0
+            } else if reduceMotion {
                 creep = stage == .checking ? StripTiming.creepCeiling / 2 : StripTiming.creepCeiling
             } else {
                 creep = StripTiming.creep(now.timeIntervalSince(start))
@@ -1636,7 +1658,8 @@ struct LiveStrip: View {
             let level = reduceMotion ? 0.8 : 1 - 0.75 * wave(elapsed, period: StripTiming.consumerLoadingPeriod)
             // The line loads while it pulses (owner, 2026-11-23): the same creep + real BLE progress as
             // developer lights; the green pulse then shows it full.
-            let creep = reduceMotion ? StripTiming.creepCeiling : StripTiming.creep(now.timeIntervalSince(start))
+            let creep = exactProgress ? 0
+                : (reduceMotion ? StripTiming.creepCeiling : StripTiming.creep(now.timeIntervalSince(start)))
             return lit(loadingColor(elapsed), level, fill: min(1, max(creep, bleFloor)), dashed: stage == .checking)
         case .finished(let at, _):
             // Fully drawn (DRAWN): one short green "confirmed" pulse, like the LED.

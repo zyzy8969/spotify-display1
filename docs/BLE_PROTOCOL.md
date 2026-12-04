@@ -35,6 +35,10 @@ byte in the 1.11 **10-byte image header**, `0x02` = **JPEG**, announced by `CAPS
   deflated for the rest of the connection. The app builds its cover animation from the same JPEGs with the
   same function. Video GIFs saved on the phone keep their JPEGs (`<id>.jpgs`); ones saved before 1.27 go
   deflated.
+- Firmware, no wire change (later the same day): a JPEG GIF is no longer decoded whole before it shows.
+  The board checks the length table, decodes frame 0, draws it and ACKs; every other frame is decoded the
+  first time it is due (or ahead, while the board waits for the next frame). The JPEGs stay in the
+  animation buffer, so replay (1.26) still works until a new GIF starts arriving over them.
 
 Version 1.26: GIF replay: the board shows the GIF it still holds again, for the cover <-> GIF flip.
 

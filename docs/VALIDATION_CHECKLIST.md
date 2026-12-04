@@ -20,6 +20,12 @@ Flash the firmware and install the CI build from the same branch. Keep `pio devi
       `Animation <n> JPEG frames … decoded + dithered in <ms>ms (ok)`. Note the KB and ms for a GIPHY GIF
       and a 15 s video. Is it sent faster than before? Does it look the same (no blocks, no shimmer)?
 - [ ] The app's cover animation matches the keychain. Cover tap replays the GIF from memory.
+- [ ] A GIF starts on the keychain right after the transfer (serial: `frame 0 ready in <ms>ms`), and its
+      first loop plays at normal speed (no stutter while frames decode). Try a 72-frame video GIF.
+- [ ] While a GIF sends, the status line under the cover fills with the real percentage (no jump to 60%),
+      and the pill on the cover counts up ("Sending GIF 42%"), then says the keychain is getting it ready.
+- [ ] Send a GIF, then a song, then tap the cover: the GIF comes back from memory. Send GIF A, then GIF B
+      over it, then a song, then tap: GIF B (not A) comes back.
 - [ ] A starred video GIF from before this build still sends (deflated); a new one sends as JPEG.
 - [ ] Old covers already on the SD card still load as cache hits.
 - [ ] Rapid skip x10 and disconnect mid-transfer: no half frames, no stuck "Sending…".
