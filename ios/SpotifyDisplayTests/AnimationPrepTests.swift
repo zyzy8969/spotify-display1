@@ -185,7 +185,10 @@ final class AnimationPrepTests: XCTestCase {
         XCTAssertEqual(jpegs.count, 2)
         XCTAssertEqual(Array(jpegs[0].prefix(2)), [0xFF, 0xD8])
         XCTAssertEqual(a.frames[0].count, side * side * 2)
-        XCTAssertLessThan(try XCTUnwrap(a.jpegPayload).count, a.rawPayload.count)
+        // Two identical frames: the second is sent as "unchanged" (1.28), so only the delta body exists.
+        XCTAssertEqual(a.jpegRects?[1], .unchanged)
+        XCTAssertNil(a.jpegPayload)
+        XCTAssertLessThan(try XCTUnwrap(a.deltaPayload).count, a.rawPayload.count)
     }
 
     // MARK: 1.28 delta frames
