@@ -137,6 +137,12 @@ final class BLEManager: NSObject, ObservableObject {
     private var fastWrites = 0
     /// Cap on one background round's fast burst is 4x this (~37 KB at 290 B).
     private static let backgroundBatchWrites = 32
+    /// BLE_PROTOCOL 1.29: the board sends `RX:<bytes>` every this many bytes of a transfer (`CAPS:rxcredit`).
+    private static let rxCreditStep = 2048
+    /// Payload bytes the board has reported receiving (`RX:`), this transfer.
+    private var boardRxBytes = 0
+    /// Background rounds of this transfer that an `RX:` notify woke.
+    private var creditWakes = 0
     private var boardIdleGen: UInt64 = 0
 
     /// Replies the board still owes for requests this app sent, even after the app stopped waiting
@@ -304,6 +310,8 @@ final class BLEManager: NSObject, ObservableObject {
     /// Board said `CAPS:animcache` (BLE_PROTOCOL 1.28): it can keep GIFs on its SD card by key. Used only
     /// for GIFs made from the owner's videos (`KeychainAnimation.keepOnKeychain`), never GIPHY ones.
     private var boardSupportsAnimCache = false
+    /// BLE_PROTOCOL 1.29: the board reports transfer progress (`RX:<bytes>`), which wakes a backgrounded app.
+    private var boardSupportsRxCredit = false
 
     /// The last GIF sent, kept ready to show again (replay, or a re-send without converting it again).
     struct PreparedAnimation {
@@ -1215,6 +1223,8 @@ final class BLEManager: NSObject, ObservableObject {
         drainFallbacks = 0
         ackedWrites = 0
         fastWrites = 0
+        boardRxBytes = 0
+        creditWakes = 0
         imageWriteAcksPending = 1
         p.writeValue(header, for: img, type: .withResponse)
 
@@ -1263,6 +1273,17 @@ final class BLEManager: NSObject, ObservableObject {
                     burst += 1
                 }
                 fastWrites += burst
+                // BLE_PROTOCOL 1.29: the board's next `RX:` notify wakes the app for the next round, as long
+                // as at least one step of bytes is still on its way. Then no write with response at all:
+                // those cost a round trip each. Otherwise (end of the payload, or iOS took nothing) fall
+                // back to the replied write below.
+                if boardSupportsRxCredit, offset - boardRxBytes >= Self.rxCreditStep {
+                    if !storeOnly { transferProgress = Double(offset) / Double(total) }
+                    let rxBefore = boardRxBytes
+                    await awaitBoardProgress(epochAtStart: epochAtStart)
+                    if boardRxBytes > rxBefore { creditWakes += 1 }
+                    continue
+                }
                 var n = 0
                 while offset < total, n < (burst > 0 ? 1 : 8) {
                     let end = min(offset + writeChunkSize, total)
@@ -1294,7 +1315,7 @@ final class BLEManager: NSObject, ObservableObject {
         try ensureTransferEpoch(epochAtStart)
         // Bluetooth only takes a few writes ahead, so the last one handed over is close to the last one sent.
         lastTransferAirMs = ms(since: airStart)
-        log("info    \(header.count + total) B on air in \(lastTransferAirMs ?? 0) ms, \(writeChunkSize) B writes, waited \(drainWaits)x (\(drainFallbacks) missed ready), \(ackedWrites) acked + \(fastWrites) fast\(UIApplication.shared.applicationState == .active ? "" : ", bg")", kind: .info)
+        log("info    \(header.count + total) B on air in \(lastTransferAirMs ?? 0) ms, \(writeChunkSize) B writes, waited \(drainWaits)x (\(drainFallbacks) missed ready), \(ackedWrites) acked + \(fastWrites) fast\(boardSupportsRxCredit ? ", \(creditWakes) board wakes" : "")\(UIApplication.shared.applicationState == .active ? "" : ", bg")", kind: .info)
 
         // Every byte is queued: the board will draw, save and ACK this frame even if we skip now.
         imageAckOwed = true
@@ -1615,6 +1636,7 @@ final class BLEManager: NSObject, ObservableObject {
         boardSupportsAnimJPEG = false
         boardSupportsAnimDelta = false
         boardSupportsAnimCache = false
+        boardSupportsRxCredit = false
         linkSummary = nil
         lastWriteSize = 0
         boardLight = .off  // the board turns its LED off on disconnect
@@ -1710,6 +1732,26 @@ final class BLEManager: NSObject, ObservableObject {
         }
     }
 
+    /// Parks a background round until the board reports progress (`RX:`, BLE_PROTOCOL 1.29), a write reply
+    /// or `peripheralIsReady` arrives. Any of these wakes a frozen app; the 2 s re-check only runs while it is
+    /// awake. Exits when the epoch changes.
+    private func awaitBoardProgress(epochAtStart: UInt64) async {
+        guard epochAtStart == transferEpoch else { return }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            self.writeDrainContinuation?.resume()
+            self.writeDrainContinuation = c
+            self.writeDrainGen &+= 1
+            let myGen = self.writeDrainGen
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard self.writeDrainGen == myGen, let pending = self.writeDrainContinuation else { return }
+                self.drainFallbacks += 1
+                self.writeDrainContinuation = nil
+                pending.resume()
+            }
+        }
+    }
+
     private func signalReady() {
         sawReady = true
         if let c = readyContinuation {
@@ -1736,6 +1778,13 @@ final class BLEManager: NSObject, ObservableObject {
     private func handleMessage(_ text: String) {
         if text == "HB" {
             onHeartbeat?()
+            return
+        }
+        if text.hasPrefix("RX:") {
+            // Transfer progress (1.29): not logged (one every 2 KB); wakes a parked background round.
+            if let n = Int(text.dropFirst(3)) { boardRxBytes = n }
+            writeDrainContinuation?.resume()
+            writeDrainContinuation = nil
             return
         }
         if text.hasPrefix("ERROR") {
@@ -1766,6 +1815,7 @@ final class BLEManager: NSObject, ObservableObject {
         if text == "CAPS:animjpeg" { boardSupportsAnimJPEG = true }
         if text == "CAPS:animdelta" { boardSupportsAnimDelta = true }
         if text == "CAPS:animcache" { boardSupportsAnimCache = true }
+        if text == "CAPS:rxcredit" { boardSupportsRxCredit = true }
         if text.hasPrefix("LINK:") { linkSummary = Self.linkSummary(text, writeSize: lastWriteSize) }
         if text.hasPrefix("ERROR: Animation JPEG") {
             // The next GIF this connection goes deflated (1.25).

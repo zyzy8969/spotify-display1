@@ -232,6 +232,10 @@ enum ImageState {
 ImageState imageState = WAITING_FOR_SIZE;
 uint32_t expectedSize = 0;
 uint32_t receivedBytes = 0;
+// BLE_PROTOCOL 1.29: bumped by the image callback at each transfer's first chunk, so loop() restarts its
+// "RX:" count per transfer.
+volatile uint32_t rxTransferSeq = 0;
+#define RX_CREDIT_STEP 2048
 // Frame being received is deflate-compressed or JPEG (10-byte header). Chunks go to rxPacked.
 bool rxCompressed = false;
 // Its 10-byte header's format byte (IMAGE_FORMAT_DEFLATE or IMAGE_FORMAT_JPEG); 0 for raw.
@@ -987,7 +991,10 @@ class ImageTransferCallbacks: public BLECharacteristicCallbacks {
             // that holds the last complete picture, which loop() may be reading for a transition.
             // First chunk of this transfer: start the on-air clock (logged when the last chunk lands).
             static unsigned long rxFirstChunkMs = 0;
-            if (receivedBytes == 0) rxFirstChunkMs = millis();
+            if (receivedBytes == 0) {
+              rxFirstChunkMs = millis();
+              rxTransferSeq++;
+            }
             uint8_t* dst = rxAnim ? animPacked : (rxCompressed ? rxPacked : (uint8_t*)rxBuffer);
             memcpy(dst + receivedBytes, value.data(), chunkSize);
             receivedBytes += chunkSize;
@@ -3090,6 +3097,27 @@ static bool animLoadFromSD(const uint8_t* key, AnimHeader& a, size_t* bodyBytes)
 void loop() {
   ledPoll();
 
+  // BLE_PROTOCOL 1.29: "RX:<bytes>" on Message every RX_CREDIT_STEP bytes of a transfer. A notify wakes an iOS
+  // app in the background, and only then can it queue more writes without response; without these it fell
+  // back to one write with response per round trip, ~8 KB/s (owner's serial log, 2026-12-04; 46 KB/s with the
+  // app open). Sent from here, never from the image callback (BTC_TASK stack).
+  {
+    static uint32_t creditSeq = 0, lastCredit = 0;
+    const uint32_t seq = rxTransferSeq;
+    if (seq != creditSeq) {
+      creditSeq = seq;
+      lastCredit = 0;
+    }
+    const uint32_t got = receivedBytes;
+    if (imageState == RECEIVING_DATA && deviceConnected && pMsgChar && got >= lastCredit + RX_CREDIT_STEP) {
+      lastCredit = got - got % RX_CREDIT_STEP;
+      char msg[20];
+      snprintf(msg, sizeof(msg), "RX:%lu", (unsigned long)got);
+      pMsgChar->setValue(msg);
+      pMsgChar->notify();
+    }
+  }
+
   // Pulse the red "no" while waiting for connection
   if (showingStartupScreen && !deviceConnected) {
     unsigned long currentMillis = millis();
@@ -3212,6 +3240,9 @@ void loop() {
         pMsgChar->notify();
       }
     }
+    // BLE_PROTOCOL 1.29: "RX:<bytes>" progress notifies during transfers (wake a backgrounded app).
+    pMsgChar->setValue("CAPS:rxcredit");
+    pMsgChar->notify();
     publishLink();
     publishCacheCount();
     publishCacheStats();

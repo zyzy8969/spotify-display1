@@ -1,9 +1,16 @@
 # Dev handoff — iOS BLE / background work
 
-Last updated: 2026-12-03
+Last updated: 2026-12-04
 
 ## What was committed
 
+- **2026-12-04, `feat/jpeg-transfer` (BLE 1.29, awaiting CI and device test):** background sends. The board
+  notifies `RX:<bytes>` every 2 KB of a transfer (`CAPS:rxcredit`, from `loop()`); a backgrounded app wakes on
+  each and refills iOS's write-without-response queue instead of paying one replied write per round
+  (`BLEManager.awaitBoardProgress`; Live log adds `K board wakes`). Same day, firmware only: covers in 256
+  subfolders `/cache/XY/`, index is a growing PSRAM hash set (no cap; old layouts ignored, Clear cache
+  deletes them), missing subfolders made while idle (a new folder cost ~540 ms per save). Script:
+  `docs/VALIDATION_CHECKLIST.md` "BLE 1.29" and "Cache subfolders".
 - **2026-12-03, `feat/jpeg-transfer` (BLE 1.28, awaiting CI and device test):** GIF frames after the first
   carry only the changed rectangle ("ANIM" format 0x03, `CAPS:animdelta`; shared-core
   `tx_dither_bayer_rect`; app `AnimationPrep.changedRect`). Video GIFs can be kept on the board's SD card

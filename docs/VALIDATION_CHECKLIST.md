@@ -3,6 +3,16 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## BLE 1.29: board wakes the app (background speed, 2026-12-04)
+
+- [ ] Stats show the board connected; Live log after a background send reads `… N acked + M fast, K board wakes, bg`
+      with `fast` large and `acked` small (0-2).
+- [ ] App closed, 5 new songs, each left playing ~10 s: serial `Image transfer complete … KB/s` well above the
+      old 4-8 KB/s; StatsView "air" KB/s agrees. Covers complete (no half frames, no stalls).
+- [ ] Rapid skip with the app closed: the right cover ends up on screen, no `ERROR`, no 8 s timeouts.
+- [ ] App open: still ~45 KB/s, nothing changed.
+- [ ] GIF and photo sends with the app closed still finish.
+
 ## Cache subfolders + faster lookup and save (2026-12-04, firmware only)
 
 - [ ] Boot with the old card: serial says `Cache index: 0 covers in N subfolders (…ms)` and `Cache: <n> old covers outside the

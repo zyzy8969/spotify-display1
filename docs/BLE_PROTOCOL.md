@@ -2,7 +2,22 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.28** (GIFs send only what changed between frames, and the board can keep GIFs made from your
+Version: **1.29** (the board reports transfer progress, so a backgrounded iPhone keeps sending fast.)
+
+Changes in 1.29 (2026-12-04; owner: "how can we speed up new songs even more", chose "board wakes the app").
+Additive.
+- **`CAPS:rxcredit`** in the stats reply (after the 1.28 CAPS): during any Image-characteristic transfer (cover,
+  photo, GIF) the board notifies **`RX:<payload bytes received>`** on Message each time another 2048 bytes
+  have arrived (sent from `loop()`, decimal, counted from the first payload chunk; the header isn't counted).
+  No `RX:` for the last partial step; the ACK follows as before.
+- Why: iOS freezes a backgrounded app between Bluetooth events, and writes without response produce none, so
+  the app used one write with response per round (~2 connection events per 290 B, ~8 KB/s; 43-49 KB/s with
+  the app open, owner's serial log). A notify wakes the app, which then refills iOS's write-without-response
+  queue. The app keeps the write-with-response round only when fewer than 2048 bytes are still unreported
+  (end of payload) or iOS takes no write.
+- Clients that ignore `RX:` and boards without `CAPS:rxcredit` behave as in 1.28. The Python sender ignores it.
+
+Version 1.28 (GIFs send only what changed between frames, and the board can keep GIFs made from your
 videos on its SD card.)
 
 Changes in 1.28 (2026-12-03; owner: "for gifs we should only send what changed between frames ... lets add
@@ -485,6 +500,8 @@ message they do not recognise.
 |---------|------|---------|
 | `READY` | Connect callback (usually lost; read Status instead) | Readiness |
 | `LINK:phy=<n>M,dle=<bytes>,int=<ms>,mtu=<bytes>` | When the PHY, packet length, connection interval or MTU changes, and with every stats reply (1.28) | iOS: shown in Lifetime stats. `0` = not known yet. Informational only |
+| `RX:<bytes>` | During a transfer, every 2048 payload bytes received (1.29) | iOS: wakes a backgrounded send for its next burst. Not logged |
+| `CAPS:rxcredit` | Stats request, after the 1.28 CAPS (1.29) | iOS: background sends wait for `RX:` instead of replied writes |
 | `HB` | Every ~450 ms while connected (1 s before 1.28) | iOS: background poll tick. Not a reply to anything |
 | `CACHE_HIT_MS:<ms>` | Cache hit, after SD load + transition | Telemetry only |
 | `TRANSITION_START:<index>:<seed>:<expectedMs>:<oldBlack>[:<speedPct>]` | Right before every drawn transition starts (cache hit, fresh frame, `0xFD` photo; not `0xFE`) (1.13; `speedPct` since 1.14) | iOS: start the live mirror of the board's transition with the shared core, at that speed |
