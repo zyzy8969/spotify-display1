@@ -29,6 +29,10 @@ Flash the firmware and install the CI build from the same branch. Keep `pio devi
 - [ ] A starred video GIF from before this build still sends (deflated); a new one sends as JPEG.
 - [ ] Old covers already on the SD card still load as cache hits.
 - [ ] Rapid skip x10 and disconnect mid-transfer: no half frames, no stuck "Sending…".
+- [ ] Song light on "album colour": after the green pulse the light fades straight into the NEW song's
+      colour (never the previous song's first), for cache hits and new covers.
+- [ ] Green pulse: note when it is missing (keychain LED or the app's line? cache hit or new cover? right
+      after a skip?).
 - [ ] App cover on quick skips (songs already on the card, and new ones): it never flashes a cover from an
       earlier song before the new one; it always matches what the keychain shows.
 

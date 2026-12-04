@@ -39,6 +39,11 @@ byte in the 1.11 **10-byte image header**, `0x02` = **JPEG**, announced by `CAPS
   The board checks the length table, decodes frame 0, draws it and ACKs; every other frame is decoded the
   first time it is due (or ahead, while the board waits for the next frame). The JPEGs stay in the
   animation buffer, so replay (1.26) still works until a new GIF starts arriving over them.
+- Firmware, no wire change: with the 1.23 song light on "album colour" (mode 3), the board works the colour
+  out itself from the cover it just drew (same method as the app's `AlbumLightColour`), before the green
+  pulse, and uses that instead of the app's. The app's colour arrived only after it had the picture, so
+  the previous song's colour used to show first. The app still sends it (older firmware needs it); a new
+  album colour from the app no longer restarts the fade-in.
 
 Version 1.26: GIF replay: the board shows the GIF it still holds again, for the cover <-> GIF flip.
 

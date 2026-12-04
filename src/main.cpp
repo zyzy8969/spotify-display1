@@ -946,6 +946,11 @@ volatile uint8_t ledLoadColour = 0;
 #define LED_SONG_ALBUM 3
 volatile uint8_t ledSongMode = LED_SONG_OFF;
 volatile uint32_t ledSongRGB = 0xFFFFFF;
+// Album colour worked out on the board from the cover it just drew (2026-12-03), same method as the
+// app's AlbumLightColour (frameGlowColour). In mode 3 it wins over the app's colour, which only arrives
+// after the app has the cover's picture: waiting for it showed the previous song's colour first.
+static uint32_t ledBoardAlbumRGB = 0xFFFFFF;
+static bool ledBoardAlbumValid = false;
 volatile uint32_t ledLoadCustomRGB = 0x0050FF;
 volatile bool ledSongChanged = false;  // show the new song light at once if nothing else is lit
 volatile bool ledPrefsDirty = false;
@@ -967,9 +972,13 @@ class StatusLedCallbacks: public BLECharacteristicCallbacks {
             const uint32_t rgb = ((uint32_t)(uint8_t)value[6] << 16) | ((uint32_t)(uint8_t)value[7] << 8) |
                                  (uint8_t)value[8];
             if (mode != ledSongMode || rgb != ledSongRGB) {
+                // Album colour per cover: the board already uses its own (ledBoardAlbumRGB), so a new
+                // colour from the app must not restart the fade-in.
+                const bool onlyAlbumColour = mode == LED_SONG_ALBUM && ledSongMode == LED_SONG_ALBUM &&
+                                             ledBoardAlbumValid;
                 ledSongMode = mode;
                 ledSongRGB = rgb;
-                ledSongChanged = true;
+                if (!onlyAlbumColour) ledSongChanged = true;
             }
         }
         if (value.length() >= 12) {
@@ -2314,6 +2323,8 @@ static bool ledUpdateConsumer(unsigned long t) {
                                                     : LED_SONG_LEVEL;
         if (ledSongMode == LED_SONG_RAINBOW) {
           ledShow(ledHue((now % LED_SONG_RAINBOW_MS) * 1536 / LED_SONG_RAINBOW_MS), level);
+        } else if (ledSongMode == LED_SONG_ALBUM && ledBoardAlbumValid) {
+          ledShow(ledBoardAlbumRGB, level);
         } else {
           ledShow(ledSongRGB, level);
         }
@@ -2593,6 +2604,13 @@ static uint32_t frameGlowColour(const uint16_t* px, size_t pixels) {
   return (lin(rr) << 16) | (lin(gg) << 8) | lin(bb);
 }
 
+// The cover now on the panel decides the album-colour song light (mode 3), before the green pulse, so
+// the colour after the green is already this song's. ~2,000 samples: a millisecond or two.
+static void ledTakeAlbumColourFromPanel() {
+  ledBoardAlbumRGB = frameGlowColour(imageBuffer, (size_t)DISPLAY_WIDTH * DISPLAY_HEIGHT);
+  ledBoardAlbumValid = true;
+}
+
 static inline uint16_t animDelayMs(uint16_t i) {
   const uint16_t* delays = (const uint16_t*)animFrames;
   uint16_t d = delays[i];
@@ -2834,6 +2852,7 @@ void loop() {
         drawingNewSong = false;
         unsigned long displayTime = millis() - displayStart;
         // Green and DRAWN the moment the cover is on screen (the app turns its line green on DRAWN).
+        ledTakeAlbumColourFromPanel();
         ledSetMode(LED_DONE);
         notifyDrawn();
 
@@ -3067,6 +3086,7 @@ void loop() {
     unsigned long displayTime = millis() - displayStart;
     pendingTransition = 0xFF;  // a later cache hit must not inherit this frame's header byte
     // Green as soon as the cover is on screen, not after the SD save (~0.4 s later).
+    ledTakeAlbumColourFromPanel();
     ledSetMode(LED_DONE);
     notifyDrawn();
 
