@@ -108,7 +108,7 @@ JPEG at 0.88 (BLE_PROTOCOL 1.27) → app decodes it and dithers with the shared 
 (the mirror frame) → BLE cache-key probe → hit: firmware renders from SD; miss: send the JPEG if the board
 sent `CAPS:jpeg`, else raw-DEFLATE the frame if it sent `CAPS:deflate` (1.11), else raw → chunked BLE
 image write → (nothing drawn until complete) → firmware decodes (ROM TJpgDec → `jpegRGB` → Atkinson →
-`rxBuffer`) or inflates (ROM `tinfl`) → transition draw + SD save → ACK. The app also prefetches the next 5 queued covers (store-only).
+`rxBuffer`) or inflates (ROM `tinfl`) → transition draw + SD save → ACK. The app also prefetches the next 10 queued covers (store-only; 0.3 s after a song change in the background).
 
 ### Firmware (`src/main.cpp`, ~2000 lines, plus the shared transition core)
 

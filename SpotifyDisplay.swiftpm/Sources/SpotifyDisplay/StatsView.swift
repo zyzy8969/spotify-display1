@@ -12,6 +12,7 @@ struct LifetimeStatsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 SheetHeader(title: theme.id.text(.lifetimeStats)) { dismiss() }
+                SongSourceSummary(entries: bleManager.transferLog)
                 if let link = bleManager.linkSummary {
                     Text(link)
                         .themeText(.mono)
@@ -25,6 +26,37 @@ struct LifetimeStatsView: View {
             .padding(.bottom, 32)
         }
         .background(theme.background.ignoresSafeArea())
+    }
+}
+
+/// Where this session's songs came from: saved ahead by the queue prefetch (a cache hit on a cover sent
+/// before the song started), already on the card from before, or sent when the song started; each split
+/// into app open / app in the background (owner, 2026-12-03).
+struct SongSourceSummary: View {
+    let entries: [TransferLogEntry]
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let songs = entries.filter { $0.outcome == "ok" || $0.outcome == "cache hit" }
+        if !songs.isEmpty {
+            let ahead = songs.filter { $0.cacheHit && $0.prefetched == true }
+            let card = songs.filter { $0.cacheHit && $0.prefetched != true }
+            let live = songs.filter { !$0.cacheHit }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Last \(songs.count) songs this session (the log keeps 30 entries)")
+                Text("saved ahead \(split(ahead))")
+                Text("already on card \(split(card))")
+                Text("sent live \(split(live))")
+            }
+            .themeText(.mono)
+            .foregroundStyle(theme.inkSoft)
+        }
+    }
+
+    /// "3 (open 1, bg 2)".
+    private func split(_ list: [TransferLogEntry]) -> String {
+        let bg = list.filter { $0.background == true }.count
+        return "\(list.count) (open \(list.count - bg), bg \(bg))"
     }
 }
 

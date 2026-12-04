@@ -11,6 +11,10 @@ Last updated: 2026-04-15
 - [ ] Play 3 new songs with the app open, then 3 with the phone locked. In the transfer log compare the
       `ble … KB/s` figures and the `dl` / `cv` times; the locked ones are marked `bg`. Send me both sets.
 - [ ] With the phone locked, a skip shows on the keychain about as soon as with the app open.
+- [ ] Prefetch (10 songs): open Spotify with the app in the background and a queue of 10+ songs from
+      different albums. Wait ~10 s after a song starts, then skip through them: most should be cache hits
+      (blue light). Lifetime stats > "saved ahead (open …, bg …)" should count them. Note phone battery
+      over an hour of listening compared with before.
 
 ## GIF delta frames + SD GIF cache (BLE 1.28, branch feat/jpeg-transfer)
 

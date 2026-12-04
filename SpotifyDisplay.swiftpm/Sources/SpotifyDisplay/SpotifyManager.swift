@@ -938,7 +938,7 @@ final class SpotifyManager: ObservableObject {
 
     /// How many upcoming queue entries to put on the board ahead of time. Each costs one probe
     /// (~50 ms) when already cached, or one compressed store-only transfer when not.
-    private let prefetchDepth = 3  // owner, 2026-11-23 (was 5)
+    private let prefetchDepth = 10  // owner, 2026-12-03: JPEG covers are small (was 3 since 2026-11-23)
 
     /// Sends the covers of the next `prefetchDepth` queued songs to the board's SD card (not drawn),
     /// nearest first. Runs at most once per current song, only when no real send is in flight. Failures are silent: prefetch is an
@@ -973,8 +973,10 @@ final class SpotifyManager: ObservableObject {
             // Only clear the slot if it is still ours: a cancelled older prefetch finishing late must
             // not orphan a newer one (it could then never be cancelled by a song change).
             defer { if let self, self.prefetchGeneration == myGen { self.prefetchTask = nil } }
-            // Let the board finish saving the current cover, and let a quick follow-up skip win.
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            // Let the board finish saving the current cover, and let a quick follow-up skip win. In the
+            // background only 0.3 s: the app's background time is short, so start while it lasts.
+            let settle: UInt64 = UIApplication.shared.applicationState == .active ? 1_000_000_000 : 300_000_000
+            try? await Task.sleep(nanoseconds: settle)
             guard let self, !Task.isCancelled, self.artSendTask == nil else { return }
             guard let queue = try? await self.fetchQueue(), !Task.isCancelled else { return }
             // Upcoming songs with art whose cover isn't already known to be on the board, nearest first.
