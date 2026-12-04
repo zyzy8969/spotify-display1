@@ -150,11 +150,12 @@ transitionIndex: never renumber). `main.cpp`'s `runTransition()` is the board wr
 resync, `TRANSITION_START:<index>:<seed>:<expectedMs>:<oldBlack>` notify (BLE_PROTOCOL 1.13, sent from
 `loop()`), then `tx_run` with an `esp_random()` seed, timed per index for the next `expectedMs`.
 
-Cache: 16-byte MD5 key from the app, stored as `/cache/<first hex digit>/v1_<key>.bin` with a CRC32 trailer
-(16 subfolders since 2026-12-04: FAT searches a whole folder per open, ~330 ms with ~320 files in one).
-Flat `/cache/*.bin` files from older firmware are ignored (the owner clears the cache instead of migrating);
-Clear cache deletes them. A lookup is answered from the index and never searches the card.
-An in-memory index (`cacheIndex`, up to 1024 entries) is built at startup to avoid SD scans.
+Cache: 16-byte MD5 key from the app, stored as `/cache/<first key byte in hex>/v1_<key>.bin` with a CRC32
+trailer (256 subfolders since 2026-12-04, made on first save: FAT searches a whole folder per open, ~330 ms with
+~320 files in one). No cap on covers but the card (owner: "cache shouldnt be limited"). Files elsewhere in
+`/cache` from older firmware are ignored (the owner clears the cache instead of migrating); Clear cache deletes them.
+An in-memory index (`cacheIdx*`, a PSRAM hash set that doubles as it fills) is built at startup, so a lookup
+never searches the card.
 Writes are temp-write-then-rename; CRC mismatch deletes the file and reports a miss so the
 client falls back to a full transfer. Firmware owns filename/version semantics — the app's key
 is a hint. Telemetry goes out as `CACHE_COUNT:`/`CACHE_HEALTH:`/`CACHE_HIT_MS:` messages, and

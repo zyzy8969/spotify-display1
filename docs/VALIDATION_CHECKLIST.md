@@ -5,8 +5,10 @@ Last updated: 2026-04-15
 
 ## Cache subfolders + faster lookup and save (2026-12-04, firmware only)
 
-- [ ] Boot with the old card: serial says `Cache index: 0 covers` and `Cache: <n> old covers outside the
+- [ ] Boot with the old card: serial says `Cache index: 0 covers in N subfolders (…ms)` and `Cache: <n> old covers outside the
       subfolders are ignored`. Clear cache in Settings, reboot: the second line is gone.
+- [ ] After a few new songs, reboot: `Cache index: <count> covers in <n> subfolders (<ms>)`, count matches the
+      app, and the boot index time stays small (note it; it grows with folders, ~256 at most).
 - [ ] New song: `Cache lookup: 0ms` (was 665), `Cache SAVE: … (…ms)` well under 2 s. Cache hit:
       `Cache HIT: … (load: …ms)` well under the old ~700 ms.
 - [ ] Clear cache in Settings: count goes to 0, the subfolders are empty (check the card on a PC), new songs

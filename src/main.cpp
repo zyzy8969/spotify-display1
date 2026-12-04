@@ -45,7 +45,6 @@
 #define DISPLAY_HEIGHT 240
 #define IMAGE_SIZE (DISPLAY_WIDTH * DISPLAY_HEIGHT * 2)
 #define CACHE_KEY_VERSION 1
-#define CACHE_INDEX_MAX_ENTRIES 4096  // ~68 KB RAM; covers + photos (owner, 2026-11-23). Past this, lookups fall back to SD.exists
 
 // Performance and timing constants
 // Backlight level at power-up, before the app sends its saved slider value (out of 255).
@@ -323,16 +322,12 @@ uint32_t cacheEntryCount = 0;
 uint32_t cacheCRCErrors = 0;
 uint32_t cacheRecoveries = 0;
 
-// Where a cover's file is (2026-12-04, owner: "make cache system more efficient with subfolders").
-// FAT finds a name by reading the whole folder, so with ~320 long names in /cache every open / exists /
-// rename cost ~330 ms. New files go into 16 subfolders by the key's first hex digit (/cache/0 ... /cache/F,
-// ~20 files each now, 64 at the index's 1024). Files left flat in /cache by older firmware are not read
-// (owner: "im going to delet emy cache so no need to move current cached"); Clear cache deletes them.
-struct CacheIndexEntry {
-  uint8_t key[16];
-  bool used;
-};
-static CacheIndexEntry cacheIndex[CACHE_INDEX_MAX_ENTRIES];
+// Cover files (2026-12-04, owner: "make cache system more efficient with subfolders", then "cache shouldnt
+// be limited to 1024 covers"). FAT finds a name by reading the whole folder, so with ~320 long names in one
+// folder every open / exists / rename cost ~330 ms. Covers go into 256 subfolders by the key's first byte
+// (/cache/00 ... /cache/FF): ~320 per folder only at ~80,000 covers (~9 GB). Files elsewhere in /cache
+// (older firmware) are not read (owner: "im going to delet emy cache so no need to move current cached");
+// Clear cache deletes them. The only limit on the number of covers is the card's space.
 
 // Forward declarations
 void flushSerialInput();
@@ -1939,11 +1934,11 @@ String getCacheFileNameVersioned(const uint8_t* cacheKey, uint8_t version) {
   return String(filename);
 }
 
-// Since 2026-12-04: /cache/<first hex digit>/v1_<key>.bin.
+// Since 2026-12-04: /cache/<first byte in hex>/v1_<key>.bin.
+static uint8_t cacheShardMade[32];  // a bit per subfolder known to exist; they are made on first save
 String getCacheShardFileName(const uint8_t* cacheKey) {
   String flat = getCacheFileNameVersioned(cacheKey, CACHE_KEY_VERSION);  // "/cache/v1_<hex>.bin"
-  const char shard[2] = { "0123456789ABCDEF"[cacheKey[0] >> 4], 0 };
-  return String("/cache/") + shard + flat.substring(6);  // "/cache/X/v1_<hex>.bin"
+  return String("/cache/") + flat.substring(10, 12) + flat.substring(6);  // "/cache/XY/v1_<hex>.bin"
 }
 
 bool parseCacheFilenameToKey(const String& path, uint8_t* outKey, uint8_t* outVersion) {
@@ -1978,54 +1973,100 @@ bool parseCacheFilenameToKey(const String& path, uint8_t* outKey, uint8_t* outVe
   return true;
 }
 
-// False once the index couldn't take a file (more than CACHE_INDEX_MAX_ENTRIES on the card): only then can
-// a cover be on SD without being in the index, so only then does a miss need the slow SD.exists check.
+// False once the index couldn't take a file (PSRAM full: no other limit). Only then can a cover be on SD
+// without being in the index, so only then does a miss need the slow SD.exists check.
 static bool cacheIndexComplete = true;
 
-void clearCacheIndex() {
-  for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
-    cacheIndex[i].used = false;
+// The index: every cover key on the card, in a hash set in PSRAM that doubles as it fills, so it has no
+// fixed size (was a 4096-entry array in internal RAM). 17 bytes a slot, at most half full: ~3.5 MB at
+// 100,000 covers. Keys are MD5s, so four of their bytes are already a good hash.
+static uint8_t (*cacheIdxKeys)[16] = nullptr;
+static uint8_t* cacheIdxState = nullptr;  // 0 empty, 1 used, 2 removed
+static size_t cacheIdxCap = 0;            // a power of two
+static size_t cacheIdxRemoved = 0;
+
+static size_t cacheIdxSlot(const uint8_t* key, size_t cap) {
+  uint32_t h;
+  memcpy(&h, key + 4, 4);
+  return h & (cap - 1);
+}
+
+// Rebuilds the table at newCap (also drops removed slots). False if PSRAM has no room.
+static bool cacheIdxResize(size_t newCap) {
+  uint8_t (*keys)[16] = (uint8_t (*)[16])ps_malloc(newCap * 16);
+  uint8_t* state = (uint8_t*)ps_malloc(newCap);
+  if (!keys || !state) {
+    free(keys);
+    free(state);
+    Serial.printf("WARN: Cache index can't grow to %u slots; lookups past it ask the card@N", (unsigned)newCap);
+    return false;
   }
+  memset(state, 0, newCap);
+  for (size_t i = 0; i < cacheIdxCap; i++) {
+    if (cacheIdxState[i] != 1) continue;
+    size_t k = cacheIdxSlot(cacheIdxKeys[i], newCap);
+    while (state[k]) k = (k + 1) & (newCap - 1);
+    memcpy(keys[k], cacheIdxKeys[i], 16);
+    state[k] = 1;
+  }
+  free(cacheIdxKeys);
+  free(cacheIdxState);
+  cacheIdxKeys = keys;
+  cacheIdxState = state;
+  cacheIdxCap = newCap;
+  cacheIdxRemoved = 0;
+  return true;
+}
+
+void clearCacheIndex() {
+  if (cacheIdxState) memset(cacheIdxState, 0, cacheIdxCap);
+  cacheIdxRemoved = 0;
   cacheEntryCount = 0;
 }
 
-static CacheIndexEntry* cacheIndexFind(const uint8_t* cacheKey) {
-  for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
-    if (cacheIndex[i].used && memcmp(cacheIndex[i].key, cacheKey, 16) == 0) return &cacheIndex[i];
+// The key's slot, or -1.
+static long cacheIndexFind(const uint8_t* cacheKey) {
+  if (!cacheIdxCap) return -1;
+  for (size_t k = cacheIdxSlot(cacheKey, cacheIdxCap);; k = (k + 1) & (cacheIdxCap - 1)) {
+    if (cacheIdxState[k] == 0) return -1;
+    if (cacheIdxState[k] == 1 && memcmp(cacheIdxKeys[k], cacheKey, 16) == 0) return (long)k;
   }
-  return nullptr;
 }
 
-bool cacheIndexContains(const uint8_t* cacheKey) { return cacheIndexFind(cacheKey) != nullptr; }
+bool cacheIndexContains(const uint8_t* cacheKey) { return cacheIndexFind(cacheKey) >= 0; }
 
-// Adds the key. False if the index is full.
+// Adds the key. False only if PSRAM is full.
 bool cacheIndexInsert(const uint8_t* cacheKey) {
-  if (cacheIndexFind(cacheKey)) return true;
-  for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
-    if (!cacheIndex[i].used) {
-      memcpy(cacheIndex[i].key, cacheKey, 16);
-      cacheIndex[i].used = true;
-      cacheEntryCount++;
-      return true;
-    }
+  if (cacheIndexContains(cacheKey)) return true;
+  if ((cacheEntryCount + cacheIdxRemoved + 1) * 2 > cacheIdxCap) {
+    size_t cap = cacheIdxCap ? cacheIdxCap : 2048;
+    while ((cacheEntryCount + 1) * 2 > cap) cap *= 2;
+    if (cap == cacheIdxCap && (cacheEntryCount + 1) * 4 > cap) cap *= 2;  // room to grow, not just compaction
+    if (!cacheIdxResize(cap)) return false;
   }
-  return false;
+  size_t k = cacheIdxSlot(cacheKey, cacheIdxCap);
+  while (cacheIdxState[k] == 1) k = (k + 1) & (cacheIdxCap - 1);
+  if (cacheIdxState[k] == 2) cacheIdxRemoved--;
+  memcpy(cacheIdxKeys[k], cacheKey, 16);
+  cacheIdxState[k] = 1;
+  cacheEntryCount++;
+  return true;
 }
 
 bool cacheIndexRemove(const uint8_t* cacheKey) {
-  for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
-    if (cacheIndex[i].used && memcmp(cacheIndex[i].key, cacheKey, 16) == 0) {
-      cacheIndex[i].used = false;
-      if (cacheEntryCount > 0) cacheEntryCount--;
-      return true;
-    }
-  }
-  return false;
+  const long k = cacheIndexFind(cacheKey);
+  if (k < 0) return false;
+  cacheIdxState[k] = 2;
+  cacheIdxRemoved++;
+  if (cacheEntryCount > 0) cacheEntryCount--;
+  return true;
 }
 
 void buildCacheIndex() {
+  const unsigned long t0 = millis();
   clearCacheIndex();
   cacheIndexComplete = true;
+  memset(cacheShardMade, 0, sizeof(cacheShardMade));
   File root = SD.open("/cache");
   if (!root || !root.isDirectory()) {
     if (root) root.close();
@@ -2033,36 +2074,22 @@ void buildCacheIndex() {
   }
   // getNextFileName() reads the directory entry without opening each file. openNextFile() opened
   // every cache file and took ~45 ms apiece (337 files = 15 s of boot).
-  auto add = [](const String& name) {
-    uint8_t key[16];
-    uint8_t version = 0;
-    if (!parseCacheFilenameToKey(name, key, &version) || version != CACHE_KEY_VERSION) return;
-    if (!cacheIndexInsert(key)) {
-      Serial.println("WARN: Cache index full; fallback to SD.exists for extra files");
-      cacheIndexComplete = false;
-    }
-  };
-  bool haveShard[16] = {false};
-  std::vector<String> shardDirs;
-  uint32_t flat = 0;  // covers from older firmware, not read
+  std::vector<String> dirs;
+  uint32_t ignored = 0;  // covers from older firmware, not read
   for (;;) {
     bool isDir = false;
     String name = root.getNextFileName(&isDir);
     if (name.length() == 0) break;
-    if (isDir) {
-      if (!name.startsWith("/")) name = "/cache/" + name;
-      String leaf = name.substring(name.lastIndexOf('/') + 1);
-      if (leaf.length() == 1 && isxdigit((unsigned char)leaf[0])) {
-        const char c = (char)toupper((unsigned char)leaf[0]);
-        haveShard[c <= '9' ? c - '0' : c - 'A' + 10] = true;
-        shardDirs.push_back(name);
-      }
-      continue;
-    }
-    if (name.endsWith(".bin")) flat++;
+    if (!name.startsWith("/")) name = "/cache/" + name;
+    if (isDir) dirs.push_back(name);
+    else if (name.endsWith(".bin")) ignored++;
   }
   root.close();
-  for (const String& dirPath : shardDirs) {
+  for (const String& dirPath : dirs) {
+    const String leaf = dirPath.substring(dirPath.lastIndexOf('/') + 1);
+    const bool shard = leaf.length() == 2 && isxdigit((unsigned char)leaf[0]) && isxdigit((unsigned char)leaf[1]);
+    const uint8_t shardByte = shard ? (uint8_t)strtoul(leaf.c_str(), nullptr, 16) : 0;
+    if (shard) cacheShardMade[shardByte >> 3] |= 1 << (shardByte & 7);
     File dir = SD.open(dirPath);
     if (!dir || !dir.isDirectory()) {
       if (dir) dir.close();
@@ -2072,20 +2099,22 @@ void buildCacheIndex() {
       bool isDir = false;
       String name = dir.getNextFileName(&isDir);
       if (name.length() == 0) break;
-      if (!isDir) add(name);
+      if (isDir || !name.endsWith(".bin")) continue;
+      uint8_t key[16];
+      uint8_t version = 0;
+      if (!shard || !parseCacheFilenameToKey(name, key, &version) || version != CACHE_KEY_VERSION ||
+          key[0] != shardByte) {
+        ignored++;
+        continue;
+      }
+      if (!cacheIndexInsert(key)) cacheIndexComplete = false;
     }
     dir.close();
   }
-  // Missing subfolders: made once.
-  for (int i = 0; i < 16; i++) {
-    if (!haveShard[i]) {
-      const char shard[2] = { "0123456789ABCDEF"[i], 0 };
-      SD.mkdir(String("/cache/") + shard);
-    }
-  }
-  Serial.printf("Cache index: %lu covers\n", (unsigned long)cacheEntryCount);
-  if (flat) Serial.printf("Cache: %lu old covers outside the subfolders are ignored; Clear cache deletes them\n",
-                          (unsigned long)flat);
+  Serial.printf("Cache index: %lu covers in %u subfolders (%lums)@N", (unsigned long)cacheEntryCount,
+                (unsigned)dirs.size(), millis() - t0);
+  if (ignored) Serial.printf("Cache: %lu old covers outside the subfolders are ignored; Clear cache deletes them@N",
+                             (unsigned long)ignored);
 }
 
 bool removeCacheFileAndIndex(const String& filename, const uint8_t* cacheKey) {
@@ -2237,6 +2266,10 @@ bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
     SD.remove(filename);
   }
   ledUpdate();
+  if (!(cacheShardMade[cacheKey[0] >> 3] & (1 << (cacheKey[0] & 7)))) {
+    SD.mkdir(filename.substring(0, 9));  // "/cache/XY"
+    cacheShardMade[cacheKey[0] >> 3] |= 1 << (cacheKey[0] & 7);
+  }
   if (!SD.rename(tmpFilename, filename)) {
     // An old copy the index didn't know about: remove it and try once more.
     SD.remove(filename);
