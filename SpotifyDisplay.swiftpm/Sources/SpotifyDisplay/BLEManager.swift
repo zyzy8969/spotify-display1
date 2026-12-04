@@ -135,7 +135,7 @@ final class BLEManager: NSObject, ObservableObject {
     private var ackedWrites = 0
     /// Chunks of this transfer sent without response in background rounds.
     private var fastWrites = 0
-    /// Writes with response handed to iOS at once in the background (~9 KB at 290 B, about a second on air).
+    /// Cap on one background round's fast burst is 4x this (~37 KB at 290 B).
     private static let backgroundBatchWrites = 32
     private var boardIdleGen: UInt64 = 0
 
@@ -1249,9 +1249,11 @@ final class BLEManager: NSObject, ObservableObject {
             // queues the next batch, so a skip still stops the transfer within one batch. Same bytes to the
             // board (it takes both kinds of write), so not a protocol change.
             // Each round first fills iOS's write-without-response queue (several packets per connection
-            // event, much faster), then tops the round up to `backgroundBatchWrites` with writes with
-            // response; the last reply wakes the app for the next round. A round is never smaller than
-            // the all-with-response batch that measured ~8 KB/s (owner, 2026-12-04).
+            // event), then adds ONE write with response: iOS sends writes in order, so its reply comes right
+            // after the burst has gone and wakes the app for the next round. Topping the round up to 32
+            // replied writes held the keychain at a flat 8 KB/s (owner's serial log, 2026-12-04): each
+            // replied write takes ~2 connection events. When iOS takes no fast write at all, a few replied
+            // writes keep it moving.
             if useWithoutResponse, UIApplication.shared.applicationState != .active {
                 var burst = 0
                 while offset < total, p.canSendWriteWithoutResponse, burst < 4 * Self.backgroundBatchWrites {
@@ -1262,7 +1264,7 @@ final class BLEManager: NSObject, ObservableObject {
                 }
                 fastWrites += burst
                 var n = 0
-                while offset < total, n < max(1, Self.backgroundBatchWrites - burst) {
+                while offset < total, n < (burst > 0 ? 1 : 8) {
                     let end = min(offset + writeChunkSize, total)
                     p.writeValue(payload.subdata(in: offset..<end), for: img, type: .withResponse)
                     offset = end

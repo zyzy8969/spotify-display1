@@ -1979,6 +1979,10 @@ bool parseCacheFilenameToKey(const String& path, uint8_t* outKey, uint8_t* outVe
   return true;
 }
 
+// False once the index couldn't take a file (more than CACHE_INDEX_MAX_ENTRIES on the card): only then can
+// a cover be on SD without being in the index, so only then does a miss need the slow SD.exists check.
+static bool cacheIndexComplete = true;
+
 void clearCacheIndex() {
   for (size_t i = 0; i < CACHE_INDEX_MAX_ENTRIES; i++) {
     cacheIndex[i].used = false;
@@ -2021,6 +2025,7 @@ bool cacheIndexRemove(const uint8_t* cacheKey) {
 
 void buildCacheIndex() {
   clearCacheIndex();
+  cacheIndexComplete = true;
   File root = SD.open("/cache");
   if (!root || !root.isDirectory()) {
     if (root) root.close();
@@ -2038,6 +2043,7 @@ void buildCacheIndex() {
     if (parseCacheFilenameToKey(name, key, &version) && (version == 0 || version == CACHE_KEY_VERSION)) {
       if (!cacheIndexInsert(key)) {
         Serial.println("WARN: Cache index full; fallback to SD.exists for extra files");
+        cacheIndexComplete = false;
       }
     }
   }
@@ -2053,9 +2059,13 @@ bool removeCacheFileAndIndex(const String& filename, const uint8_t* cacheKey) {
   return removed;
 }
 
-// Check if image exists in cache index; fallback to SD.exists if index evicted/full.
+// Check if image exists in cache index; fallback to SD.exists only if the index is full. With ~320 files in
+// /cache each SD.exists searched the whole folder (~330 ms), so every new song's miss took 665 ms
+// (owner's serial log, 2026-12-04). The index is built from the folder at boot and updated on every save
+// and removal, so while it is complete a miss is a miss.
 bool isCached(uint8_t* cacheKey) {
   if (cacheIndexContains(cacheKey)) return true;
+  if (cacheIndexComplete) return false;
   if (SD.exists(getCacheFileNameVersioned(cacheKey, CACHE_KEY_VERSION))) return true;
   if (SD.exists(getLegacyCacheFileName(cacheKey))) return true;
   return false;
@@ -2141,10 +2151,14 @@ bool loadFromCache(uint8_t* cacheKey) {
 // Save image to SD card cache
 bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
   if (!src) src = imageBuffer;
+  const unsigned long saveStart = millis();
   String filename = getCacheFileNameVersioned(cacheKey, CACHE_KEY_VERSION);
-  String tmpFilename = filename + ".tmp";
+  // The temp file lives in the card's root, not /cache: every create / remove / exists in /cache searches
+  // ~320 long names (~330 ms each), and the old save did five of them (~2 s, owner's log 2026-12-04).
+  // Only the final rename into /cache pays that once.
+  const String tmpFilename = "/cache_save.tmp";
 
-  SD.remove(tmpFilename);
+  if (SD.exists(tmpFilename)) SD.remove(tmpFilename);
 
   File file = SD.open(tmpFilename, FILE_WRITE);
   if (!file) {
@@ -2182,19 +2196,24 @@ bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
     return false;
   }
 
-  if (SD.exists(filename)) {
+  // Replacing a cover (rare): the index says whether there is one; if it is full, ask the card.
+  if (cacheIndexContains(cacheKey) || (!cacheIndexComplete && SD.exists(filename))) {
     SD.remove(filename);
   }
   ledUpdate();
   if (!SD.rename(tmpFilename, filename)) {
-    Serial.println("ERROR: Cache atomic rename failed");
-    SD.remove(tmpFilename);
-    return false;
+    // An old copy the index didn't know about: remove it and try once more.
+    SD.remove(filename);
+    if (!SD.rename(tmpFilename, filename)) {
+      Serial.println("ERROR: Cache atomic rename failed");
+      SD.remove(tmpFilename);
+      return false;
+    }
   }
 
-  cacheIndexInsert(cacheKey);
+  if (!cacheIndexInsert(cacheKey)) cacheIndexComplete = false;
   enforceCacheCapacityHook();
-  Serial.printf("Cache SAVE: %s\n", filename.c_str());
+  Serial.printf("Cache SAVE: %s (%lums)\n", filename.c_str(), millis() - saveStart);
   return true;
 }
 
@@ -2257,6 +2276,7 @@ void clearCacheDirectory() {
     }
   }
   clearCacheIndex();
+  cacheIndexComplete = failed == 0;  // a file left behind would be on SD but not in the index
   unsigned long elapsed = millis() - start;
   Serial.printf("Cache clear complete: removed=%lu failed=%lu elapsed=%lums\n", (unsigned long)removed,
                 (unsigned long)failed, elapsed);
