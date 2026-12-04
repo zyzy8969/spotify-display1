@@ -54,6 +54,17 @@ struct TransferLogEntry: Identifiable, Codable, Equatable {
     /// A cache hit on a cover saved ahead (queue prefetch) and shown for the first time: new to the
     /// person ("new" pop-up, not "cache"). Optional so older entries decode.
     var firstShow: Bool? = nil
+    /// Bytes this transfer sent over BLE (header + body), for the KB/s figure. Nil for cache hits and
+    /// older entries.
+    var bytes: Int? = nil
+    /// The app was in the background (screen off or another app up) when this finished.
+    var background: Bool? = nil
+
+    /// BLE speed of the send phase, KB/s. Nil without bytes or time.
+    var kbPerSecond: Double? {
+        guard let bytes, let ms = uploadMs, ms > 0, bytes > 0 else { return nil }
+        return Double(bytes) / 1024 / (Double(ms) / 1000)
+    }
 }
 
 /// Spotify track ids the keychain has shown, saved on the phone. They drive the "cache" / "new" pop-up

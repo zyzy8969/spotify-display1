@@ -3,6 +3,15 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## Background speed + link readout (BLE 1.28, branch feat/jpeg-transfer)
+
+- [ ] Serial after connecting shows `BLE: Requested 15 ms connection interval` and a `BLE link: phy=2M,dle=251,
+      int=15.00,mtu=…` line. Write down what it says (2M or 1M? 15 ms or 30 ms?).
+- [ ] Settings > Lifetime stats shows the same line (e.g. `2M · 251 B packets · 15.00 ms · MTU 247 · writes 244 B`).
+- [ ] Play 3 new songs with the app open, then 3 with the phone locked. In the transfer log compare the
+      `ble … KB/s` figures and the `dl` / `cv` times; the locked ones are marked `bg`. Send me both sets.
+- [ ] With the phone locked, a skip shows on the keychain about as soon as with the app open.
+
 ## GIF delta frames + SD GIF cache (BLE 1.28, branch feat/jpeg-transfer)
 
 Flash the firmware and install the CI build from the same branch. Keep `pio device monitor -b 921600` open.

@@ -78,6 +78,13 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var lastTransferResult: String?
     /// Human-readable board confirmation for latest transfer stage.
     @Published private(set) var boardAckStatus: String?
+    /// What the Bluetooth link runs at, from the board's `LINK:` message, plus the app's write size:
+    /// "2M · 251 B packets · 15.00 ms · MTU 247 · writes 244 B". Nil until the board says.
+    @Published private(set) var linkSummary: String?
+    /// Bytes per write-without-response this connection (the agreed MTU, capped at `chunkSize`).
+    private var lastWriteSize = 0
+    /// Bytes the last `writeTransfer` sent, for the transfer log's KB/s; taken by `appendLog`.
+    private var lastTransferBytes: Int?
     /// Track id most recently confirmed on-board (cache hit draw or BLE SUCCESS).
     @Published private(set) var lastConfirmedTrackId: String?
     private let maxLogEntries = 30
@@ -576,6 +583,10 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     private func appendLog(_ entry: TransferLogEntry) {
+        var entry = entry
+        if !entry.cacheHit, entry.bytes == nil { entry.bytes = lastTransferBytes }
+        lastTransferBytes = nil
+        entry.background = UIApplication.shared.applicationState != .active
         lifetime.record(entry)
         lifetime.save()
         transferLog.append(entry)
@@ -1197,6 +1208,11 @@ final class BLEManager: NSObject, ObservableObject {
         let writeChunkSize = useWithoutResponse
             ? min(chunkSize, mtuWR > 0 ? mtuWR : chunkSize)
             : chunkSize
+        if writeChunkSize != lastWriteSize {
+            lastWriteSize = writeChunkSize
+            log("info    BLE writes of \(writeChunkSize) B (max without response \(mtuWR) B)", kind: .info)
+        }
+        lastTransferBytes = header.count + total
 
         while offset < total {
             try ensureTransferEpoch(epochAtStart)
@@ -1536,6 +1552,8 @@ final class BLEManager: NSObject, ObservableObject {
         boardSupportsAnimJPEG = false
         boardSupportsAnimDelta = false
         boardSupportsAnimCache = false
+        linkSummary = nil
+        lastWriteSize = 0
         boardLight = .off  // the board turns its LED off on disconnect
         flipNextDraw = false
         photoHold = false  // the board resets to its waiting screen on disconnect; the photo is gone
@@ -1659,6 +1677,7 @@ final class BLEManager: NSObject, ObservableObject {
         if text == "CAPS:animjpeg" { boardSupportsAnimJPEG = true }
         if text == "CAPS:animdelta" { boardSupportsAnimDelta = true }
         if text == "CAPS:animcache" { boardSupportsAnimCache = true }
+        if text.hasPrefix("LINK:") { linkSummary = Self.linkSummary(text, writeSize: lastWriteSize) }
         if text.hasPrefix("ERROR: Animation JPEG") {
             // The next GIF this connection goes deflated (1.25).
             boardSupportsAnimJPEG = false
@@ -2244,5 +2263,23 @@ extension BLEManager {
         }
         try await refreshSDCacheCount()
     }
+
+    /// "LINK:phy=2M,dle=251,int=15.00,mtu=247" -> "2M · 251 B packets · 15.00 ms · MTU 247 · writes 244 B".
+    /// Unknown values (0) are left out.
+    static func linkSummary(_ text: String, writeSize: Int) -> String {
+        var v: [String: String] = [:]
+        for pair in text.dropFirst(5).split(separator: ",") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            if kv.count == 2 { v[String(kv[0])] = String(kv[1]) }
+        }
+        var parts: [String] = []
+        if let phy = v["phy"], phy != "0M" { parts.append(phy) }
+        if let dle = v["dle"], dle != "0" { parts.append("\(dle) B packets") }
+        if let int = v["int"], int != "0.00" { parts.append("\(int) ms") }
+        if let mtu = v["mtu"], mtu != "0" { parts.append("MTU \(mtu)") }
+        if writeSize > 0 { parts.append("writes \(writeSize) B") }
+        return parts.isEmpty ? "link: not known yet" : parts.joined(separator: " · ")
+    }
+
 }
 

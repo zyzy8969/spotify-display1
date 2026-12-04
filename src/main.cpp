@@ -374,7 +374,9 @@ unsigned long lastPulseUpdate = 0;
 // Background wake-up for the iOS app (BLE_PROTOCOL 1.7). iOS suspends the app ~30 s after it
 // leaves the foreground, but a notify on a subscribed characteristic wakes it briefly. Each "HB"
 // lets the app poll Spotify once, so the display keeps up while the phone is locked.
-#define HEARTBEAT_INTERVAL_MS 1000
+// 450 ms (was 1000 until 2026-12-03): with the app in the background, each heartbeat is what makes it check
+// Spotify, so this is how soon a new song is noticed off the app. Matches the app's own 0.45 s poll.
+#define HEARTBEAT_INTERVAL_MS 450
 unsigned long lastHeartbeatMs = 0;
 const unsigned long pulseUpdateInterval = 500; // Toggle every 500ms
 bool pulseIsWhite = false; // Toggle between red and white
@@ -404,12 +406,15 @@ volatile uint8_t dleStatus = 0;
 // accessory guidelines), and a refused request leaves the link at iOS's ~30 ms default. So loop()
 // watches the outcome and, once per connection, falls back to the 15 ms request iOS accepts.
 // Units: 1.25 ms (interval), 10 ms (supervision timeout).
-#define CONN_INT_FAST_MIN 6           // 7.5 ms
+#define CONN_INT_FAST_MIN 12          // 15 ms (was 7.5: iOS refused it, leaving ~30 ms until the fallback)
 #define CONN_INT_FAST_MAX 12          // 15 ms
 #define CONN_INT_SAFE 12              // 15 ms min = max: the shortest Apple-compliant request
 #define CONN_SUPERVISION_TIMEOUT 400  // 4 s
 volatile bool connParamsPending = false;
 volatile uint8_t connParamsStatus = 0;
+// What the link runs at, for one serial line and the app's `LINK:` message (2026-12-03). loop() only.
+static uint8_t linkPhy = 0;
+static uint16_t linkDle = 0, linkMtu = 0;
 volatile uint16_t connIntervalUnits = 0;
 static unsigned long connFastRequestMs = 0;  // last 15 ms request from loop() (rate limit)
 esp_bd_addr_t peerAddr = {0};
@@ -432,6 +437,20 @@ static void onGapEvent(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t* par
         connIntervalUnits = param->update_conn_params.conn_int;
         connParamsPending = true;
     }
+}
+
+// One line with what the link runs at, on serial and as Message `LINK:phy=<1|2>M,dle=<bytes>,int=<ms>,mtu=<bytes>`
+// (0 = not known yet). Sent whenever one of them changes and with every stats reply. loop() only.
+static void publishLink() {
+  const unsigned units = connIntervalUnits;
+  char line[80];
+  snprintf(line, sizeof(line), "LINK:phy=%uM,dle=%u,int=%u.%02u,mtu=%u", (unsigned)linkPhy, (unsigned)linkDle,
+           (units * 125) / 100, (units * 125) % 100, (unsigned)linkMtu);
+  Serial.printf("BLE link: %s\n", line + 5);
+  if (deviceConnected && pMsgChar) {
+    pMsgChar->setValue(line);
+    pMsgChar->notify();
+  }
 }
 
 // Server callbacks - handle connection/disconnection events
@@ -465,7 +484,7 @@ class MyServerCallbacks: public BLEServerCallbacks {
         peerAddrValid = true;
         pServer->updateConnParams(param->connect.remote_bda, CONN_INT_FAST_MIN, CONN_INT_FAST_MAX, 0,
                                   CONN_SUPERVISION_TIMEOUT);
-        Serial.println("BLE: Requested 7.5-15 ms connection interval");
+        Serial.println("BLE: Requested 15 ms connection interval");
         esp_ble_gap_set_pkt_data_len(param->connect.remote_bda, 251);
         Serial.println("BLE: Requested 251-byte data length");
         // Ask for the LE 2M PHY (BLE 5; ESP32-S3 and iPhone 8+ support it): twice the radio bit
@@ -2990,12 +3009,16 @@ void loop() {
     phyUpdatePending = false;
     // 1 = LE 1M, 2 = LE 2M, 3 = Coded
     Serial.printf("BLE: PHY tx=%uM rx=%uM (status %u)\n", (unsigned)phyTx, (unsigned)phyRx, (unsigned)phyStatus);
+    if (phyStatus == 0) linkPhy = phyTx;
+    publishLink();
   }
 
   if (dleUpdatePending) {
     dleUpdatePending = false;
     Serial.printf("BLE: Data length tx=%u rx=%u bytes (status %u)\n", (unsigned)dleTx, (unsigned)dleRx,
                   (unsigned)dleStatus);
+    if (dleStatus == 0) linkDle = dleTx;
+    publishLink();
   }
 
   if (connParamsPending) {
@@ -3003,6 +3026,7 @@ void loop() {
     unsigned units = connIntervalUnits;
     Serial.printf("BLE: Connection interval %u.%02u ms (status %u)\n", (units * 125) / 100,
                   (units * 125) % 100, (unsigned)connParamsStatus);
+    publishLink();
     // Refused, or iOS kept something slower than 15 ms: ask once for the compliant 15 ms.
     if (deviceConnected && peerAddrValid && !connIntervalFallbackSent &&
         (connParamsStatus != 0 || units > CONN_INT_SAFE)) {
@@ -3082,6 +3106,7 @@ void loop() {
         pMsgChar->notify();
       }
     }
+    publishLink();
     publishCacheCount();
     publishCacheStats();
   }
@@ -3485,6 +3510,9 @@ void loop() {
   // Handle BLE connection state changes
   if (!deviceConnected && oldDeviceConnected) {
     // Client just disconnected
+    linkPhy = 0;
+    linkDle = 0;
+    linkMtu = 0;
     ledSetMode(LED_OFF);
     resetToWaitingScreen();
     pServer->startAdvertising();  // Restart advertising
@@ -3518,6 +3546,8 @@ void loop() {
 
     uint16_t mtu = pServer->getPeerMTU(pServer->getConnId());
     Serial.printf("BLE: Negotiated MTU = %d bytes\n", mtu);
+    linkMtu = mtu;
+    publishLink();
     if (mtu < 200) {
       Serial.println("WARNING: Low MTU (" + String(mtu) + "); transfers will be slower.");
     }

@@ -496,12 +496,14 @@ final class SpotifyManager: ObservableObject {
     private var lastPollStartedAt: Date?
     private var heartbeatPollInFlight = false
 
-    /// One Spotify poll per board heartbeat (~1 s). In the foreground the 0.45 s loop already polls, so
+    /// One Spotify poll per board heartbeat (~0.45 s). In the foreground the 0.45 s loop already polls, so
     /// this is skipped; in the background that loop is suspended and this is what keeps the display current.
     /// A background task covers the poll itself; `processTrack` takes its own for any transfer it starts.
     private func handleBoardHeartbeat(bleManager: BLEManager) async {
         guard !heartbeatPollInFlight else { return }
-        if let last = lastPollStartedAt, Date().timeIntervalSince(last) < 0.8 { return }
+        // 0.4 s: the board's heartbeat is 450 ms since 2026-12-03 (was 1 s), so a new song is noticed about as
+        // soon with the app closed as with it open (0.45 s loop).
+        if let last = lastPollStartedAt, Date().timeIntervalSince(last) < 0.4 { return }
         guard networkIsReachable else { return }
         heartbeatPollInFlight = true
         heartbeatBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "SpotifyHeartbeatPoll") { [weak self] in

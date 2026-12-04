@@ -12,6 +12,11 @@ struct LifetimeStatsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 SheetHeader(title: theme.id.text(.lifetimeStats)) { dismiss() }
+                if let link = bleManager.linkSummary {
+                    Text(link)
+                        .themeText(.mono)
+                        .foregroundStyle(theme.inkFaint)
+                }
                 AllTimeStats(bleManager: bleManager)
                 ThemedDivider()
                 LastTimeStats(entry: bleManager.lifetime.last)
@@ -490,7 +495,9 @@ struct TransferRow: View {
             if let dl = entry.downloadMs { parts.append("dl \(StatsFormat.short(dl))") }
             if let cv = entry.convertMs { parts.append("cv \(StatsFormat.short(cv))") }
             if let ul = entry.uploadMs { parts.append("ble \(StatsFormat.short(ul))") }
+            if let rate = entry.kbPerSecond { parts.append("\(Int(rate.rounded())) KB/s") }
         }
+        if entry.background == true { parts.append("bg") }
         // Since BLE_PROTOCOL 1.12 fresh sends report their transition too, not only cache hits.
         if entry.prefetched == true { parts.append("saved ahead") }
         if let name = entry.transitionName, !name.isEmpty { parts.append("tr \(name)") }

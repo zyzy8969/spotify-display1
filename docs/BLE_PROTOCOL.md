@@ -31,6 +31,12 @@ caching gifs"). Additive; both announced in the stats reply right after `CAPS:an
   stored on the board (GIPHY's terms: no stored copies), as before: they use 1.26 replay from memory only.
   This reverses "GIFs are never on SD" for video GIFs only.
 - Old firmware never says either CAPS, so the app keeps sending format `0x02` / `0x01` and uses replay.
+- **Link speed** (same day, owner: background sends are slower): the heartbeat `HB` is every 450 ms (was
+  1 s), the app's background poll runs on every one at least 0.4 s apart, so new songs are noticed off the
+  app as soon as in it. The board asks for a 15 ms connection interval at connect (was 7.5-15 ms, which iOS
+  refused, leaving the link at ~30 ms until the fallback). New Message **`LINK:`** (see the table) reports
+  the agreed PHY, packet length, interval and MTU; the board logs the same as `BLE link: …`. The app's
+  transfer log shows KB/s for each send and `bg` for sends made with the app in the background.
 
 Changes in 1.27 (JPEG covers and GIF frames: the phone sends JPEGs, the board decodes and dithers them.)
 
@@ -458,14 +464,15 @@ The iOS app treats both Message `ERROR:*` and Image `0x02` as an immediate failu
 
 ## Heartbeat (1.7)
 
-While a client is connected, firmware notifies UTF-8 `HB` on **Message** every **1 s**
+While a client is connected, firmware notifies UTF-8 `HB` on **Message** every **450 ms** (1 s before 2026-12-03)
 (`HEARTBEAT_INTERVAL_MS` in `src/main.cpp`), from `loop()`, so it pauses while `loop()` is busy with a
 cache-hit transition or SD save.
 
 Why: iOS suspends a backgrounded app about 30 s after it leaves the foreground, which stops its Spotify
 poll. With the `bluetooth-central` background mode, each notify on a subscribed characteristic wakes the
 app briefly. The iOS app polls Spotify once per `HB` (skipped when its foreground poll ran in the last
-0.8 s), so the display keeps up with song changes while the phone is locked, ~1 s behind at worst.
+0.4 s), so the display keeps up with song changes while the phone is locked, about half a second behind
+at worst, like the app's own 0.45 s poll when it is open.
 
 `HB` carries no state. Clients must not treat it as `READY`, `SUCCESS`, or a reply to any request.
 
@@ -477,7 +484,8 @@ message they do not recognise.
 | Message | When | Clients |
 |---------|------|---------|
 | `READY` | Connect callback (usually lost; read Status instead) | Readiness |
-| `HB` | Every ~1 s while connected | iOS: background poll tick. Not a reply to anything |
+| `LINK:phy=<n>M,dle=<bytes>,int=<ms>,mtu=<bytes>` | When the PHY, packet length, connection interval or MTU changes, and with every stats reply (1.28) | iOS: shown in Lifetime stats. `0` = not known yet. Informational only |
+| `HB` | Every ~450 ms while connected (1 s before 1.28) | iOS: background poll tick. Not a reply to anything |
 | `CACHE_HIT_MS:<ms>` | Cache hit, after SD load + transition | Telemetry only |
 | `TRANSITION_START:<index>:<seed>:<expectedMs>:<oldBlack>[:<speedPct>]` | Right before every drawn transition starts (cache hit, fresh frame, `0xFD` photo; not `0xFE`) (1.13; `speedPct` since 1.14) | iOS: start the live mirror of the board's transition with the shared core, at that speed |
 | `CAPS:speeds` | Stats request, next to `CAPS:transitions` (1.14) | iOS: may send the transition-speeds write this connection |
