@@ -1934,3 +1934,50 @@ extern "C" int tx_run(const TxPanel* panel, int ti, const uint16_t* oldFrame, co
   g_panel = nullptr;
   return (int)t;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Atkinson dither (BLE_PROTOCOL 1.27). See transitions_core.h. Values are fixed point x64, so
+// each 1/8 share keeps 3 fractional bits. Rows y, y+1, y+2 of error live in a ring of 3 rows.
+#define TXD_ONE 64
+static inline int32_t txd_clamp(int32_t v) { return v < 0 ? 0 : (v > 255 * TXD_ONE ? 255 * TXD_ONE : v); }
+
+void tx_dither_atkinson(const uint8_t* rgb, int bytesPerPixel, uint8_t* out, int32_t* scratch) {
+  const int W = TX_WIDTH, H = TX_HEIGHT, ROW = W * 3;
+  memset(scratch, 0, sizeof(int32_t) * TX_DITHER_SCRATCH_WORDS);
+  // Dequantised level of each 5- and 6-bit code, x64, rounded.
+  int32_t dq5[32], dq6[64];
+  for (int v = 0; v < 32; v++) dq5[v] = (v * 255 * TXD_ONE + 15) / 31;
+  for (int v = 0; v < 64; v++) dq6[v] = (v * 255 * TXD_ONE + 31) / 63;
+
+  for (int y = 0; y < H; y++) {
+    int32_t* e0 = scratch + (y % 3) * ROW;        // this row's incoming error
+    int32_t* e1 = scratch + ((y + 1) % 3) * ROW;
+    int32_t* e2 = scratch + ((y + 2) % 3) * ROW;
+    const uint8_t* src = rgb + (size_t)y * W * bytesPerPixel;
+    uint8_t* dst = out + (size_t)y * W * 2;
+    for (int x = 0; x < W; x++) {
+      const uint8_t* px = src + x * bytesPerPixel;
+      int32_t r = txd_clamp(px[0] * TXD_ONE + e0[x * 3]);
+      int32_t g = txd_clamp(px[1] * TXD_ONE + e0[x * 3 + 1]);
+      int32_t b = txd_clamp(px[2] * TXD_ONE + e0[x * 3 + 2]);
+      int r5 = r >> 9, g6 = g >> 8, b5 = b >> 9;   // /64 then >>3 or >>2
+      uint16_t c = (uint16_t)((r5 << 11) | (g6 << 5) | b5);
+      dst[x * 2] = (uint8_t)(c & 0xFF);
+      dst[x * 2 + 1] = (uint8_t)(c >> 8);
+      int32_t er = (r - dq5[r5]) / 8, eg = (g - dq6[g6]) / 8, eb = (b - dq5[b5]) / 8;
+      if (!er && !eg && !eb) continue;
+#define TXD_ADD(row, xx) do { int32_t* p_ = (row) + (xx) * 3; p_[0] += er; p_[1] += eg; p_[2] += eb; } while (0)
+      if (x + 1 < W) TXD_ADD(e0, x + 1);
+      if (x + 2 < W) TXD_ADD(e0, x + 2);
+      if (y + 1 < H) {
+        if (x > 0) TXD_ADD(e1, x - 1);
+        TXD_ADD(e1, x);
+        if (x + 1 < W) TXD_ADD(e1, x + 1);
+      }
+      if (y + 2 < H) TXD_ADD(e2, x);
+#undef TXD_ADD
+    }
+    // Row y is done: its slot becomes row y+3, which starts with no error.
+    memset(e0, 0, sizeof(int32_t) * ROW);
+  }
+}

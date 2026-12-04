@@ -19,6 +19,10 @@
 #include <Preferences.h>
 // Inflate (raw DEFLATE) lives in the S3 ROM: no library, no flash cost. BLE_PROTOCOL 1.11.
 #include "esp32s3/rom/miniz.h"
+// JPEG covers (BLE_PROTOCOL 1.27): TJpgDec also lives in the S3 ROM. Its output is dithered by the
+// shared core's tx_dither_atkinson, the same code the app runs for its cover mirror.
+#include "esp32s3/rom/tjpgd.h"
+#include "transitions_core.h"
 
 // Pin definitions for Waveshare ESP32-S3 1.3" LCD
 #define TFT_BL 20
@@ -79,6 +83,13 @@ static uint16_t* rxBuffer = nullptr;
 // never on a stack (loop()'s is 8 KB; BTC_TASK's far smaller).
 static uint8_t* rxPacked = nullptr;
 static tinfl_decompressor* inflator = nullptr;
+// JPEG covers (BLE_PROTOCOL 1.27): the JPEG bytes land in rxPacked too. loop() decodes them into
+// jpegRGB (240x240 RGB888, PSRAM), then dithers that into rxBuffer. jpegWork is TJpgDec's pool.
+// Without all three the board never says CAPS:jpeg.
+#define JPEG_WORK_BYTES 8192  // TJpgDec needs ~3.1 KB minimum; headroom for larger Huffman tables
+static uint8_t* jpegRGB = nullptr;
+static uint8_t* jpegWork = nullptr;
+static int32_t ditherScratch[TX_DITHER_SCRATCH_WORDS];  // 8.6 KB, internal RAM, loop() only
 // prevBuffer    = copy of the picture last drawn by a transition (the old cover), so frame-based
 //                 transitions can mix old and new. imageBuffer can't serve: a cache hit loads
 //                 the new cover straight into it.
@@ -182,10 +193,13 @@ enum ImageState {
 ImageState imageState = WAITING_FOR_SIZE;
 uint32_t expectedSize = 0;
 uint32_t receivedBytes = 0;
-// Frame being received is deflate-compressed (10-byte header). Chunks go to rxPacked.
+// Frame being received is deflate-compressed or JPEG (10-byte header). Chunks go to rxPacked.
 bool rxCompressed = false;
-// Snapshot of rxCompressed when the frame completed (callback resets state right after).
+// Its 10-byte header's format byte (IMAGE_FORMAT_DEFLATE or IMAGE_FORMAT_JPEG); 0 for raw.
+uint8_t rxFormat = 0;
+// Snapshots of rxCompressed / rxFormat when the frame completed (callback resets state right after).
 volatile bool completedCompressed = false;
+volatile uint8_t completedFormat = 0;
 // 1.25: the transfer being received is an animation (chunks go to animPacked), and its header.
 bool rxAnim = false;
 AnimHeader rxAnimHeader = {0, 0, 0, 0};
@@ -193,6 +207,7 @@ AnimHeader rxAnimHeader = {0, 0, 0, 0};
 volatile bool completedAnim = false;
 AnimHeader completedAnimHeader = {0, 0, 0, 0};
 #define IMAGE_FORMAT_DEFLATE 0x01
+#define IMAGE_FORMAT_JPEG 0x02  // BLE_PROTOCOL 1.27: baseline 240x240 JPEG, decoded + dithered here
 uint8_t currentCacheKey[16];
 // Key of the frame being received, snapshotted when its header arrives. A later cache check
 // overwrites currentCacheKey, so saving with currentCacheKey could file this frame's pixels
@@ -528,12 +543,15 @@ class CacheCheckCallbacks: public BLECharacteristicCallbacks {
 // A frame header written to the Image characteristic (BLE_PROTOCOL 1.11):
 //   4 bytes  size u32 LE                                   (legacy, random transition)
 //   5 bytes  transition + size u32 LE
-//  10 bytes  transition + format (0x01 = raw DEFLATE) + raw size u32 LE + packed size u32 LE
+//  10 bytes  transition + format + raw size u32 LE + packed size u32 LE
+//            format 0x01 = raw DEFLATE of the RGB565 frame (1.11)
+//            format 0x02 = baseline 240x240 JPEG, decoded and Atkinson-dithered here (1.27)
 // Every form describes one 115,200-byte RGB565 frame. Only the 10-byte form is compressed.
 struct ImageHeader {
     uint8_t transition;
     bool compressed;
     uint32_t payloadBytes;  // bytes that follow on the wire (packed size when compressed)
+    uint8_t format;         // 0 raw, IMAGE_FORMAT_DEFLATE or IMAGE_FORMAT_JPEG
 };
 
 inline uint32_t decodeLE32At(const std::string& v, size_t off) {
@@ -545,19 +563,26 @@ inline bool isImageHeaderLength(size_t n) { return n == 4 || n == 5 || n == 10; 
 // True only for a well-formed header of a 240x240 frame. No allocation: safe on BTC_TASK.
 static bool parseImageHeader(const std::string& v, ImageHeader& h) {
     if (v.length() == 4) {
-        h = { 0xFF, false, decodeLE32At(v, 0) };
+        h = { 0xFF, false, decodeLE32At(v, 0), 0 };
         return h.payloadBytes == IMAGE_SIZE;
     }
     if (v.length() == 5) {
-        h = { (uint8_t)v[0], false, decodeLE32At(v, 1) };
+        h = { (uint8_t)v[0], false, decodeLE32At(v, 1), 0 };
         return h.payloadBytes == IMAGE_SIZE;
     }
     if (v.length() == 10) {
-        if ((uint8_t)v[1] != IMAGE_FORMAT_DEFLATE || !rxPacked || !inflator) return false;
+        const uint8_t fmt = (uint8_t)v[1];
+        if (fmt == IMAGE_FORMAT_DEFLATE) {
+            if (!rxPacked || !inflator) return false;
+        } else if (fmt == IMAGE_FORMAT_JPEG) {
+            if (!rxPacked || !jpegRGB || !jpegWork) return false;
+        } else {
+            return false;
+        }
         uint32_t rawSize = decodeLE32At(v, 2);
         uint32_t packed = decodeLE32At(v, 6);
         if (rawSize != IMAGE_SIZE || packed == 0 || packed > IMAGE_SIZE) return false;
-        h = { (uint8_t)v[0], true, packed };
+        h = { (uint8_t)v[0], true, packed, fmt };
         return true;
     }
     return false;
@@ -601,11 +626,70 @@ static bool inflateFrame(const uint8_t* in, size_t inBytes, uint8_t* out, size_t
     return inflateInto(in, inBytes, out, IMAGE_SIZE, outBytes);
 }
 
+// --- JPEG covers (BLE_PROTOCOL 1.27). loop() only. ---
+struct JpegSource { const uint8_t* data; size_t len; size_t pos; };
+
+// TJpgDec input: hands over the next n bytes (or skips them when buf is NULL).
+static UINT jpegInput(JDEC* jd, BYTE* buf, UINT n) {
+    JpegSource* src = (JpegSource*)jd->device;
+    size_t left = src->len - src->pos;
+    if (n > left) n = (UINT)left;
+    if (buf) memcpy(buf, src->data + src->pos, n);
+    src->pos += n;
+    return n;
+}
+
+// TJpgDec output: one decoded block of RGB888, copied into its place in jpegRGB.
+static UINT jpegOutput(JDEC* jd, void* bitmap, JRECT* r) {
+    (void)jd;
+    const uint8_t* in = (const uint8_t*)bitmap;
+    const size_t w = (size_t)(r->right - r->left + 1);
+    for (int y = r->top; y <= r->bottom; y++) {
+        if (y >= DISPLAY_HEIGHT) break;
+        size_t n = w;
+        if (r->left + n > DISPLAY_WIDTH) n = DISPLAY_WIDTH - r->left;
+        memcpy(jpegRGB + ((size_t)y * DISPLAY_WIDTH + r->left) * 3, in, n * 3);
+        in += w * 3;
+    }
+    return 1;
+}
+
+// Decodes a 240x240 baseline JPEG and Atkinson-dithers it into `out` (IMAGE_SIZE bytes, LE RGB565).
+// False (and `out` untouched) for anything else: wrong size, progressive, damaged.
+static bool decodeJpegFrame(const uint8_t* in, size_t inBytes, uint8_t* out, unsigned long* decodeMs,
+                            unsigned long* ditherMs) {
+    if (!in || !jpegRGB || !jpegWork || inBytes == 0) return false;
+    unsigned long t0 = millis();
+    JDEC jd;
+    JpegSource src = { in, inBytes, 0 };
+    JRESULT rc = jd_prepare(&jd, jpegInput, jpegWork, JPEG_WORK_BYTES, &src);
+    if (rc != JDR_OK) {
+        Serial.printf("JPEG: prepare failed (%d)\n", (int)rc);
+        return false;
+    }
+    if (jd.width != DISPLAY_WIDTH || jd.height != DISPLAY_HEIGHT) {
+        Serial.printf("JPEG: %ux%u, expected %dx%d\n", (unsigned)jd.width, (unsigned)jd.height, DISPLAY_WIDTH,
+                      DISPLAY_HEIGHT);
+        return false;
+    }
+    rc = jd_decomp(&jd, jpegOutput, 0);
+    if (rc != JDR_OK) {
+        Serial.printf("JPEG: decode failed (%d)\n", (int)rc);
+        return false;
+    }
+    unsigned long t1 = millis();
+    tx_dither_atkinson(jpegRGB, 3, out, ditherScratch);
+    *decodeMs = t1 - t0;
+    *ditherMs = millis() - t1;
+    return true;
+}
+
 // Starts receiving a 1.25 animation (header already validated). BTC_TASK: only sets state.
 static void beginAnimReceive(const AnimHeader& a) {
     pendingTransition = TRANSITION_DISPLAY_ONLY;  // drawn with a random transition, never saved
     expectedSize = a.packedBytes;
     rxCompressed = true;
+    rxFormat = 0;
     rxAnim = true;
     rxAnimHeader = a;
     receivedBytes = 0;
@@ -650,8 +734,10 @@ class ImageTransferCallbacks: public BLECharacteristicCallbacks {
             pendingTransition = hdr.transition;
             expectedSize = hdr.payloadBytes;
             rxCompressed = hdr.compressed;
+            rxFormat = hdr.format;
             rxAnim = false;
-            Serial.printf("BLE: Expecting %u bytes%s\n", (unsigned)expectedSize, rxCompressed ? " (deflate)" : "");
+            Serial.printf("BLE: Expecting %u bytes%s\n", (unsigned)expectedSize,
+                          rxFormat == IMAGE_FORMAT_JPEG ? " (jpeg)" : (rxCompressed ? " (deflate)" : ""));
             memcpy(transferCacheKey, currentCacheKey, sizeof(transferCacheKey));
             receivedBytes = 0;
             imageState = RECEIVING_DATA;
@@ -672,6 +758,7 @@ class ImageTransferCallbacks: public BLECharacteristicCallbacks {
                 pendingTransition = hdr.transition;
                 expectedSize = hdr.payloadBytes;
                 rxCompressed = hdr.compressed;
+                rxFormat = hdr.format;
                 rxAnim = false;
                 memcpy(transferCacheKey, currentCacheKey, sizeof(transferCacheKey));
                 receivedBytes = 0;
@@ -709,6 +796,7 @@ class ImageTransferCallbacks: public BLECharacteristicCallbacks {
                 Serial.println("BLE: Image transfer complete");
                 completedImageBytes = receivedBytes;
                 completedCompressed = rxCompressed;
+                completedFormat = rxFormat;
                 completedAnim = rxAnim;
                 completedAnimHeader = rxAnimHeader;
 
@@ -721,6 +809,7 @@ class ImageTransferCallbacks: public BLECharacteristicCallbacks {
                 receivedBytes = 0;
                 expectedSize = 0;
                 rxCompressed = false;
+                rxFormat = 0;
                 rxAnim = false;
 
                 // Return immediately - let loop() do the heavy work
@@ -1546,6 +1635,17 @@ void setup() {
     inflator = (tinfl_decompressor*)ps_malloc(sizeof(tinfl_decompressor));
   }
   Serial.printf("Deflate receive: %s\n", (rxPacked && inflator) ? "ok" : "MISSING (raw frames only)");
+  // JPEG covers (1.27): a 172,800-byte RGB888 frame in PSRAM, TJpgDec's 8 KB pool in internal RAM.
+  if (psramFound() && rxPacked) {
+    jpegRGB = (uint8_t*)ps_malloc(DISPLAY_WIDTH * DISPLAY_HEIGHT * 3);
+    jpegWork = (uint8_t*)malloc(JPEG_WORK_BYTES);
+    if (!jpegRGB || !jpegWork) {
+      free(jpegRGB);
+      free(jpegWork);
+      jpegRGB = jpegWork = nullptr;
+    }
+  }
+  Serial.printf("JPEG receive: %s\n", jpegRGB ? "ok" : "MISSING (no CAPS:jpeg)");
   // 1.25 animations: two 2 MB PSRAM buffers. Both or neither; without them no CAPS:anim.
   if (psramFound() && rxPacked && inflator) {
     animFrames = (uint8_t*)ps_malloc(ANIM_MAX_RAW);
@@ -2500,6 +2600,11 @@ void loop() {
       pMsgChar->setValue("CAPS:deflate");
       pMsgChar->notify();
     }
+    // BLE_PROTOCOL 1.27: the board takes 10-byte headers with format 0x02 (JPEG; decoded + dithered here).
+    if (rxPacked && jpegRGB && jpegWork) {
+      pMsgChar->setValue("CAPS:jpeg");
+      pMsgChar->notify();
+    }
     // BLE_PROTOCOL 1.12: the board understands the enabled-transitions mask and the 0xFD display-only
     // header byte, and announces TRANSITION:<name> after fresh draws too.
     pMsgChar->setValue("CAPS:transitions");
@@ -2779,8 +2884,18 @@ void loop() {
     } else {
 
     bool frameOk = true;
-    if (completedCompressed) {
+    bool jpegFailed = false;
+    if (completedCompressed && completedFormat == IMAGE_FORMAT_JPEG) {
       completedCompressed = false;
+      completedFormat = 0;
+      unsigned long decodeMs = 0, ditherMs = 0;
+      frameOk = decodeJpegFrame(rxPacked, completedImageBytes, (uint8_t*)rxBuffer, &decodeMs, &ditherMs);
+      jpegFailed = !frameOk;
+      Serial.printf("BLE: JPEG %u bytes, decode %lums + dither %lums (%s)\n", (unsigned)completedImageBytes,
+                    decodeMs, ditherMs, frameOk ? "ok" : "FAILED");
+    } else if (completedCompressed) {
+      completedCompressed = false;
+      completedFormat = 0;
       unsigned long inflateStart = millis();
       size_t outBytes = 0;
       frameOk = inflateFrame(rxPacked, completedImageBytes, (uint8_t*)rxBuffer, &outBytes);
@@ -2792,7 +2907,8 @@ void loop() {
       // Nothing drawn or saved: the old picture stays up and the app resends the frame raw.
       pendingTransition = 0xFF;
       completedImageBytes = 0;
-      notifyImageTransferRejected("ERROR: Decompress failed");
+      // A bad JPEG makes the app go back to deflate for the rest of the connection (1.27).
+      notifyImageTransferRejected(jpegFailed ? "ERROR: JPEG decode failed" : "ERROR: Decompress failed");
     } else if (pendingTransition == TRANSITION_STORE_ONLY) {
       // Prefetched cover for a song that isn't playing yet: save it from rxBuffer, leave the
       // panel and imageBuffer alone. When that song starts, its cache check is a hit.
@@ -2810,7 +2926,8 @@ void loop() {
 
     // Do NOT notify the client until display/save finish — otherwise the phone
     // can start the next BLE image while we still mutate imageBuffer (race → half frames / retries).
-    // RGB565 is already Atkinson-dithered on the phone before BLE send; no dithering here.
+    // Raw / deflate frames arrive Atkinson-dithered by the phone; JPEG frames (1.27) were dithered
+    // just above by tx_dither_atkinson. Either way rxBuffer now holds the final RGB565.
 
     // The frame is whole: it becomes the picture on the panel (and what saveToCache writes).
     animStop();  // a cover or photo replaces a GIF

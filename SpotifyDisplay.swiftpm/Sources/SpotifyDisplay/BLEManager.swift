@@ -335,6 +335,9 @@ final class BLEManager: NSObject, ObservableObject {
     private let nextTransitionMagic = UInt32(0xCAC4E1ED)
     /// BLE_PROTOCOL 1.11: image header format byte for a raw-DEFLATE payload (10-byte header).
     private let deflateFormat: UInt8 = 0x01
+    /// BLE_PROTOCOL 1.27: image header format byte for a 240x240 baseline JPEG the board decodes and
+    /// dithers itself (10-byte header, raw size still 115,200).
+    private let jpegFormat: UInt8 = 0x02
     /// BLE_PROTOCOL 1.25: first 4 bytes of the 16-byte animation header ("ANIM").
     private let animMagic = UInt32(0x4D49_4E41)
     /// BLE_PROTOCOL 1.26: Cache characteristic write "show the GIF you still hold" (+ its identity).
@@ -342,6 +345,9 @@ final class BLEManager: NSObject, ObservableObject {
     /// Board said `CAPS:deflate` (in reply to the stats request sent on every connect). Cleared on
     /// disconnect, and for the rest of the connection if the board ever fails to inflate a frame.
     private var boardSupportsDeflate = false
+    /// Board said `CAPS:jpeg` (BLE_PROTOCOL 1.27). Cleared on disconnect, and for the rest of the
+    /// connection if the board ever fails to decode one (the frame then goes deflated / raw).
+    private var boardSupportsJPEG = false
     /// Below this saving a frame goes raw: inflating costs the board ~20 ms, not worth it for <10%.
     private let minDeflateSaving = 0.9
     /// Must match `main.cpp` stats request magic.
@@ -1064,9 +1070,15 @@ final class BLEManager: NSObject, ObservableObject {
 
         try ensureTransferEpoch(epochAtStart)
 
-        // BLE_PROTOCOL 1.11: deflate the frame when the board can inflate it. A few ms off-main.
+        // BLE_PROTOCOL 1.27: send the cover's JPEG when the board decodes JPEG and this frame has one
+        // (`ImageProcessor` made the frame from it, exactly as the board will). Else 1.11 deflate.
         var packed: Data?
-        if boardSupportsDeflate {
+        var packedFormat = deflateFormat
+        if boardSupportsJPEG, let jpeg = JPEGSidecar.jpeg(for: rgb565), jpeg.count < rgb565.count {
+            packed = jpeg
+            packedFormat = jpegFormat
+        }
+        if packed == nil, boardSupportsDeflate {
             let raw = rgb565
             packed = await Task.detached(priority: .userInitiated) { ImageProcessor.deflateRaw(raw) }.value
             if let pk = packed, Double(pk.count) > Double(rgb565.count) * minDeflateSaving { packed = nil }
@@ -1089,14 +1101,14 @@ final class BLEManager: NSObject, ObservableObject {
         let songTransition: UInt8 = chosenTransition ?? 0xFF
         header.append(storeOnly ? storeOnlyTransition : (displayOnly ? displayOnlyTransition : songTransition))
         if packed != nil {
-            header.append(deflateFormat)
+            header.append(packedFormat)
             withUnsafeBytes(of: UInt32(imagePayloadBytes).littleEndian) { header.append(contentsOf: $0) }
             withUnsafeBytes(of: UInt32(payload.count).littleEndian) { header.append(contentsOf: $0) }
         } else {
             withUnsafeBytes(of: UInt32(imagePayloadBytes).littleEndian) { header.append(contentsOf: $0) }
         }
         if !storeOnly {
-            log("tx      image header (\(displayOnly ? "photo, no SD save" : (chosenTransition == nil ? "board's pick" : "chosen transition"))), \(payload.count / 1024) KB\(packed != nil ? " deflated" : " raw")", kind: .tx)
+            log("tx      image header (\(displayOnly ? "photo, no SD save" : (chosenTransition == nil ? "board's pick" : "chosen transition"))), \(payload.count / 1024) KB\(packed == nil ? " raw" : (packedFormat == jpegFormat ? " jpeg" : " deflated"))", kind: .tx)
         }
         try await writeTransfer(header: header, payload: payload, peripheral: p, characteristic: img,
                                 epochAtStart: epochAtStart, showProgress: !storeOnly)
@@ -1458,6 +1470,7 @@ final class BLEManager: NSObject, ObservableObject {
         connectedAt = nil
         sawReady = false
         boardSupportsDeflate = false
+        boardSupportsJPEG = false
         boardSupportsTransitionMask = false
         sentTransitionMask = nil
         boardSupportsSpeeds = false
@@ -1568,6 +1581,7 @@ final class BLEManager: NSObject, ObservableObject {
         }
         if text == "READY" { signalReady() }
         if text == "CAPS:deflate" { boardSupportsDeflate = true }
+        if text == "CAPS:jpeg" { boardSupportsJPEG = true }
         if text == "CAPS:transitions" {
             // The board repeats this on every stats reply (the app asks after each send): act on the first.
             let firstTime = !boardSupportsTransitionMask
@@ -1607,6 +1621,10 @@ final class BLEManager: NSObject, ObservableObject {
             let firstTime = !boardSupports128
             boardSupports128 = true
             if firstTime { applyTransitionSpeeds() }
+        }
+        if text.hasPrefix("ERROR: JPEG") {
+            // The retry (and every later frame this connection) goes deflated, as before 1.27.
+            boardSupportsJPEG = false
         }
         if text.hasPrefix("ERROR: Decompress") {
             // The retry (and every later frame this connection) goes raw.

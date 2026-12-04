@@ -47,16 +47,51 @@ final class CacheKeyAndPackingTests: XCTestCase {
         XCTAssertEqual(hex, "900150983cd24fb0d6963f7d28e17f72")
     }
 
-    /// Pure red is exact in RGB565 (0xF800) in every dither mode, sent little-endian: 0x00, 0xF8.
+    /// Pure red is exact in RGB565 (0xF800) in the non-JPEG modes, sent little-endian: 0x00, 0xF8.
+    /// Atkinson goes through a JPEG first (BLE_PROTOCOL 1.27), which may leave a trace of green.
     func testSolidRedPacksToLittleEndianF800() throws {
         let png = solidPNG(UIColor(red: 1, green: 0, blue: 0, alpha: 1), side: 300)
         let centre = (120 * 240 + 120) * 2  // clear of resize effects at the edges
         for mode in DitherMode.allCases {
             let out = try ImageProcessor.convertToRGB565(imageData: png, dither: mode)
             XCTAssertEqual(out.count, 115_200, "\(mode)")
-            XCTAssertEqual(out[centre], 0x00, "\(mode)")
-            XCTAssertEqual(out[centre + 1], 0xF8, "\(mode)")
+            let c = UInt16(out[centre]) | UInt16(out[centre + 1]) << 8
+            if mode == .atkinson {
+                XCTAssertEqual(c >> 11, 31, "red")
+                XCTAssertLessThanOrEqual((c >> 5) & 0x3F, 1, "green")
+                XCTAssertEqual(c & 0x1F, 0, "blue")
+            } else {
+                XCTAssertEqual(c, 0xF800, "\(mode)")
+            }
         }
+    }
+
+    /// Atkinson covers keep the JPEG they were made from, for the 1.27 transfer.
+    func testAtkinsonFrameHasItsJPEG() throws {
+        let png = solidPNG(UIColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1), side: 300)
+        let frame = try ImageProcessor.convertToRGB565(imageData: png, dither: .atkinson)
+        let jpeg = try XCTUnwrap(JPEGSidecar.jpeg(for: frame))
+        XCTAssertEqual(Array(jpeg.prefix(2)), [0xFF, 0xD8])  // JPEG SOI
+        XCTAssertLessThan(jpeg.count, 115_200)
+    }
+
+    /// The board's dither (shared core): solid colours exact, same input gives the same bytes.
+    func testSharedAtkinsonDither() {
+        func solid(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> [UInt8] {
+            var px = [UInt8](repeating: 255, count: 240 * 240 * 4)
+            for i in 0..<(240 * 240) { px[i * 4] = r; px[i * 4 + 1] = g; px[i * 4 + 2] = b }
+            return px
+        }
+        let red = ImageProcessor.ditherAtkinsonShared(rgba: solid(255, 0, 0))
+        XCTAssertEqual(red.count, 115_200)
+        XCTAssertTrue(stride(from: 0, to: red.count, by: 2).allSatisfy { red[$0] == 0x00 && red[$0 + 1] == 0xF8 })
+        let white = ImageProcessor.ditherAtkinsonShared(rgba: solid(255, 255, 255))
+        XCTAssertTrue(white.allSatisfy { $0 == 0xFF })
+        let black = ImageProcessor.ditherAtkinsonShared(rgba: solid(0, 0, 0))
+        XCTAssertTrue(black.allSatisfy { $0 == 0x00 })
+        var ramp = solid(0, 100, 200)
+        for y in 0..<240 { for x in 0..<240 { ramp[(y * 240 + x) * 4] = UInt8(x * 255 / 239) } }
+        XCTAssertEqual(ImageProcessor.ditherAtkinsonShared(rgba: ramp), ImageProcessor.ditherAtkinsonShared(rgba: ramp))
     }
 
     private func solidPNG(_ color: UIColor, side: CGFloat) -> Data {

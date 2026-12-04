@@ -2,6 +2,10 @@ import UIKit
 import CoreImage
 import CoreGraphics
 import Compression
+import CryptoKit
+#if canImport(TransitionsCore)
+import TransitionsCore
+#endif
 
 /// How the 24-bit cover is reduced to the panel's RGB565. The app always uses Atkinson now
 /// (`current`); the other cases are kept but unused.
@@ -129,7 +133,62 @@ enum ImageProcessor {
             throw SpotifyDisplayError.conversionFailed
         }
 
+        // BLE_PROTOCOL 1.27: Atkinson covers go over the air as a JPEG of this 240x240 picture and the
+        // board dithers its own decode. The frame returned here is the same thing done on the phone
+        // (decode that JPEG, dither with the board's code), so the cover mirror matches the panel.
+        if dither == .atkinson, let jpeg = encodeJPEG(output),
+           let decoded = UIImage(data: jpeg)?.cgImage {
+            let frame = try ditherWithBoardCode(cgImage: decoded)
+            JPEGSidecar.store(jpeg, for: frame)
+            return frame
+        }
         return try packRGB565LittleEndian(cgImage: output, dither: dither)
+    }
+
+    /// JPEG quality for covers (BLE_PROTOCOL 1.27). 0.88 keeps 240x240 covers around 10-20 KB with
+    /// no visible blocking on the panel (to be confirmed on the device).
+    static let jpegQuality: CGFloat = 0.88
+
+    /// Baseline JPEG (what UIKit writes; the board's ROM TJpgDec reads no progressive files).
+    private static func encodeJPEG(_ image: CGImage) -> Data? {
+        guard image.width == targetW, image.height == targetH else { return nil }
+        guard let data = UIImage(cgImage: image).jpegData(compressionQuality: jpegQuality),
+              data.count < targetW * targetH * 2 else { return nil }
+        return data
+    }
+
+    /// Rasterizes to RGBA and runs the shared core's `tx_dither_atkinson`: the exact code the board
+    /// runs on its own decode of the JPEG.
+    private static func ditherWithBoardCode(cgImage: CGImage) throws -> Data {
+        let width = targetW, height = targetH, bytesPerRow = width * 4
+        var raw = [UInt8](repeating: 0, count: height * bytesPerRow)
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB) else { throw SpotifyDisplayError.conversionFailed }
+        let ok = raw.withUnsafeMutableBytes { ptr -> Bool in
+            guard let base = ptr.baseAddress,
+                  let ctx = CGContext(data: base, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: bytesPerRow, space: cs,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard ok else { throw SpotifyDisplayError.conversionFailed }
+        return ditherAtkinsonShared(rgba: raw)
+    }
+
+    /// `tx_dither_atkinson` over a 240x240 RGBA buffer → 115,200 bytes LE RGB565.
+    static func ditherAtkinsonShared(rgba: [UInt8]) -> Data {
+        precondition(rgba.count == targetW * targetH * 4)
+        var out = Data(count: targetW * targetH * 2)
+        var scratch = [Int32](repeating: 0, count: Int(TX_DITHER_SCRATCH_WORDS))
+        rgba.withUnsafeBufferPointer { src in
+            out.withUnsafeMutableBytes { dst in
+                scratch.withUnsafeMutableBufferPointer { sc in
+                    tx_dither_atkinson(src.baseAddress, 4,
+                                       dst.bindMemory(to: UInt8.self).baseAddress, sc.baseAddress)
+                }
+            }
+        }
+        return out
     }
 
     // MARK: - Grading
@@ -313,5 +372,31 @@ enum ImageProcessor {
             }
         }
         return le
+    }
+}
+
+/// The JPEG behind each recently converted cover frame (BLE_PROTOCOL 1.27), keyed by the frame's MD5,
+/// so `BLEManager.sendRGB565` can send the JPEG instead of the frame without every caller carrying
+/// both. `FrameCache` keeps them on disk next to the frames. Thread-safe; holds the last 32.
+enum JPEGSidecar {
+    private static let lock = NSLock()
+    private static var entries: [Data: Data] = [:]
+    private static var order: [Data] = []
+    private static let cap = 32
+
+    private static func key(_ frame: Data) -> Data { Data(Insecure.MD5.hash(data: frame)) }
+
+    static func store(_ jpeg: Data, for frame: Data) {
+        let k = key(frame)
+        lock.lock(); defer { lock.unlock() }
+        if entries[k] == nil { order.append(k) }
+        entries[k] = jpeg
+        while order.count > cap { entries[order.removeFirst()] = nil }
+    }
+
+    static func jpeg(for frame: Data) -> Data? {
+        let k = key(frame)
+        lock.lock(); defer { lock.unlock() }
+        return entries[k]
     }
 }

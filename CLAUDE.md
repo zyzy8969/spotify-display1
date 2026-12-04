@@ -100,10 +100,11 @@ Copy `env.example` to `.env` for `SPOTIFY_CLIENT_ID`/`SECRET`. `.env` is gitigno
 ### Data flow
 
 Spotify Web API (poll ~1 Hz) → art URL → download JPEG → `ImageProcessor` resize (native colour, no grade)/
-dither (Atkinson default; Bayer/none in Settings) → 115,200 bytes LE RGB565 → BLE cache-key probe → hit: firmware renders from
-SD; miss: raw-DEFLATE the frame if the board sent `CAPS:deflate` (BLE_PROTOCOL 1.11) → chunked BLE
-image write → (nothing drawn until complete) → firmware inflates (ROM `tinfl`, `rxPacked` → `rxBuffer`)
-→ transition draw + SD save → ACK. The app also prefetches the next 5 queued covers (store-only).
+JPEG at 0.88 (BLE_PROTOCOL 1.27) → app decodes it and dithers with the shared core's `tx_dither_atkinson`
+(the mirror frame) → BLE cache-key probe → hit: firmware renders from SD; miss: send the JPEG if the board
+sent `CAPS:jpeg`, else raw-DEFLATE the frame if it sent `CAPS:deflate` (1.11), else raw → chunked BLE
+image write → (nothing drawn until complete) → firmware decodes (ROM TJpgDec → `jpegRGB` → Atkinson →
+`rxBuffer`) or inflates (ROM `tinfl`) → transition draw + SD save → ACK. The app also prefetches the next 5 queued covers (store-only).
 
 ### Firmware (`src/main.cpp`, ~2000 lines, plus the shared transition core)
 
@@ -155,10 +156,10 @@ clients must keep count parsing tolerant of the optional ones.
 The ACK is deliberately sent **after** draw and SD save complete, not on last chunk received —
 otherwise the phone starts the next image while `imageBuffer` is still being read (half frames).
 
-**Dithering is the phone's job.** The app dithers during quantization; firmware draws the bytes
-as received and never re-dithers. (Note: a comment near `imageTransferComplete` says
-"Floyd–Steinberg" while the app actually uses Atkinson — the comment is stale; either way the
-dithering happens app-side.)
+**Dithering (since BLE 1.27, 2026-12-03):** JPEG covers are dithered **on the board** after decoding,
+by `tx_dither_atkinson` in the shared transition core; the app runs the same function on its own decode
+of the same JPEG so its mirror matches. Raw and DEFLATE frames still arrive dithered by the phone and
+are never re-dithered. JPEG before dithering, never after: compression smears the dither pattern.
 
 ### iOS app
 

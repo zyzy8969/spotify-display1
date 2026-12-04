@@ -148,6 +148,21 @@ int tx_resolve(int t);
 int tx_run(const TxPanel* panel, int t, const uint16_t* oldFrame, const uint16_t* newFrame,
            uint16_t* compose, uint32_t seed);
 
+// ---------------------------------------------------------------------------------------------
+// Atkinson dither, 24-bit colour -> little-endian RGB565 (BLE_PROTOCOL 1.27, JPEG covers).
+// The board runs it on a decoded JPEG; the app runs the same code on its own decode of the same
+// JPEG, so its cover mirror matches the panel. Integer only (fixed point), so both give identical
+// bytes for identical input. Truncating quantiser, error shared 1/8 to six neighbours, as the
+// app's old Swift dither did.
+
+/// int32 words of scratch tx_dither_atkinson needs: three rows of error, 240 wide, 3 channels
+/// (3 * TX_WIDTH * 3). A plain literal so Swift imports it.
+#define TX_DITHER_SCRATCH_WORDS 2160
+
+/// rgb: TX_WIDTH x TX_HEIGHT pixels, `bytesPerPixel` apart (3 = RGB888, 4 = RGBA/RGBX; R,G,B
+/// first). out: TX_WIDTH * TX_HEIGHT * 2 bytes, LE RGB565. scratch: TX_DITHER_SCRATCH_WORDS.
+void tx_dither_atkinson(const uint8_t* rgb, int bytesPerPixel, uint8_t* out, int32_t* scratch);
+
 #ifdef __cplusplus
 }
 #endif

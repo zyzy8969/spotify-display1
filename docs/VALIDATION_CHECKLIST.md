@@ -3,6 +3,23 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## JPEG covers (BLE 1.27, branch feat/jpeg-transfer)
+
+Flash the firmware and install the CI build from the same branch. Keep `pio device monitor -b 921600` open.
+
+- [ ] Serial at boot shows `JPEG receive: ok`; on connect the app's Live log shows `CAPS:jpeg`.
+- [ ] Play a song the board has never shown: Live log says `tx image header … KB jpeg`; serial says
+      `BLE: JPEG <n> bytes, decode <x>ms + dither <y>ms (ok)`. Write down n, x, y for 5 covers.
+- [ ] Time a first play (skip to an unseen song) against `main` / the old build: is the cover on screen sooner?
+- [ ] Look closely at 3-4 covers on the panel, especially dark gradients, skin and text: any blocks, smears,
+      colour shifts or banding compared with the old build?
+- [ ] The app's cover (mirror) and the panel look the same during and after the transition.
+- [ ] Prefetch: after a few songs, upcoming covers are cache hits (blue) and look the same as fresh ones.
+- [ ] Photos still send and show (they go as JPEG too).
+- [ ] GIFs unchanged (they still use the 1.25 deflate transfer).
+- [ ] Old covers already on the SD card still load as cache hits.
+- [ ] Rapid skip x10 and disconnect mid-transfer: no half frames, no stuck "Sending…".
+
 ## BLE transfer + track switching
 
 - Connect display and confirm app shows `Display connected`.

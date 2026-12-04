@@ -2,7 +2,29 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.26** (GIF replay: the board shows the GIF it still holds again, for the cover <-> GIF flip.)
+Version: **1.27** (JPEG covers: the phone sends a JPEG, the board decodes and dithers it.)
+
+Changes in 1.27 (2026-12-03; owner-approved: "phone send board decod and dither"). Additive: a new format
+byte in the 1.11 **10-byte image header**, `0x02` = **JPEG**, announced by `CAPS:jpeg` in the stats reply
+(right after `CAPS:deflate`, only when the board could allocate the decode buffers).
+- **Header**: `transitionIndex (1)` + `0x02` + raw size `uint32` LE (`115200`, the decoded frame) + JPEG
+  size `uint32` LE (1 … 115,200). Every transition byte works as before (`0xFE` store-only, `0xFD` photo).
+- **Body**: a **baseline** 240x240 JPEG (the S3 ROM's TJpgDec; progressive files fail). The app sends the
+  JPEG at quality 0.88, typically 10-20 KB instead of 115,200 raw bytes (estimate, to measure on the device).
+- **Board**: in `loop()`, decodes it to RGB888, then **Atkinson-dithers** it to RGB565 with
+  `tx_dither_atkinson` from the shared transition core, then carries on exactly as for a raw frame
+  (transition draw, SD save of the dithered frame, ACK). Cache hits are unchanged: the SD copy is the
+  finished frame. This **reverses** the old rule that the board never dithers, for JPEG frames only; raw
+  and DEFLATE frames still arrive dithered by the phone.
+- **App mirror**: the app decodes its own JPEG and runs the same `tx_dither_atkinson`, so its cover matches
+  the panel. Apple's and TJpgDec's decoders may differ by a level here and there (chroma upsampling), so the
+  two are very close, not guaranteed byte-identical.
+- **Failure**: a JPEG the board cannot decode is rejected with `ERROR: JPEG decode failed` (Image `0x02`,
+  nothing drawn or saved). The app then sends covers deflated (1.11) for the rest of the connection.
+- Old firmware never says `CAPS:jpeg`, so the app keeps sending deflate / raw to it. The Python sender is
+  unaffected (it never sends 10-byte headers with `0x02`).
+
+Version 1.26: GIF replay: the board shows the GIF it still holds again, for the cover <-> GIF flip.
 
 Changes in 1.26 (2026-11-24; owner-approved). Additive: **GIF replay**, announced by `CAPS:replay` (after
 `CAPS:anim`). Cache characteristic write, 20 bytes LE: magic `0xCAC4E1EE` + frame count `u16` + raw size
@@ -360,8 +382,9 @@ On a hit, the `0x01` reply is sent only **after** the SD load and the full trans
    - Legacy: 4-byte little-endian `uint32` payload size (random transition).
    - 5-byte header: `transitionIndex (1 byte)` + payload size `uint32` LE (4 bytes). `0xFF` keeps random transition. `0xFE` = store-only (1.9): save to SD, don't draw.
    - Compressed (1.11): 10-byte header: `transitionIndex (1)` + `0x01` (raw DEFLATE) + raw size `uint32` LE (`115200`) + packed size `uint32` LE. Only after `CAPS:deflate`.
+   - JPEG (1.27): the same 10-byte header with format `0x02`; the packed size is the JPEG's size. Only after `CAPS:jpeg`.
    - Animation (1.25): 16-byte "ANIM" header, every GIF frame in one deflated body. Only after `CAPS:anim`; see "Changes in 1.25".
-2. **Body**: consecutive chunks of RGB565 LE (or, after a 10-byte header, of its DEFLATE stream; the board inflates it before drawing). The **iOS app** applies Atkinson dither during quantization before sending; firmware draws nothing while the frame arrives (the previous picture stays up), then draws the whole frame with the header's transition and saves the same bytes to SD. The ESP32 does **not** re-dither.
+2. **Body**: consecutive chunks of RGB565 LE (or, after a 10-byte header, of its DEFLATE stream or its JPEG; the board inflates / decodes it before drawing). Raw and DEFLATE frames arrive already Atkinson-dithered by the phone and the board does **not** re-dither them; a JPEG (1.27) is dithered by the board after decoding. Firmware draws nothing while the frame arrives (the previous picture stays up), then draws the whole frame with the header's transition and saves the finished RGB565 to SD.
 
 **Client cancel / new transfer:** If a client stops mid-image and later sends a new transfer, the first write must be a valid 4-byte or 5-byte header. While still receiving a partial frame, firmware treats a valid header (4/5-byte with `115200` payload, or a well-formed 10-byte header) as resync and discards the partial frame.
 
@@ -414,10 +437,11 @@ message they do not recognise.
 | `SUCCESS` | (a) after a frame's SD save, with Image `0x01`; (b) after a cache hit, right after the Cache `0x01` reply | (a) ends the transfer wait. (b) is redundant with `CACHE_RENDERED`; the iOS app accepts it only while it is waiting for a render confirmation, and ignores it otherwise |
 | `CACHE_MISS_MS:<ms>` | Cache miss, before the Cache `0x00` reply | Telemetry only |
 | `CAPS:deflate` | Stats request, before `CACHE_COUNT` (1.11) | iOS: may send compressed frames this connection |
+| `CAPS:jpeg` | Stats request, right after `CAPS:deflate`, only if the decode buffers exist (1.27) | iOS: may send JPEG frames (format `0x02`) this connection |
 | `CACHE_COUNT:<n>` | Stats request, and after a clear | Required for app UI |
 | `CACHE_HEALTH:…` | Stats request | Optional telemetry |
 | `CACHE_CLEARED`, `CACHE_CLEAR_MS:<ms>` | Clear request | See Cache check |
-| `ERROR: <reason>` | Invalid header, size mismatch, buffer overflow, decompress failed (with Image `0x02`) | Fail the in-flight transfer |
+| `ERROR: <reason>` | Invalid header, size mismatch, buffer overflow, decompress failed, JPEG decode failed (1.27) (with Image `0x02`) | Fail the in-flight transfer. `ERROR: Decompress…` → send raw; `ERROR: JPEG…` → send deflated, for the rest of the connection |
 
 Cache-hit order on the wire: `TRANSITION_START` (before the draw) → `CACHE_HIT_MS` → `TRANSITION` → `CACHE_RENDERED` → Cache `0x01` → `SUCCESS`.
 

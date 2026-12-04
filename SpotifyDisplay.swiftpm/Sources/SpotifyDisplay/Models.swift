@@ -251,7 +251,9 @@ enum FrameCache {
 
     private static let directory: URL? = {
         guard let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
-        let dir = base.appendingPathComponent("frames.v1", isDirectory: true)
+        // v2 (BLE_PROTOCOL 1.27): frames are now the dithered decode of a JPEG, kept with that JPEG
+        // (`.jpg`) so a later send can go as JPEG. v1 frames came from the old phone-only dither.
+        let dir = base.appendingPathComponent("frames.v2", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -264,14 +266,21 @@ enum FrameCache {
     static func load(_ keySource: String) -> Data? {
         guard let url = url(for: keySource), let data = try? Data(contentsOf: url),
               data.count == frameBytes else { return nil }
+        if let jpeg = try? Data(contentsOf: url.deletingPathExtension().appendingPathExtension("jpg")) {
+            JPEGSidecar.store(jpeg, for: data)
+        }
         return data
     }
 
     /// Writes off the caller's thread; the trim runs now and then, not on every save.
     static func save(_ frame: Data, for keySource: String) {
         guard frame.count == frameBytes, let url = url(for: keySource) else { return }
+        let jpeg = JPEGSidecar.jpeg(for: frame)
         DispatchQueue.global(qos: .utility).async {
             try? frame.write(to: url, options: .atomic)
+            if let jpeg {
+                try? jpeg.write(to: url.deletingPathExtension().appendingPathExtension("jpg"), options: .atomic)
+            }
             if Int.random(in: 0..<20) == 0 { trim() }
         }
     }
@@ -280,11 +289,11 @@ enum FrameCache {
         guard let dir = directory,
               let files = try? FileManager.default.contentsOfDirectory(
                 at: dir, includingPropertiesForKeys: [.contentModificationDateKey]),
-              files.count > cap else { return }
+              files.count > cap * 2 else { return }  // a frame and its JPEG per cover
         let dated = files.map { f in
             (f, (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
         }
-        for (f, _) in dated.sorted(by: { $0.1 < $1.1 }).prefix(files.count - cap) {
+        for (f, _) in dated.sorted(by: { $0.1 < $1.1 }).prefix(files.count - cap * 2) {
             try? FileManager.default.removeItem(at: f)
         }
     }
