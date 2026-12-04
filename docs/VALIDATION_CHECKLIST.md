@@ -15,13 +15,12 @@ Last updated: 2026-04-15
 
 ## Cache subfolders + faster lookup and save (2026-12-04, firmware only)
 
-- [ ] Boot with the old card: serial says `Cache index: 0 covers in N subfolders (…ms)` and `Cache: <n> old covers outside the
-      subfolders are ignored`. Clear cache in Settings, reboot: the second line is gone.
+- [ ] Boot: `Cache: 256 subfolders found (<ms>)` takes well under a second (was 4 s), then a few seconds
+      later `Cache index: <n> covers (subfolders read in <ms> of SD time)`; <n> matches the app's count.
+      A song played right after boot is still a cache hit if it was saved before.
 - [ ] Leave the board connected and idle: `Cache: made subfolder 00 while idle (~540ms, 1 so far)` …, then
       `Cache: all 256 subfolders exist` (~2.5 min). After that every new song's `Cache SAVE` is ~120 ms, not ~660.
       A song started during this waits at most one mkdir (~0.5 s).
-- [ ] After a few new songs, reboot: `Cache index: <count> covers in <n> subfolders (<ms>)`, count matches the
-      app, and the boot index time stays small (note it; it grows with folders, ~256 at most).
 - [ ] New song: `Cache lookup: 0ms` (was 665), `Cache SAVE: … (…ms)` well under 2 s. Cache hit:
       `Cache HIT: … (load: …ms)` well under the old ~700 ms.
 - [ ] Clear cache in Settings: count goes to 0, the subfolders are empty (check the card on a PC), new songs

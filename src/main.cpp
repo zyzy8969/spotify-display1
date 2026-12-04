@@ -1834,7 +1834,6 @@ void setup() {
   }
 
   buildCacheIndex();
-  Serial.printf("Cache index ready: %lu entries\n", (unsigned long)cacheEntryCount);
 
   Serial.println("========================================");
   Serial.println("SD CARD READY FOR CACHING");
@@ -2025,14 +2024,62 @@ static bool cacheIdxResize(size_t newCap) {
   return true;
 }
 
+// Subfolders already read into the index (a bit per first key byte). Reading all 256 at boot took 4 s
+// (owner's serial log, 2026-12-04: ~16 ms per folder open), so the index fills one folder at a time: a lookup
+// reads its own folder first if it hasn't been read, and loop() reads the rest while idle
+// (cacheIndexLoadStep). A count for the phone reads them all (cacheIndexLoadAll).
+static uint8_t cacheShardLoaded[32];
+static unsigned long cacheIndexLoadMs = 0;  // SD time spent reading subfolders
+
+static void cacheEnsureShard(uint8_t b) {
+  if (cacheShardLoaded[b >> 3] & (1 << (b & 7))) return;
+  cacheShardLoaded[b >> 3] |= 1 << (b & 7);  // first: the inserts below look keys up in this folder
+  if (!(cacheShardMade[b >> 3] & (1 << (b & 7)))) return;  // no folder, nothing in it
+  const unsigned long t0 = millis();
+  char path[12];
+  snprintf(path, sizeof(path), "/cache/%02X", b);
+  File dir = SD.open(path);
+  if (dir && dir.isDirectory()) {
+    for (;;) {
+      bool isDir = false;
+      String name = dir.getNextFileName(&isDir);
+      if (name.length() == 0) break;
+      if (isDir || !name.endsWith(".bin")) continue;
+      uint8_t key[16];
+      uint8_t version = 0;
+      if (!parseCacheFilenameToKey(name, key, &version) || version != CACHE_KEY_VERSION || key[0] != b) continue;
+      if (!cacheIndexInsert(key)) cacheIndexComplete = false;
+    }
+  }
+  if (dir) dir.close();
+  cacheIndexLoadMs += millis() - t0;
+}
+
+// Reads the next unread subfolder into the index. False once all are read.
+bool cacheIndexLoadStep() {
+  for (int b = 0; b < 256; b++) {
+    if (cacheShardLoaded[b >> 3] & (1 << (b & 7))) continue;
+    cacheEnsureShard((uint8_t)b);
+    return true;
+  }
+  return false;
+}
+
+void cacheIndexLoadAll() {
+  while (cacheIndexLoadStep()) {
+  }
+}
+
 void clearCacheIndex() {
   if (cacheIdxState) memset(cacheIdxState, 0, cacheIdxCap);
   cacheIdxRemoved = 0;
   cacheEntryCount = 0;
+  memset(cacheShardLoaded, 0xFF, sizeof(cacheShardLoaded));  // empty: nothing left to read
 }
 
 // The key's slot, or -1.
 static long cacheIndexFind(const uint8_t* cacheKey) {
+  cacheEnsureShard(cacheKey[0]);
   if (!cacheIdxCap) return -1;
   for (size_t k = cacheIdxSlot(cacheKey, cacheIdxCap);; k = (k + 1) & (cacheIdxCap - 1)) {
     if (cacheIdxState[k] == 0) return -1;
@@ -2072,55 +2119,36 @@ bool cacheIndexRemove(const uint8_t* cacheKey) {
 void buildCacheIndex() {
   const unsigned long t0 = millis();
   clearCacheIndex();
+  memset(cacheShardLoaded, 0, sizeof(cacheShardLoaded));
+  cacheIndexLoadMs = 0;
   cacheIndexComplete = true;
   memset(cacheShardMade, 0, sizeof(cacheShardMade));
   File root = SD.open("/cache");
   if (!root || !root.isDirectory()) {
     if (root) root.close();
+    memset(cacheShardLoaded, 0xFF, sizeof(cacheShardLoaded));
     return;
   }
-  // getNextFileName() reads the directory entry without opening each file. openNextFile() opened
-  // every cache file and took ~45 ms apiece (337 files = 15 s of boot).
-  std::vector<String> dirs;
-  uint32_t ignored = 0;  // covers from older firmware, not read
+  // Only /cache itself here: which subfolders exist. Their files are read later (cacheEnsureShard).
+  // getNextFileName() reads the directory entry without opening each file.
+  uint32_t ignored = 0, shards = 0;  // ignored: files and folders from older firmware, never read
   for (;;) {
     bool isDir = false;
     String name = root.getNextFileName(&isDir);
     if (name.length() == 0) break;
-    if (!name.startsWith("/")) name = "/cache/" + name;
-    if (isDir) dirs.push_back(name);
-    else if (name.endsWith(".bin")) ignored++;
+    const String leaf = name.substring(name.lastIndexOf('/') + 1);
+    if (isDir && leaf.length() == 2 && isxdigit((unsigned char)leaf[0]) && isxdigit((unsigned char)leaf[1])) {
+      const uint8_t b = (uint8_t)strtoul(leaf.c_str(), nullptr, 16);
+      cacheShardMade[b >> 3] |= 1 << (b & 7);
+      shards++;
+    } else if (isDir || leaf.endsWith(".bin")) {
+      ignored++;
+    }
   }
   root.close();
-  for (const String& dirPath : dirs) {
-    const String leaf = dirPath.substring(dirPath.lastIndexOf('/') + 1);
-    const bool shard = leaf.length() == 2 && isxdigit((unsigned char)leaf[0]) && isxdigit((unsigned char)leaf[1]);
-    const uint8_t shardByte = shard ? (uint8_t)strtoul(leaf.c_str(), nullptr, 16) : 0;
-    if (shard) cacheShardMade[shardByte >> 3] |= 1 << (shardByte & 7);
-    File dir = SD.open(dirPath);
-    if (!dir || !dir.isDirectory()) {
-      if (dir) dir.close();
-      continue;
-    }
-    for (;;) {
-      bool isDir = false;
-      String name = dir.getNextFileName(&isDir);
-      if (name.length() == 0) break;
-      if (isDir || !name.endsWith(".bin")) continue;
-      uint8_t key[16];
-      uint8_t version = 0;
-      if (!shard || !parseCacheFilenameToKey(name, key, &version) || version != CACHE_KEY_VERSION ||
-          key[0] != shardByte) {
-        ignored++;
-        continue;
-      }
-      if (!cacheIndexInsert(key)) cacheIndexComplete = false;
-    }
-    dir.close();
-  }
-  Serial.printf("Cache index: %lu covers in %u subfolders (%lums)\n", (unsigned long)cacheEntryCount,
-                (unsigned)dirs.size(), millis() - t0);
-  if (ignored) Serial.printf("Cache: %lu old covers outside the subfolders are ignored; Clear cache deletes them\n",
+  Serial.printf("Cache: %lu subfolders found (%lums); covers are read from them as needed\n", (unsigned long)shards,
+                millis() - t0);
+  if (ignored) Serial.printf("Cache: %lu old files/folders outside the subfolders are ignored; Clear cache deletes them\n",
                              (unsigned long)ignored);
 }
 
@@ -2276,6 +2304,7 @@ bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
   if (!(cacheShardMade[cacheKey[0] >> 3] & (1 << (cacheKey[0] & 7)))) {
     SD.mkdir(filename.substring(0, 9));  // "/cache/XY"
     cacheShardMade[cacheKey[0] >> 3] |= 1 << (cacheKey[0] & 7);
+    cacheShardLoaded[cacheKey[0] >> 3] |= 1 << (cacheKey[0] & 7);
   }
   if (!SD.rename(tmpFilename, filename)) {
     // An old copy the index didn't know about: remove it and try once more.
@@ -2295,6 +2324,7 @@ bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
 
 // Count *.bin files in /cache (for BLE CACHE_COUNT message)
 static uint32_t countCacheBinFiles() {
+  cacheIndexLoadAll();  // a count needs every subfolder (only slow in the first seconds after boot)
   return cacheEntryCount;
 }
 
@@ -3644,6 +3674,19 @@ void loop() {
   animTick();
   animSaveStep();
 
+  // The rest of the cache index, one subfolder per pass while nothing is going on (~16 ms each, ~4 s in all
+  // for 256), so boot no longer waits for it (2026-12-04, owner: "fix boot scan").
+  {
+    static bool indexDone = false;
+    const bool busy = imageState != WAITING_FOR_SIZE || imageTransferComplete || cacheCheckPending ||
+                      animCacheQueryPending || animReplayPending || animActive || animSaving;
+    if (!indexDone && !busy && !cacheIndexLoadStep()) {
+      indexDone = true;
+      Serial.printf("Cache index: %lu covers (subfolders read in %lums of SD time)\n",
+                    (unsigned long)cacheEntryCount, cacheIndexLoadMs);
+    }
+  }
+
   // The cache's missing subfolders, made while idle (2026-12-04). Making a folder clears a whole cluster on
   // the card: ~540 ms (owner's serial log: every save into a new folder 655-670 ms, into an existing one
   // 120 ms), and that sat in front of each new song's ACK. One mkdir at most every second, only after 3 s
@@ -3665,6 +3708,7 @@ void loop() {
         const unsigned long t0 = millis();
         SD.mkdir(path);
         cacheShardMade[nextShard >> 3] |= 1 << (nextShard & 7);  // never retried: a save makes it if it failed
+        cacheShardLoaded[nextShard >> 3] |= 1 << (nextShard & 7);  // new and empty
         madeIdle++;
         if (madeIdle <= 3 || madeIdle % 32 == 0) {
           Serial.printf("Cache: made subfolder %s while idle (%lums, %d so far)\n", path + 7, millis() - t0, madeIdle);

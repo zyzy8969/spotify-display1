@@ -156,8 +156,9 @@ Cache: 16-byte MD5 key from the app, stored as `/cache/<first key byte in hex>/v
 trailer (256 subfolders since 2026-12-04, made on first save: FAT searches a whole folder per open, ~330 ms with
 ~320 files in one). No cap on covers but the card (owner: "cache shouldnt be limited"). Files elsewhere in
 `/cache` from older firmware are ignored (the owner clears the cache instead of migrating); Clear cache deletes them.
-An in-memory index (`cacheIdx*`, a PSRAM hash set that doubles as it fills) is built at startup, so a lookup
-never searches the card.
+An in-memory index (`cacheIdx*`, a PSRAM hash set that doubles as it fills) means a lookup never searches the
+card. Boot only lists `/cache`; each subfolder is read the first time a lookup needs it, the rest while idle
+(`cacheIndexLoadStep`), and a count for the phone reads them all (reading all 256 at boot took 4 s).
 Writes are temp-write-then-rename; CRC mismatch deletes the file and reports a miss so the
 client falls back to a full transfer. Firmware owns filename/version semantics — the app's key
 is a hint. Telemetry goes out as `CACHE_COUNT:`/`CACHE_HEALTH:`/`CACHE_HIT_MS:` messages, and
