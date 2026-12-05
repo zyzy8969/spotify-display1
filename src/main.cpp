@@ -2747,6 +2747,21 @@ static uint32_t ledGlide(uint32_t target, unsigned long now) {
   return ((uint32_t)(gr + 0.5f) << 16) | ((uint32_t)(gg + 0.5f) << 8) | (uint32_t)(gb + 0.5f);
 }
 
+// The colour the consumer idle light shows next for the song on the board (false = it stays dark).
+static bool ledSongTarget(unsigned long now, uint32_t* rgb) {
+  if (!deviceConnected || ledIdleRainbow) return false;
+  if (animActive && ledSongMode == LED_SONG_ALBUM) {
+    *rgb = animFrameRGB[animIndex < ANIM_MAX_FRAMES ? animIndex : 0];
+    return true;
+  }
+  switch (ledSongMode) {
+    case LED_SONG_RAINBOW: *rgb = ledHue((now % LED_SONG_RAINBOW_MS) * 1536 / LED_SONG_RAINBOW_MS); return true;
+    case LED_SONG_ALBUM: *rgb = ledBoardAlbumValid ? (uint32_t)ledBoardAlbumRGB : (uint32_t)ledSongRGB; return true;
+    case LED_SONG_COLOUR: *rgb = ledSongRGB; return true;
+    default: return false;
+  }
+}
+
 // Consumer style. Returns true when it drew the LED (false = the shared modes below, i.e. LED_ERROR).
 static bool ledUpdateConsumer(unsigned long t) {
   switch (ledMode) {
@@ -2809,16 +2824,39 @@ static bool ledUpdateConsumer(unsigned long t) {
       if (t >= 1000) { ledMode = LED_OFF; ledWriteRaw(0, 0, 0); return true; }
       ledShow(ledHue(t * 1536 / 1000), 255);
       return true;
-    case LED_DONE:
-      // "Confirmed, on the board": one short green pulse (fade in, fade out) after DRAWN.
+    case LED_DONE: {
+      // "Confirmed, on the board": green rises, then morphs straight into the song light's colour
+      // (owner, 2026-12-04: "fade/transform into the next colour") instead of going dark first.
+      // With no song light it fades out as before.
+      const unsigned long now = millis();
+      uint32_t next = 0;
+      const bool hasNext = ledSongTarget(now, &next);
+      const unsigned long rise = LED_GREEN_PULSE_MS * 2 / 5;
       if (t >= LED_GREEN_PULSE_MS) {
         ledMode = LED_OFF;
-        ledModeSince = millis();  // 1.23: the song light fades in from here
-        ledWriteRaw(0, 0, 0);
+        // 1.23: the song light fades in from here; after a morph it is already at full level.
+        ledModeSince = hasNext ? now - LED_SONG_FADE_MS : now;
+        if (!hasNext) ledWriteRaw(0, 0, 0);
         return true;
       }
-      ledShow(LED_RGB_GREEN, (uint16_t)(sinf((float)t / (float)LED_GREEN_PULSE_MS * (float)M_PI) * 255.0f));
+      if (t < rise) {
+        ledShow(LED_RGB_GREEN, (uint16_t)(sinf((float)t / (float)rise * (float)M_PI_2) * 255.0f));
+        return true;
+      }
+      const float k = (float)(t - rise) / (float)(LED_GREEN_PULSE_MS - rise);  // 0..1
+      const float e = k * k * (3.0f - 2.0f * k);                               // smoothstep
+      if (!hasNext) {
+        ledShow(LED_RGB_GREEN, (uint16_t)((1.0f - e) * 255.0f));
+        return true;
+      }
+      uint32_t mix = 0;
+      for (int shift = 16; shift >= 0; shift -= 8) {
+        const float ca = (float)((LED_RGB_GREEN >> shift) & 0xFF), cb = (float)((next >> shift) & 0xFF);
+        mix |= (uint32_t)(ca + (cb - ca) * e + 0.5f) << shift;
+      }
+      ledShow(mix, (uint16_t)(255.0f + ((float)LED_SONG_LEVEL - 255.0f) * e));
       return true;
+    }
     default:
       return false;
   }
