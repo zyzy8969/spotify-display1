@@ -2218,7 +2218,7 @@ void setup() {
   setupBLE();
 
   // Boot: "the box" logo and wordmark; the logo's inner square and the status LED sweep one rainbow
-  // together (BOOT_RAINBOW_MS, owner 2026-12-04: "0.5-1 seconds"). Replaces the old fixed 1 s hold.
+  // together (BOOT_RAINBOW_MS, owner 2026-12-04: "0.5-1 seconds", then "2-3 s"). Replaces the old fixed 1 s hold.
   showBootScreen();
   bootRainbow();
 
@@ -2716,7 +2716,7 @@ void clearCacheDirectory() {
 // the NimBLE host task stack. Callbacks only set flags / counters that loop() already reads.
 // Two styles (BLE_PROTOCOL 1.19, picked in the app, saved in NVS):
 // CONSUMER (default, 2026-11-23):
-//   powered on                         -> one rainbow (0.8 s) with the boot logo's inner square
+//   powered on                         -> one rainbow (2.5 s) with the boot logo's inner square
 //   no phone (searching, either style) -> slow blue breathing (2.5 s) (owner, 2026-12-04; was white / amber)
 //   phone connected (either style)     -> green (1.6 s: rise, hold, fade), then off / the song light
 //   a cover is coming (miss reply, or  -> pulse (1.6 s) in the loading colour (default blue), through
@@ -2785,7 +2785,7 @@ static const uint32_t LED_LOAD_RGB[LED_LOAD_COLOURS] = {
 #define LED_RGB_WHITE  0xFFFFFF
 #define LED_SEARCH_BREATH_MS 2500   // searching for the phone: slow blue breathing (both styles)
 #define LED_CONNECTED_MS 1600       // phone connected: green rises, holds, fades (both styles)
-#define BOOT_RAINBOW_MS 800         // power-on: one hue turn on the LED and the logo's inner square
+#define BOOT_RAINBOW_MS 2500        // power-on: one hue turn on the LED and the logo's inner square
 static bool ledWasReceiving = false;   // consumer: last ledPoll saw a frame arriving  // consumer: amber blink only after a phone has connected once
 static inline bool ledConsumer() { return ledStyle == LED_STYLE_CONSUMER; }
 static LedMode ledMode = LED_OFF;
