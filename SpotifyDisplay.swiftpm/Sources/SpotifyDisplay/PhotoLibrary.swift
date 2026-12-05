@@ -174,7 +174,10 @@ struct PhotoLibraryView: View {
     @State private var tab = Tab.photos
 
     @ObservedObject private var library = PhotoLibrary.shared
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var sheetDismiss
+    @Environment(\.tabPage) private var tabPage
+    /// Back to Now when shown as a tab; otherwise closes the sheet.
+    private func dismiss() { if let tabPage { tabPage() } else { sheetDismiss() } }
     @Environment(\.theme) private var theme
     @State private var pickedItems: [PhotosPickerItem] = []
     /// Photos still being read and saved after a multi-pick (shown under the add button).
@@ -186,7 +189,7 @@ struct PhotoLibraryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                SheetHeader(title: tab == .photos ? "Photos" : "GIFs") { dismiss() }
+                SheetHeader(title: tabPage != nil ? "Library" : (tab == .photos ? "Photos" : "GIFs")) { dismiss() }
                 Picker("Show", selection: $tab) {
                     Text("Photos").tag(Tab.photos)
                     Text("GIFs").tag(Tab.gifs)

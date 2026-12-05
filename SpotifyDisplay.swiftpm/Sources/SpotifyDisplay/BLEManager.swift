@@ -17,6 +17,8 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var sdCacheEntryCount: Int?
     /// True after connect until the first post-`READY` cache stats request finishes (success or failure).
     @Published private(set) var sdCacheCountLoading = false
+    /// Pending debounced re-read of the board's cover count (see `scheduleSDCacheCountRefresh`).
+    private var countRefreshTask: Task<Void, Never>?
     /// Increments whenever GATT is fully ready after (re)connect; consumers can use this as a sync session token.
     @Published private(set) var readyEpoch: UInt64 = 0
     /// Backlight level used when the user has never moved the slider.
@@ -1219,13 +1221,10 @@ final class BLEManager: NSObject, ObservableObject {
 
         try ensureTransferEpoch(epochAtStart)
 
-        // The board ACKs only after its SD save, so a saved frame (everything but a photo) is one more
-        // cover on the card right now: bump the count at once, prefetches included (they otherwise
-        // never refreshed it). The board's own count, read after every drawn frame and on reconnect,
-        // corrects it if a save didn't add a file.
-        if !displayOnly, let n = sdCacheEntryCount {
-            sdCacheEntryCount = n + 1
-        }
+        // The board ACKs only after its SD save. Re-read its count after every save (prefetches too) rather
+        // than guessing +1 here: a guess drifted, since prefetches never re-read the board and a save can
+        // overwrite a file the count already had. Photos (display-only) are not saved, so no re-read.
+        if !displayOnly { scheduleSDCacheCountRefresh() }
         if storeOnly { return total }
         log("rx      image ACK", kind: .rx)
         if drawRequestGen == myDrawGen { boardFrame = rgb565 }
@@ -1234,11 +1233,19 @@ final class BLEManager: NSObject, ObservableObject {
         transferProgress = 0
         statusMessage = "Sent to display"
         setLivePhase("idle")
-
-        Task { @MainActor in
-            try? await self.refreshSDCacheCount()
-        }
         return total
+    }
+
+    /// Re-reads the board's cover count shortly after a save. Calls in a burst (a prefetch run stores several
+    /// frames in a row) share one read; a save that lands during the read schedules the next one.
+    private func scheduleSDCacheCountRefresh() {
+        guard countRefreshTask == nil else { return }
+        countRefreshTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            countRefreshTask = nil
+            guard isConnected else { return }
+            try? await refreshSDCacheCount()
+        }
     }
 
     /// Writes `header` (with response), then `payload` in MTU-sized chunks, then waits for the board's ACK

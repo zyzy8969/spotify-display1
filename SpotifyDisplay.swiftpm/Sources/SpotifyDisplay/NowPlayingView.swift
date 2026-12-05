@@ -122,6 +122,8 @@ struct NowPlayingScreen: View {
     @State private var gifTask: Task<Void, Never>?
     /// The Photos page (header icon).
     @State private var showPhotos = false
+    /// Which tab shows (Figma: Now / Library / Box).
+    @State private var tab: AppTab = .now
     /// What the keychain shows right now, decoded once per change instead of on every render.
     @State private var shownImage: UIImage?
     /// A fresh send's new cover, held back until the board confirms it. The firmware draws a new
@@ -157,6 +159,38 @@ struct NowPlayingScreen: View {
     @State private var stripToken = 0
 
     var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                nowPage
+                    .opacity(tab == .now ? 1 : 0)
+                    .allowsHitTesting(tab == .now)
+                    .accessibilityHidden(tab != .now)
+                if tab == .library {
+                    libraryPage.transition(.opacity.combined(with: .offset(y: 8)))
+                }
+                if tab == .box {
+                    SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
+                }
+            }
+            .environment(\.tabPage, tab == .now ? nil : { tab = .now })
+            AppTabBar(tab: $tab)
+        }
+    }
+
+    private var libraryPage: some View {
+        PhotoLibraryView(
+            onPicked: { item in tab = .now; showPhoto(item) },
+            onChoose: { jpeg in
+                PhotoLibrary.shared.add(jpeg)
+                tab = .now
+                sendPhoto(jpeg)
+            },
+            onGIF: { choice in tab = .now; sendGIF(choice) }
+        )
+    }
+
+    private var nowPage: some View {
         GeometryReader { geo in
             let bottomPad = ArtMetrics.bottomPadding(safeAreaBottom: geo.safeAreaInsets.bottom)
             let scrolls = dynamicTypeSize.isAccessibilitySize
@@ -398,7 +432,7 @@ struct NowPlayingScreen: View {
         StatusHeader(
             spotifyOn: spotifyManager.isAuthenticated,
             displayOn: bleManager.isConnected,
-            onPhotos: { showPhotos = true },
+            onPhotos: nil,
             extras: HeaderExtras(
                 nerdEnabled: nerdEnabled,
                 nerdMode: nerdMode,
@@ -407,7 +441,9 @@ struct NowPlayingScreen: View {
                 onToggleDark: toggleDark
             ),
             sending: bleManager.isTransferring,
-            onOpen: onOpen
+            // Library and Your box are tabs now (Figma), so the header drops the photo and gear icons.
+            showsSettings: false,
+            onOpen: { panel in if panel == .settings { tab = .box } else { onOpen(panel) } }
         )
     }
 
@@ -1087,6 +1123,8 @@ struct StatusHeader: View {
     var extras: HeaderExtras? = nil
     /// A cover is on its way to the box (the chip says SENDING in blue).
     var sending = false
+    /// The gear; off where Settings is a tab.
+    var showsSettings = true
     let onOpen: (Panel) -> Void
 
     @Environment(\.theme) private var theme
@@ -1122,6 +1160,7 @@ struct StatusHeader: View {
                     .accessibilityLabel("Photos")
                     .accessibilityHint("Show a new or saved photo on the display")
                 }
+                if showsSettings {
                 Button { onOpen(.settings) } label: {
                     GlyphIcon(glyph: .gear, color: theme.headerLink, size: gearSize)
                         .frame(width: max(44, gearSize + 12), height: max(44, gearSize + 12))
@@ -1129,6 +1168,7 @@ struct StatusHeader: View {
                 }
                 .buttonStyle(ThemedPressStyle())
                 .accessibilityLabel(theme.id.text(.settings))
+                }
             }
             .padding(.trailing, -11)
         }

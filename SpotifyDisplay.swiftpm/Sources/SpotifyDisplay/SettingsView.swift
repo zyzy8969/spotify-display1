@@ -10,7 +10,10 @@ struct SettingsView: View {
     @ObservedObject var spotifyManager: SpotifyManager
     @ObservedObject var bleManager: BLEManager
 
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var sheetDismiss
+    @Environment(\.tabPage) private var tabPage
+    /// Back to Now when shown as a tab; otherwise closes the sheet.
+    private func dismiss() { if let tabPage { tabPage() } else { sheetDismiss() } }
     @Environment(\.theme) private var theme
     @AppStorage(ThemeID.storageKey) private var themeRaw = ThemeID.fallback.rawValue
     @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
@@ -43,7 +46,7 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                SheetHeader(title: theme.id.text(.settings)) { dismiss() }
+                SheetHeader(title: tabPage != nil ? "Your box" : theme.id.text(.settings)) { dismiss() }
                 keychainStatus
                     .padding(.top, 4)
 
