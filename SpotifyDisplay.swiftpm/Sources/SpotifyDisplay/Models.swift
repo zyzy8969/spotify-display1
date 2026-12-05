@@ -5,6 +5,30 @@ struct Track: Codable, Identifiable {
     let name: String
     let artists: [Artist]
     let album: Album?
+    /// Song length (Spotify `duration_ms`); optional so older cached JSON still decodes.
+    var durationMs: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, artists, album
+        case durationMs = "duration_ms"
+    }
+}
+
+/// Where the song is, sampled from a poll and run forward locally (the song bar under the cover).
+struct SongClock: Equatable {
+    var positionMs: Int
+    var durationMs: Int
+    var playing: Bool
+    var sampledAt: Date
+
+    func positionMs(at now: Date) -> Int {
+        let run = playing ? Int(now.timeIntervalSince(sampledAt) * 1000) : 0
+        return min(durationMs, max(0, positionMs + run))
+    }
+
+    func fraction(at now: Date) -> Double {
+        durationMs > 0 ? Double(positionMs(at: now)) / Double(durationMs) : 0
+    }
 }
 
 struct Artist: Codable {

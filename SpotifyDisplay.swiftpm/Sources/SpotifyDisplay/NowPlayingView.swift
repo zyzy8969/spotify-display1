@@ -769,7 +769,8 @@ struct NowPlayingScreen: View {
             everConnected: bleManager.everConnected,
             connectedAt: bleManager.connectedAt,
             loadingSince: bleManager.loadingSince,
-            thickness: nerd ? ArtMetrics.nerdStripThickness : nil
+            thickness: nerd ? ArtMetrics.nerdStripThickness : nil,
+            song: spotifyManager.currentTrack == nil ? nil : spotifyManager.songClock
         )
     }
 
@@ -1465,6 +1466,9 @@ struct LiveStrip: View {
     var loadingSince: Date? = nil
     /// Line width; nil = the theme's (nerd mode passes a thinner one).
     var thickness: CGFloat? = nil
+    /// The song's position. One bar, one place (owner, 2026-12-04): it shows how far into the song
+    /// you are, and the loading colour takes it over only while a cover is being sent.
+    var song: SongClock? = nil
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1485,24 +1489,55 @@ struct LiveStrip: View {
 
     var body: some View {
         // Ticks only while something moves; Reduce Motion steps 4x a second with no creep.
-        TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : nil, paused: !isAnimating)) { context in
-            let look = appearance(at: context.date)
-            // Only a failure gets a marker (the red x); the cached / fresh dot was removed by request.
-            HStack(spacing: 8) {
-                if look.marker == .failed {
-                    marker(look.marker)
-                        .frame(width: markerSize, height: markerSize)
+        // The song alone only needs a slow tick.
+        TimelineView(.animation(minimumInterval: isAnimating ? (reduceMotion ? 0.25 : nil) : 0.5,
+                                paused: !isAnimating && !(song?.playing ?? false))) { context in
+            let look = withSong(appearance(at: context.date), at: context.date)
+            VStack(spacing: 6) {
+                // Only a failure gets a marker (the red x); the cached / fresh dot was removed by request.
+                HStack(spacing: 8) {
+                    if look.marker == .failed {
+                        marker(look.marker)
+                            .frame(width: markerSize, height: markerSize)
+                    }
+                    line(look)
                 }
-                line(look)
+                .frame(height: max(lineWidth + 8, markerSize))
+                times(at: context.date)
             }
         }
-        .frame(height: max(lineWidth + 8, markerSize))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Display")
         .accessibilityValue(accessibilityText)
     }
 
     private var lineWidth: CGFloat { thickness ?? theme.stripThickness }
+
+    /// While nothing is loading (the send look is dark or faded out), the line shows the song.
+    private func withSong(_ look: Look, at now: Date) -> Look {
+        guard let song, look.opacity < 0.05 || look.fill < 0.001, look.marker != .failed else { return look }
+        return Look(fill: song.fraction(at: now), color: theme.ink, opacity: 0.9, dashedTrack: false, marker: .none)
+    }
+
+    /// Elapsed and remaining time. Always takes its height, so nothing below moves when a song starts.
+    private func times(at now: Date) -> some View {
+        let pos = song?.positionMs(at: now)
+        let left = song.map { $0.durationMs - $0.positionMs(at: now) }
+        return HStack {
+            Text(pos.map(Self.clock) ?? "--:--")
+            Spacer()
+            Text(left.map { "-" + Self.clock($0) } ?? "--:--")
+        }
+        .themeText(.footer)
+        .monospacedDigit()
+        .foregroundStyle(theme.inkFaint)
+        .opacity(song == nil ? 0 : 1)
+    }
+
+    private static func clock(_ ms: Int) -> String {
+        let s = max(0, ms) / 1000
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
 
     private var isAnimating: Bool {
         if style == .consumer {

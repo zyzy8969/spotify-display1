@@ -14,6 +14,9 @@ final class SpotifyManager: ObservableObject {
         didSet { if oldValue?.id != currentTrack?.id { updateIdleLight() } }
     }
     @Published var isPlaying = false
+    /// Song position for the bar under the cover. Rewritten only when it drifts or play/pause changes,
+    /// so the ~1 Hz poll does not redraw every view.
+    @Published var songClock: SongClock?
     @Published var isAuthenticated = false {
         didSet { if oldValue != isAuthenticated { updateIdleLight() } }
     }
@@ -595,6 +598,7 @@ final class SpotifyManager: ObservableObject {
             if !state.isPlaying, item.id == lastSentToDisplayTrackId || item.id == artInFlightTrackId {
                 setIfChanged(\.isPlaying, false)
                 if currentTrack?.id != item.id { currentTrack = item }
+                updateSongClock(item: item, progressMs: state.progressMs, playing: false)
                 setIfChanged(\.pollStatus, "Paused")
                 let pauseArtURLs = preferredArtURLs(from: item)
                 if !pauseArtURLs.isEmpty {
@@ -637,6 +641,7 @@ final class SpotifyManager: ObservableObject {
             setIfChanged(\.pollStatus, state.isPlaying ? "Playing: \(item.name)" : "Paused")
             setIfChanged(\.isPlaying, state.isPlaying)
             if currentTrack?.id != item.id { currentTrack = item }
+            updateSongClock(item: item, progressMs: state.progressMs, playing: state.isPlaying)
 
             sendIfNeeded(item, bleManager: bleManager)
         } catch {
@@ -1263,17 +1268,34 @@ private struct TokenResponse: Codable {
     let refresh_token: String?
 }
 
+extension SpotifyManager {
+    /// Keeps `songClock` in step with Spotify, writing only on a new song, play/pause, or >1.5 s drift.
+    func updateSongClock(item: Track, progressMs: Int?, playing: Bool) {
+        guard let pos = progressMs, let dur = item.durationMs, dur > 0 else {
+            if songClock != nil { songClock = nil }
+            return
+        }
+        let now = Date()
+        if let c = songClock, c.durationMs == dur, c.playing == playing,
+           abs(c.positionMs(at: now) - pos) < 1500 { return }
+        songClock = SongClock(positionMs: pos, durationMs: dur, playing: playing, sampledAt: now)
+    }
+}
+
 struct CurrentlyPlayingResponse: Codable {
     let item: Track?
     let isPlaying: Bool
     /// Unix ms when Spotify last changed playback state (play, pause, skip, new song…). Used to drop
     /// answers from a lagging Spotify server that still describes the song before a skip.
     let timestamp: Int64?
+    /// Position in the song (ms) when Spotify answered.
+    let progressMs: Int?
 
     enum CodingKeys: String, CodingKey {
         case item
         case isPlaying = "is_playing"
         case timestamp
+        case progressMs = "progress_ms"
     }
 }
 
