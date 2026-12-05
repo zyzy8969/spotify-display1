@@ -170,7 +170,7 @@ struct PhotoLibraryView: View {
     /// A GIF chosen on the GIFs tab (BLE_PROTOCOL 1.25): from GIPHY, or made from a video.
     let onGIF: (GifChoice) -> Void
 
-    private enum Tab: Hashable { case photos, gifs, qr }
+    private enum Tab: Hashable { case photos, gifs, qr, text }
     @State private var tab = Tab.photos
 
     @ObservedObject private var library = PhotoLibrary.shared
@@ -193,10 +193,16 @@ struct PhotoLibraryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                SheetHeader(title: tabPage != nil ? "Library" : (tab == .photos ? "Photos" : tab == .gifs ? "GIFs" : "QR codes")) { dismiss() }
-                BoxSegmented(selection: $tab, options: [(Tab.photos, "Photos"), (Tab.gifs, "GIFs"), (Tab.qr, "QR")])
+                SheetHeader(title: tabPage != nil ? "Library" : (tab == .photos ? "Photos" : tab == .gifs ? "GIFs" : tab == .qr ? "QR codes" : "Text")) { dismiss() }
+                BoxSegmented(selection: $tab, options: [(Tab.photos, "Photos"), (Tab.gifs, "GIFs"), (Tab.qr, "QR"), (Tab.text, "Text")])
                 if tab == .gifs {
                     GifPageContent(onSend: onGIF) { dismiss() }
+                } else if tab == .text {
+                    // A message is drawn here as a 240x240 picture and shown like a photo: no BLE change.
+                    TextPageContent { jpeg in
+                        onChoose(jpeg)
+                        dismiss()
+                    }
                 } else if tab == .qr {
                     // A code is shown like a photo: the same send path, no BLE change.
                     QRPageContent { jpeg in
