@@ -949,14 +949,14 @@ struct NowPlayingScreen: View {
         if bleManager.statusLedLevel == 0 { return (nil, false) }
         if !bleManager.isConnected { return (Color(hex: 0x0A84FF), false) }
         if case .ended = stripRun, stripFailed { return (StripColors.error(theme), false) }
-        if case .finished = stripRun { return (Color(hex: 0x34C759), false) }
+        if case .finished = stripRun { return (Color(hex: 0x1DB954), false) }
         switch bleManager.boardLight {
         case .new, .ahead, .cache:
             if bleManager.loadingColour == .rainbow { return (nil, true) }
             return (StripColors.loading(bleManager.loadingColour, theme), false)
         case .off: break
         }
-        if spotifyManager.currentTrack == nil && !bleManager.photoHold { return (Color(hex: 0x34C759), false) }
+        if spotifyManager.currentTrack == nil && !bleManager.photoHold { return (Color(hex: 0x1DB954), false) }
         switch bleManager.songLight {
         case .off: return (nil, false)
         case .rainbow: return (nil, true)

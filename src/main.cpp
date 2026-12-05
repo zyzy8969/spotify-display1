@@ -1744,7 +1744,7 @@ static void fillScreenResynced(uint16_t color) {
 #define BOX_DAY_FG   0x1082   // #111111
 #define BOX_BLUE     0x0C3F   // #0A84FF  Bluetooth / searching
 #define BOX_RED      0xF9C6   // #FF3B30  error
-#define BOX_GREEN    0x362B   // #34C759  on / connected
+#define BOX_GREEN    0x1DCA   // #1DB954  on / connected (Spotify green, owner 2026-12-04)
 
 static bool screenDay = false;  // false = night (default)
 
@@ -1862,6 +1862,37 @@ static void bootLogoInnerFill(uint16_t color) {
     int16_t ix, iy, is;
     boxLogoInner((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, bootLogoTop(), BOOT_LOGO_SIDE, &ix, &iy, &is);
     gfx->fillRect(ix, iy, is, is, color);
+}
+
+// Searching flash (owner, 2026-12-04: "for bluetooth searching should flash blue everything"): the status
+// LED and the waiting screen's two blue squares (the logo's inner square and the SEARCHING marker) go on
+// and off together, half a period each.
+#define SEARCH_FLASH_MS 1000
+static bool searchFlashOn(unsigned long now) { return (now % SEARCH_FLASH_MS) < SEARCH_FLASH_MS / 2; }
+
+// Same layout as boxStatusScreen(): repaint only the logo's inner square and the status marker.
+static void waitingScreenSquares(uint16_t color) {
+    const int16_t side = 44, titleSize = 3, gap1 = 22, gap2 = 18;
+    const int16_t total = side + gap1 + 8 * titleSize + gap2 + 14;
+    const int16_t top = (DISPLAY_HEIGHT - total) / 2;
+    int16_t ix, iy, is;
+    boxLogoInner((DISPLAY_WIDTH - side) / 2, top, side, &ix, &iy, &is);
+    gfx->fillRect(ix, iy, is, is, color);
+    const uint8_t size = 2, tracking = 2;
+    const int16_t m = 10, gap = 8;
+    const int16_t w = m + gap + boxTextWidth("SEARCHING", size, tracking);
+    const int16_t sy = top + side + gap1 + 8 * titleSize + gap2;
+    gfx->fillRect((DISPLAY_WIDTH - w) / 2, sy + (7 * size - m) / 2, m, m, color);
+}
+
+// Called from loop(): flashes the squares while the waiting screen is up (only on a change of phase).
+static void waitingScreenFlashStep() {
+    static int8_t shown = -1;
+    if (boardScreen != BOARD_SCREEN_WAITING || panelShowsImage) { shown = -1; return; }
+    const bool on = searchFlashOn(millis());
+    if (shown == (on ? 1 : 0)) return;
+    shown = on ? 1 : 0;
+    waitingScreenSquares(on ? BOX_BLUE : boxBg());
 }
 
 // Not connected: waiting for the phone.
@@ -2717,7 +2748,7 @@ void clearCacheDirectory() {
 // Two styles (BLE_PROTOCOL 1.19, picked in the app, saved in NVS):
 // CONSUMER (default, 2026-11-23):
 //   powered on                         -> one rainbow (2.5 s) with the boot logo's inner square
-//   no phone (searching, either style) -> slow blue breathing (2.5 s) (owner, 2026-12-04; was white / amber)
+//   no phone (searching, either style) -> blue flashing, 1 s, with the screen's squares (owner, 2026-12-04)
 //   phone connected (either style)     -> green (1.6 s: rise, hold, fade), then off / the song light
 //   a cover is coming (miss reply, or  -> pulse (1.6 s) in the loading colour (default blue), through
 //     a cache hit's TRANSITION_START)      the download and the transition, until DRAWN
@@ -2748,7 +2779,7 @@ void clearCacheDirectory() {
 
 #define LED_RGB_BLUE   0x0050FF
 #define LED_RGB_ORANGE 0xFF5A00
-#define LED_RGB_GREEN  0x00FF28
+#define LED_RGB_GREEN  0x1DB954  // Spotify green (owner, 2026-12-04)
 #define LED_RGB_RED    0xFF0000
 
 enum LedMode : uint8_t { LED_OFF, LED_CACHE, LED_NEW, LED_BOTH, LED_WAITING, LED_TRANSFER, LED_DONE, LED_ERROR,
@@ -2876,9 +2907,11 @@ static bool ledSongTarget(unsigned long now, uint32_t* rgb) {
   }
 }
 
-// Searching for the phone (not connected): slow blue breathing, never fully dark. Both styles.
+// Searching for the phone (not connected): blue flashing, both styles (owner, 2026-12-04: "for bluetooth
+// searching should flash blue everything"; was slow breathing). In step with the waiting screen's squares
+// (searchFlashOn, shared with waitingScreenFlashStep() in loop()).
 static void ledSearching(unsigned long now) {
-  ledShow(LED_RGB_BLUE, 40 + ledWave(now, LED_SEARCH_BREATH_MS) * 215 / 255);
+  ledShow(LED_RGB_BLUE, searchFlashOn(now) ? 255 : 0);
 }
 
 // Power-on (setup(), before loop() runs): one rainbow on the status LED and the boot logo's inner square,
@@ -3506,6 +3539,7 @@ static bool animLoadFromSD(const uint8_t* key, AnimHeader& a, size_t* bodyBytes)
 
 void loop() {
   ledPoll();
+  waitingScreenFlashStep();  // searching: the screen's blue squares flash with the LED
 
   // BLE_PROTOCOL 1.29: "RX:<bytes>" on Message every RX_CREDIT_STEP bytes of a transfer. A notify wakes an iOS
   // app in the background, and only then can it queue more writes without response; without these it fell
