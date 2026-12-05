@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreText
 
 /// What a piece of text *is*. Each theme maps a role to its own face, size and case.
 enum TextRole {
@@ -34,6 +35,8 @@ enum FontFace {
 
 enum FontFamily {
     case chalkboard, system
+    /// The box: Space Grotesk titles, Geist words, Geist Mono labels (bundled, OFL).
+    case brand
 }
 
 struct TextSpec {
@@ -45,10 +48,29 @@ struct TextSpec {
     var uppercase: Bool = false
     /// System family only: SF Mono instead of SF Pro (Keyring's tag-style status and number labels).
     var monospaced: Bool = false
+    /// Brand family only: a title in Space Grotesk.
+    var display: Bool = false
+}
+
+/// Registers the bundled brand fonts once at launch. A font that is missing falls back to the
+/// system face (Font.custom does that on its own), so a packaging slip never breaks the app.
+enum BrandFonts {
+    static let display = "Space Grotesk"
+    static let text = "Geist"
+    static let mono = "Geist Mono"
+
+    static func register() {
+        for name in ["SpaceGrotesk", "Geist", "GeistMono"] {
+            let url = Bundle.main.url(forResource: name, withExtension: "ttf")
+                ?? Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts")
+            guard let url else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
 }
 
 extension ThemeID {
-    var fontFamily: FontFamily { .system }
+    var fontFamily: FontFamily { .brand }
 
     func textSpec(_ role: TextRole) -> TextSpec { Self.boxSpec(role) }
 
@@ -56,7 +78,7 @@ extension ThemeID {
     /// box's device readouts ("CONNECTED", "0.3 S"). Sizes from the 393x852 Figma frames.
     private static func boxSpec(_ role: TextRole) -> TextSpec {
         switch role {
-        case .trackTitle: return TextSpec(size: 28, style: .title, face: .bold)
+        case .trackTitle: return TextSpec(size: 28, style: .title, face: .bold, display: true)
         case .trackArtist: return TextSpec(size: 15, style: .subheadline)
         case .statusLabel: return TextSpec(size: 11, style: .caption2, tracking: 0.8, uppercase: true, monospaced: true)
         case .headerLink: return TextSpec(size: 15, style: .subheadline)
@@ -65,10 +87,10 @@ extension ThemeID {
         case .row: return TextSpec(size: 17, style: .body)
         case .rowValue: return TextSpec(size: 15, style: .subheadline)
         case .button: return TextSpec(size: 17, style: .headline, face: .semibold)
-        case .heading: return TextSpec(size: 34, style: .largeTitle, face: .bold)
+        case .heading: return TextSpec(size: 34, style: .largeTitle, face: .bold, display: true)
         case .lead: return TextSpec(size: 15, style: .subheadline)
-        case .sheetTitle: return TextSpec(size: 20, style: .title3, face: .semibold)
-        case .sectionTitle: return TextSpec(size: 19, style: .title3, face: .semibold)
+        case .sheetTitle: return TextSpec(size: 20, style: .title3, face: .semibold, display: true)
+        case .sectionTitle: return TextSpec(size: 19, style: .title3, face: .semibold, display: true)
         case .statBig: return TextSpec(size: 60, style: .largeTitle, face: .semibold, monospaced: true)
         case .statUnit: return TextSpec(size: 12, style: .caption, tracking: 0.8, uppercase: true, monospaced: true)
         case .eyebrow: return TextSpec(size: 11, style: .caption2, tracking: 0.8, uppercase: true, monospaced: true)
@@ -104,6 +126,11 @@ enum ThemeFonts {
             }
             return .custom(name, size: spec.size, relativeTo: spec.style)
 
+        case .brand:
+            let size = scaledSize(spec.size, style: spec.style, dynamicTypeSize: dynamicTypeSize)
+            let family = spec.monospaced ? BrandFonts.mono : (spec.display ? BrandFonts.display : BrandFonts.text)
+            return .custom(family, fixedSize: size).weight(weight(spec.face, boldText: boldText))
+
         case .system:
             // `Font.system(size:)` does not scale on its own, so scale the artboard size
             // through UIFontMetrics for the current Dynamic Type setting.
@@ -117,6 +144,15 @@ enum ThemeFonts {
             }
             let base = Font.system(size: size, weight: weight, design: spec.monospaced ? .monospaced : .default)
             return spec.face == .italic ? base.italic() : base
+        }
+    }
+
+    private static func weight(_ face: FontFace, boldText: Bool) -> Font.Weight {
+        switch face {
+        case .light: return boldText ? .regular : .light
+        case .regular, .italic: return boldText ? .semibold : .regular
+        case .semibold: return boldText ? .bold : .semibold
+        case .bold: return boldText ? .heavy : .bold
         }
     }
 

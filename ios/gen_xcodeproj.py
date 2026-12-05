@@ -66,6 +66,13 @@ for name in swift_files:
     file_refs[name] = uid("ref.swift." + name)
     build_files[name] = uid("build.swift." + name)
 
+# Brand fonts (Resources/Fonts/*.ttf), copied into the app bundle; FontRegistry loads them.
+FONT_DIR = os.path.join(SRC_DIR, "Resources", "Fonts")
+font_files = sorted(f for f in os.listdir(FONT_DIR) if f.endswith(".ttf")) if os.path.isdir(FONT_DIR) else []
+for name in font_files:
+    file_refs[name] = uid("ref.font." + name)
+    build_files[name] = uid("build.font." + name)
+
 test_files = sorted(f for f in os.listdir(TEST_DIR) if f.endswith(".swift"))
 for name in test_files:
     file_refs[name] = uid("ref.test." + name)
@@ -89,6 +96,8 @@ for name in swift_files + test_files:
     p(f"\t\t{build_files[name]} /* {name} in Sources */ = {{isa = PBXBuildFile; fileRef = {file_refs[name]} /* {name} */; }};")
 # -O2 even in Debug: the app renders every transition with the core, frame by frame.
 p(f"\t\t{CORE_CPP_BUILD} /* {CORE_CPP} in Sources */ = {{isa = PBXBuildFile; fileRef = {CORE_CPP_REF} /* {CORE_CPP} */; settings = {{COMPILER_FLAGS = \"-O2\"; }}; }};")
+for name in font_files:
+    p(f"\t\t{build_files[name]} /* {name} in Resources */ = {{isa = PBXBuildFile; fileRef = {file_refs[name]} /* {name} */; }};")
 p("/* End PBXBuildFile section */")
 p("")
 
@@ -102,6 +111,8 @@ p(f"\t\t{BRIDGING_REF} /* {BRIDGING_HEADER} */ = {{isa = PBXFileReference; lastK
 p(f"\t\t{TEST_PRODUCT_REF} /* SpotifyDisplayTests.xctest */ = {{isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotifyDisplayTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};")
 for name in test_files:
     p(f"\t\t{file_refs[name]} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {name}; sourceTree = \"<group>\"; }};")
+for name in font_files:
+    p(f"\t\t{file_refs[name]} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = file; path = \"Resources/Fonts/{name}\"; sourceTree = \"<group>\"; }};")
 p("/* End PBXFileReference section */")
 p("")
 
@@ -135,7 +146,7 @@ p("/* End PBXFrameworksBuildPhase section */")
 p("")
 
 p("/* Begin PBXGroup section */")
-ch_sp = ", ".join([f"{file_refs[n]} /* {n} */" for n in swift_files])
+ch_sp = ", ".join([f"{file_refs[n]} /* {n} */" for n in swift_files + font_files])
 p(f"\t\t{SPOTIFY_GROUP} /* SpotifyDisplay */ = {{")
 p("\t\t\tisa = PBXGroup;")
 p(f"\t\t\tchildren = ({ch_sp});")
@@ -257,6 +268,8 @@ p(f"\t\t{RESOURCES_PHASE} /* Resources */ = {{")
 p("\t\t\tisa = PBXResourcesBuildPhase;")
 p("\t\t\tbuildActionMask = 2147483647;")
 p("\t\t\tfiles = (")
+for name in font_files:
+    p(f"\t\t\t\t{build_files[name]} /* {name} in Resources */,")
 p("\t\t\t);")
 p("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
 p("\t\t};")

@@ -1133,7 +1133,7 @@ final class SpotifyManager: ObservableObject {
         }
         if http.statusCode == 204 {
             rateLimitedUntil = nil
-            return CurrentlyPlayingResponse(item: nil, isPlaying: false, timestamp: nil)
+            return CurrentlyPlayingResponse(item: nil, isPlaying: false, timestamp: nil, progressMs: nil)
         }
         guard (200 ... 299).contains(http.statusCode) else {
             throw SpotifyAPIError.http(http.statusCode)
