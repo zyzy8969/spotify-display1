@@ -260,7 +260,7 @@ struct TransitionSwipeView: View {
             .foregroundStyle(color)
             .padding(.horizontal, 10)
             .padding(.vertical, 2)
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(color, lineWidth: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(color, lineWidth: 3))
             .rotationEffect(.degrees(angle))
     }
 

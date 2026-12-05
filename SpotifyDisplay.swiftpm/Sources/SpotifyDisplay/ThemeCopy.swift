@@ -37,8 +37,8 @@ extension ThemeID {
         case .lookingForDisplay: return p ? "looking for your keychain" : "Looking for the display"
         case .displayReady: return p ? "keychain ready" : "Display ready"
         case .sending: return p ? "sending" : "Sending"
-        case .idleHeading: return p ? "what\u{2019}s playing,\non your keys" : "What\u{2019}s playing,\non your keys"
-        case .idleLead: return p ? "your password stays with spotify" : "Your password stays with Spotify."
+        case .idleHeading: return "Say hi to your box"
+        case .idleLead: return "Hold it near your phone. It shows what you\u{2019}re playing on Spotify \u{2014} and keeps every cover it\u{2019}s seen. Your password stays with Spotify."
         case .connectSpotify: return p ? "connect spotify" : "Connect Spotify"
         case .brightness: return p ? "bright" : "Brightness"
         case .showStats: return p ? "nerd mode (live stats)" : "Nerd mode (live stats)"
@@ -46,7 +46,7 @@ extension ThemeID {
             return p
                 ? "adds a terminal icon at the top. tap it to move the cover to the corner and see live details, cache history and the log"
                 : "Adds a terminal icon to the top of the main screen. Tap it to move the cover to the corner and show live details, cache history and the session log."
-        case .themeTitle: return p ? "look" : "Theme"
+        case .themeTitle: return "Appearance"
         case .onTheDisplay: return p ? "on the keychain" : "On the display"
         case .emptyCache: return p ? "empty it" : "Clear display cache"
         case .emptyCacheConfirm: return "Clear the display cache?"
@@ -83,7 +83,7 @@ extension ThemeID {
         case .cacheHistory: return p ? "cache history" : "Cache history"
         case .lastTime: return p ? "last time" : "Last time"
         case .seeAll: return p ? "see all" : "See all"
-        case .sectionKeychain: return p ? "your keychain" : "Keychain"
+        case .sectionKeychain: return "Screen"
         case .sectionSpotify: return p ? "spotify" : "Spotify"
         case .sectionAdvanced: return p ? "advanced" : "Advanced"
         case .statusLight: return p ? "little light" : "Status light"
@@ -95,9 +95,9 @@ extension ThemeID {
     /// keychain", since that is what its main screen draws); nil falls through.
     private func keyringText(_ key: CopyKey) -> String? {
         switch key {
-        case .lookingForDisplay: return "Looking for your keychain"
-        case .keychainConnected: return "Keychain connected"
-        case .displayReady: return "Keychain linked"
+        case .lookingForDisplay: return "Searching for your box"
+        case .keychainConnected: return "Box connected"
+        case .displayReady: return "Box connected"
         case .onTheDisplay: return "On your keychain"
         case .emptyCache: return "Clear keychain cache"
         case .emptyCacheConfirm: return "Clear the keychain cache?"

@@ -184,17 +184,13 @@ struct PhotoLibraryView: View {
     @State private var adding = 0
     @State private var addFailed = 0
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 SheetHeader(title: tabPage != nil ? "Library" : (tab == .photos ? "Photos" : "GIFs")) { dismiss() }
-                Picker("Show", selection: $tab) {
-                    Text("Photos").tag(Tab.photos)
-                    Text("GIFs").tag(Tab.gifs)
-                }
-                .pickerStyle(.segmented)
+                BoxSegmented(selection: $tab, options: [(Tab.photos, "Photos"), (Tab.gifs, "GIFs")])
                 if tab == .gifs {
                     GifPageContent(onSend: onGIF) { dismiss() }
                 } else {
@@ -214,7 +210,7 @@ struct PhotoLibraryView: View {
                     }
                     .foregroundStyle(theme.ink)
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.ringOff, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(theme.ringOff, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Add photos from your photo library")
@@ -240,7 +236,7 @@ struct PhotoLibraryView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Saved")
+                    Text(library.items.isEmpty ? "Saved" : "\(library.items.count) photos \u{00B7} \(library.items.filter(\.isFavorite).count) starred")
                         .themeText(.eyebrow)
                         .foregroundStyle(theme.inkFaint)
                     Text(library.items.isEmpty
@@ -251,7 +247,7 @@ struct PhotoLibraryView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                LazyVGrid(columns: columns, spacing: 10) {
+                LazyVGrid(columns: columns, spacing: 4) {
                     ForEach(library.items) { item in
                         Button {
                             guard let jpeg = library.jpeg(for: item) else { return }
@@ -347,7 +343,7 @@ private struct PhotoThumb: View {
                 // Added in bulk and never shown: not on the keychain's card yet.
                 if !item.isOnBoard { Color.gray.opacity(0.55) }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 3))
             .overlay(alignment: .topTrailing) {
                 if item.isFavorite {
                     Image(systemName: "star.fill")

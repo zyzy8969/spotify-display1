@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Settings sheet, laid out for someone who just bought the keychain (owner, 2026-11-23: "more
 /// consumer friendly"): a status line first (the app's job is glance-and-confirm), then plain
@@ -81,33 +82,60 @@ struct SettingsView: View {
     /// One group of settings: a heading, then its rows. More room above the heading than below it,
     /// so each heading reads as the start of its group.
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
+        // Figma "Your box": a small mono caps label, then the rows on one flat square-cornered panel.
+        VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .themeText(.sectionTitle)
-                .foregroundStyle(theme.ink)
+                .themeText(.eyebrow)
+                .foregroundStyle(theme.inkFaint)
                 .accessibilityAddTraits(.isHeader)
-            content()
+            VStack(alignment: .leading, spacing: 14) {
+                content()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
         }
-        .padding(.top, 36)
+        .padding(.top, 24)
     }
 
     /// First line of Settings: is the keychain there, and how many covers it holds. The dot is the
     /// same filled / hollow mark as the main screen's header, so it reads without colour.
     private var keychainStatus: some View {
-        HStack(spacing: 10) {
-            StateMarker(filled: bleManager.isConnected, fillColor: theme.display, ringColor: theme.ringOff, size: 12)
-            Text(theme.id.text(bleManager.isConnected ? .keychainConnected : .lookingForDisplay))
-                .themeText(.row)
-                .foregroundStyle(theme.ink)
-            Spacer(minLength: 8)
-            if bleManager.isConnected, let count = bleManager.sdCacheEntryCount {
-                Text(theme.id.countText(count))
-                    .themeText(.rowValue)
-                    .monospacedDigit()
-                    .foregroundStyle(theme.inkSoft)
+        // Figma: a card with what the box is showing, "Connected" and how many covers it keeps.
+        HStack(spacing: 14) {
+            Group {
+                if let data = bleManager.currentAlbumArt, let image = UIImage(data: data) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Rectangle().fill(theme.rule)
+                }
             }
+            .frame(width: 52, height: 52)
+            .clipShape(RoundedRectangle(cornerRadius: 2))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(bleManager.isConnected ? theme.spotify : theme.inkFaint)
+                        .frame(width: 7, height: 7)
+                    Text(bleManager.isConnected ? "Connected" : theme.id.text(.lookingForDisplay))
+                        .themeText(.sheetTitle)
+                        .foregroundStyle(theme.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                if bleManager.isConnected, let count = bleManager.sdCacheEntryCount {
+                    Text(theme.id.countText(count))
+                        .themeText(.eyebrow)
+                        .monospacedDigit()
+                        .foregroundStyle(theme.inkFaint)
+                }
+            }
+            Spacer(minLength: 0)
         }
-        .frame(minHeight: 44)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
         .accessibilityElement(children: .combine)
     }
 
@@ -1010,18 +1038,20 @@ struct ThemedToggleBody: View {
 
     private var track: some View {
         let isOn = configuration.isOn
-        let shape = WobbleRoundedRect(cornerRadius: 15, amplitude: theme.wobble * 0.7, seed: 31)
+        // The box: a square switch, green when on, a square knob that slides.
+        let shape = RoundedRectangle(cornerRadius: 3)
         return ZStack(alignment: isOn ? .trailing : .leading) {
             if isOn {
                 shape.fill(theme.toggleOnFill)
             } else {
                 shape.stroke(theme.toggleOff, lineWidth: 2)
             }
-            Circle()
+            RoundedRectangle(cornerRadius: 2)
                 .fill(isOn ? theme.toggleOnKnob : theme.toggleOff)
-                .frame(width: isOn ? 22 : 20, height: isOn ? 22 : 20)
-                .padding(isOn ? 4 : 5)
+                .frame(width: 20, height: 20)
+                .padding(5)
         }
-        .frame(width: 52, height: 30)
+        .frame(width: 50, height: 30)
+        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
     }
 }

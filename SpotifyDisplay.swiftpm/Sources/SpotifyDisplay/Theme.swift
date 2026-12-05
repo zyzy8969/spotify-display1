@@ -205,6 +205,8 @@ extension Theme {
         t.statsStyle = .thinBars
         t.placeholder = .hairlineRings
         t.motion = .soft
+        // The cover sits in the mini box, like Keyring did (owner, 2026-12-04). The case is black by day too.
+        t.housing = Housing(body: Color(hex: 0x1C1B19), edge: Color(hex: 0x3A3833), ring: Color(hex: 0x9A968C))
         return t
     }()
 
@@ -249,6 +251,7 @@ extension Theme {
         t.artShadowColor = Color(hex: 0x000000, opacity: 0.16)
         t.artShadowRadius = 18
         t.artShadowY = 12
+        t.housing = Housing(body: Color(hex: 0x141414), edge: Color(hex: 0x141414), ring: Color(hex: 0x8C8C8C))
         return t
     }()
 }

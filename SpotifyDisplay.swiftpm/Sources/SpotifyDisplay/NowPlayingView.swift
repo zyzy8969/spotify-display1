@@ -748,6 +748,9 @@ struct NowPlayingScreen: View {
                 ) {
                     stage(side: layoutNerd ? side : KeychainMetrics.screenSide(for: side))
                 }
+                .background(alignment: .center) {
+                    SideGlow(color: layoutNerd ? nil : glowColor, side: KeychainMetrics.caseWidth(for: side))
+                }
             } else {
                 ZStack {
                     if let back {

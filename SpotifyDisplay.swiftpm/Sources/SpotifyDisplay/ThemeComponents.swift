@@ -317,13 +317,13 @@ struct KeychainHousing<Screen: View>: View {
         let caseWidth = chrome ? KeychainMetrics.caseWidth(for: side) : side
         let bezel = chrome ? caseWidth * KeychainMetrics.bezelShare : 0
         let screenSide = chrome ? KeychainMetrics.screenSide(for: side) : side
-        let chin = bezel * 1.9
+        // The box (owner, 2026-12-03/04): screen centred in a black case, no light on the front.
+        let chin = bezel
         let caseHeight = screenSide + bezel + chin
         let ringSize = chrome ? side * 0.13 : 0
         let ringWidth = chrome ? max(3, side * 0.017) : 0
-        let led = chrome ? max(6, bezel * 0.42) : 0
         let chromeOpacity: Double = chrome ? 1 : 0
-        let caseShape = RoundedRectangle(cornerRadius: caseWidth * 0.1, style: .continuous)
+        let caseShape = RoundedRectangle(cornerRadius: max(3, caseWidth * 0.035))
 
         VStack(spacing: 0) {
             Circle()
@@ -344,13 +344,7 @@ struct KeychainHousing<Screen: View>: View {
                 VStack(spacing: 0) {
                     screen()
                         .padding(.top, bezel)
-                    HStack {
-                        Spacer(minLength: 0)
-                        linkLight(size: led)
-                            .opacity(chromeOpacity)
-                    }
-                    .frame(height: chin)
-                    .padding(.horizontal, bezel * 1.4)
+                    Color.clear.frame(height: chin)
                 }
                 .frame(width: caseWidth, height: caseHeight, alignment: .top)
                 .background(caseShape.fill(housing.body).opacity(chromeOpacity))
@@ -458,5 +452,44 @@ struct AppTabBar: View {
             .padding(.top, 6)
         }
         .background(theme.background.ignoresSafeArea(edges: .bottom))
+    }
+}
+
+/// Two or three square segments on one flat panel (Figma: Photos / GIFs, On / All / Shuffle).
+/// The chosen one is a raised block in the page colour; switching slides it.
+struct BoxSegmented<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var slot
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options.indices, id: \.self) { i in
+                let (value, title) = options[i]
+                let on = value == selection
+                Button {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.86)) { selection = value }
+                } label: {
+                    Text(title)
+                        .themeText(.rowValue)
+                        .foregroundStyle(on ? theme.ink : theme.inkFaint)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(theme.background)
+                                    .matchedGeometryEffect(id: "slot", in: slot)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 3).fill(theme.artSurface))
     }
 }

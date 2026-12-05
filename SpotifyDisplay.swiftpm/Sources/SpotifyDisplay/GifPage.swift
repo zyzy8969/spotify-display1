@@ -192,7 +192,7 @@ struct GifPageContent: View {
             }
         }
         .frame(minHeight: 48)
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.ringOff, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 3).stroke(theme.ringOff, lineWidth: 1))
     }
 
     /// No key in this build. Customers never handle keys: the cloud build puts the app's own key in
@@ -221,7 +221,7 @@ struct GifPageContent: View {
                 }
                 .foregroundStyle(theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.ringOff, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(theme.ringOff, lineWidth: 1))
                 .contentShape(Rectangle())
             }
             .disabled(loadingVideo || videoProgress != nil)

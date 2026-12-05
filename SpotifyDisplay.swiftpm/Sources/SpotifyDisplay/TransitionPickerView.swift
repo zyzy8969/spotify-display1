@@ -209,11 +209,11 @@ struct TransitionPickerView: View {
         .padding(.horizontal, 12)
         .frame(minHeight: 44)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 3)
                 .fill(theme.ringOff.opacity(0.15))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 3)
                 .stroke(searchFocused ? theme.ink.opacity(0.6) : theme.ringOff.opacity(0.4), lineWidth: 1)
         )
         .contentShape(Rectangle())
@@ -517,7 +517,7 @@ struct TransitionPickerView: View {
             LoopingTransitionPreview(id: info.id, duration: info.duration,
                                      speed: Double(speedPercent(info.id)) / 100)
                 .frame(width: 84, height: 84)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 3))
                 .opacity(on.wrappedValue ? 1 : 0.35)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
