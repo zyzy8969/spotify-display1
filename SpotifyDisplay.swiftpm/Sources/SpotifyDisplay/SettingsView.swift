@@ -594,11 +594,21 @@ struct SettingsView: View {
     }
 
     /// Opens the transition picker (which transitions the display may use, with live examples).
+    /// Names a transition (owner, 2026-12-04): the only one switched on, else the one the box
+    /// played last, else "Random" with how many are in the mix.
+    private var transitionsValue: String {
+        let off = TransitionPrefs.disabledSet(from: disabledTransitionsRaw)
+        let on = TransitionCatalog.all.filter { !off.contains($0.id) }
+        if on.count == 1 { return on[0].name }
+        if let last = bleManager.transitionEvent?.name, !last.isEmpty { return last }
+        return "Random, \(on.count) on"
+    }
+
     private var transitionsRow: some View {
         navRow(
             title: theme.id.text(.transitionsRow),
-            value: "\(TransitionPrefs.enabledCount(disabledRaw: disabledTransitionsRaw))/\(TransitionCatalog.all.count)",
-            valueLabel: "\(TransitionPrefs.enabledCount(disabledRaw: disabledTransitionsRaw)) of \(TransitionCatalog.all.count) on"
+            value: transitionsValue,
+            valueLabel: transitionsValue
         ) {
             showTransitions = true
         }
