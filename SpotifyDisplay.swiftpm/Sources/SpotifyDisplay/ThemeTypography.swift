@@ -60,7 +60,7 @@ enum BrandFonts {
     static let mono = "Geist Mono"
 
     static func register() {
-        for name in ["SpaceGrotesk", "Geist", "GeistMono"] {
+        for name in ["SpaceGrotesk", "Geist", "GeistMono", "ComicNeue-Bold", "Anton-Regular"] {
             let url = Bundle.main.url(forResource: name, withExtension: "ttf")
                 ?? Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts")
             guard let url else { continue }
