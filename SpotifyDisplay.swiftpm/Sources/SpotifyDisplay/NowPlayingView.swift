@@ -879,7 +879,7 @@ struct NowPlayingScreen: View {
                     stage(side: layoutNerd ? side : KeychainMetrics.screenSide(for: side))
                 }
                 .background(alignment: .center) {
-                    SideGlow(color: layoutNerd ? nil : ledGlow.color, rainbow: !layoutNerd && ledGlow.rainbow,
+                    SideGlow(color: layoutNerd ? nil : ledGlow.color, rainbow: !layoutNerd && ledGlow.rainbow, flashes: glowFlashes,
                              side: KeychainMetrics.caseWidth(for: side))
                 }
             } else {
@@ -894,7 +894,7 @@ struct NowPlayingScreen: View {
                     stage(side: side)
                 }
                 .background(alignment: .center) {
-                    SideGlow(color: ledGlow.color, rainbow: ledGlow.rainbow, side: side)
+                    SideGlow(color: ledGlow.color, rainbow: ledGlow.rainbow, flashes: glowFlashes, side: side)
                 }
                 // Crayon: the cover is stuck on a little crooked, like a photo on a page.
                 .rotationEffect(.degrees(layoutNerd ? 0 : theme.artTilt))
@@ -945,6 +945,11 @@ struct NowPlayingScreen: View {
     /// should basically always be mimicking the status LED on the board"): blue while looking for the
     /// phone, the loading colour while a cover comes, green when it lands or nothing plays, then the song
     /// light (cover colour, one colour, slow rainbow, or nothing). Dark when the light is off.
+    /// Searching for the phone: the box's light flashes blue, so the glow flashes with it.
+    private var glowFlashes: Bool {
+        bleManager.statusLedLevel > 0 && !bleManager.isConnected
+    }
+
     private var ledGlow: (color: Color?, rainbow: Bool) {
         if bleManager.statusLedLevel == 0 { return (nil, false) }
         if !bleManager.isConnected { return (Color(hex: 0x0A84FF), false) }
@@ -2275,6 +2280,8 @@ struct SideGlow: View {
     let color: Color?
     /// The box's slow rainbow: one colour wheel every 8 s, like the board.
     var rainbow = false
+    /// The box is searching: its light flashes on and off every 0.5 s, so the glow does too.
+    var flashes = false
     let side: CGFloat
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2285,6 +2292,11 @@ struct SideGlow: View {
                 TimelineView(.periodic(from: .now, by: reduceMotion ? 1 : 1.0 / 20)) { context in
                     let t = context.date.timeIntervalSinceReferenceDate
                     bars(Color(hue: (t / 8).truncatingRemainder(dividingBy: 1), saturation: 1, brightness: 1))
+                }
+            } else if flashes && !reduceMotion {
+                TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                    let on = Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
+                    bars((color ?? .clear).opacity(on ? 1 : 0))
                 }
             } else {
                 bars(color ?? .clear)
