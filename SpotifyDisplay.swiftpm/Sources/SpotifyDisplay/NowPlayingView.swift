@@ -406,6 +406,7 @@ struct NowPlayingScreen: View {
                 isDark: isDarkTheme,
                 onToggleDark: toggleDark
             ),
+            sending: bleManager.isTransferring,
             onOpen: onOpen
         )
     }
@@ -722,6 +723,7 @@ struct NowPlayingScreen: View {
                     }
                     stage(side: side)
                 }
+                .background(alignment: .center) { SideGlow(color: glowColor, side: side) }
                 // Crayon: the cover is stuck on a little crooked, like a photo on a page.
                 .rotationEffect(.degrees(layoutNerd ? 0 : theme.artTilt))
             }
@@ -736,6 +738,20 @@ struct NowPlayingScreen: View {
                 : (canReshow ? (bleManager.lastPictureIsGIF ? "Double-tap to show your last GIF on the display" : "Double-tap to show your last photo on the display") : "")
         )
         .accessibilityAction { coverTapped() }
+    }
+
+    /// The glow mirrors the box's status light right now: blue checking, the loading/new colour while
+    /// sending, green when it lands; nothing when the light is dark. Never shown as a code.
+    private var glowColor: Color? {
+        if case .finished = stripRun { return StripColors.done(theme) }
+        if case .ended = stripRun, stripFailed { return StripColors.error(theme) }
+        switch bleManager.boardLight {
+        case .off: return nil
+        case .cache: return StripColors.check(theme)
+        case .new, .ahead:
+            return bleManager.lightStyle == .consumer
+                ? StripColors.loading(bleManager.loadingColour, theme) : StripColors.fresh(theme)
+        }
     }
 
     /// The front card: the cover as the keychain shows it, playing the board's transitions.
@@ -1069,6 +1085,8 @@ struct StatusHeader: View {
     var onPhotos: (() -> Void)? = nil
     /// Nerd-mode icon; nil hides it (signed-out screen).
     var extras: HeaderExtras? = nil
+    /// A cover is on its way to the box (the chip says SENDING in blue).
+    var sending = false
     let onOpen: (Panel) -> Void
 
     @Environment(\.theme) private var theme
@@ -1080,8 +1098,8 @@ struct StatusHeader: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            StatusDot(on: spotifyOn, name: "Spotify", color: theme.spotify, showsName: showsNames)
-            StatusDot(on: displayOn, name: "Display", color: theme.display, showsName: showsNames)
+            BrandMark()
+            StatusChip(spotifyOn: spotifyOn, displayOn: displayOn, sending: sending)
             Spacer(minLength: 4)
             HStack(spacing: 0) {
                 if let extras {
@@ -1178,6 +1196,62 @@ struct StatusHeader: View {
     /// their spoken labels either way.
     private var showsNames: Bool {
         !dynamicTypeSize.isAccessibilitySize
+    }
+}
+
+/// "the box" wordmark: a hollow square (the box, no front light) and the name.
+struct BrandMark: View {
+    @Environment(\.theme) private var theme
+    @ScaledMetric(relativeTo: .headline) private var mark: CGFloat = 17
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 3).stroke(theme.ink, lineWidth: 2)
+                RoundedRectangle(cornerRadius: 1).fill(theme.ink).frame(width: mark * 0.35, height: mark * 0.35)
+            }
+            .frame(width: mark, height: mark)
+            Text("the box")
+                .themeText(.sheetTitle)
+                .foregroundStyle(theme.ink)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("the box")
+    }
+}
+
+/// One status chip: green CONNECTED, blue SENDING, grey NO BOX / NO SPOTIFY. Colour only means status.
+struct StatusChip: View {
+    let spotifyOn: Bool
+    let displayOn: Bool
+    var sending = false
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var state: (text: String, color: Color) {
+        if !spotifyOn { return ("No Spotify", theme.inkFaint) }
+        if !displayOn { return ("No box", theme.inkFaint) }
+        if sending { return ("Sending", theme.display) }
+        return ("Connected", theme.spotify)
+    }
+
+    var body: some View {
+        let s = state
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 1).fill(s.color).frame(width: 6, height: 6)
+            Text(s.text)
+                .themeText(.statusLabel)
+                .foregroundStyle(theme.inkSoft)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 3).fill(theme.artSurface))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: s.text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(s.text)
     }
 }
 
@@ -1834,11 +1908,17 @@ struct PlaybackControls: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            // Play <-> pause swaps in the theme's motion too.
+            // Play <-> pause swaps in the theme's motion too. Play/pause sits on a filled square
+            // (Figma: white on night, black on day); skips stay bare.
+            let main = glyph == .play || glyph == .pause
             ThemedChange(key: "\(glyph.rawValue)") {
-                GlyphIcon(glyph: glyph, color: color, size: size)
+                GlyphIcon(glyph: glyph, color: main ? theme.onPrimary : color, size: main ? size * 0.8 : size)
             }
             .frame(width: max(minFrame, size + 16), height: max(minFrame, size + 16))
+            .background(
+                RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
+                    .fill(main ? theme.primaryFill : Color.clear)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())
@@ -1870,5 +1950,27 @@ struct NowPlayingFooter: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// Dim light on the left and right of the cover only (the box shows its light on its sides).
+struct SideGlow: View {
+    let color: Color?
+    let side: CGFloat
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let c = color ?? .clear
+        HStack(spacing: side * 0.7) {
+            Rectangle().fill(c)
+            Rectangle().fill(c)
+        }
+        .frame(width: side * 0.95, height: side * 0.8)
+        .blur(radius: side * 0.09)
+        .opacity(color == nil ? 0 : (theme.colorScheme == .dark ? 0.35 : 0.22))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: color)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
