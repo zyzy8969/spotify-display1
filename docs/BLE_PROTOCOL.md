@@ -12,7 +12,7 @@ Additive, no reply.
 - Night: background `#0E0E0C`, white text. Day: background `#FFFFFF`, text `#111111`. Only the board's own
   screens (boot, "open the app" / SEARCHING, "play music" / CONNECTED, no SD card) change; covers and GIFs never do.
   Firmware look only (no wire change, 2026-12-04): the logo's small inner square is blue `#0A84FF` on SEARCHING and
-  Spotify green `#1DB954` on CONNECTED (status LED too); at power-on it sweeps one rainbow (~2.5 s) in step with the status LED.
+  Spotify green `#1DB954` on CONNECTED (status LED too); at power-on the logo, its inner square and "the box" sweep one slow rainbow (3 s) in step with the status LED.
 - The board keeps the theme in NVS (survives power-off), default night, and redraws the board screen at once if
   one is up (never over a cover or a GIF).
 - **`CAPS:daynight`** on Message, in the stats reply right after `CAPS:l2cap:<psm>`: send the write only after it.
@@ -286,7 +286,7 @@ style.
   `style` and `colour` in NVS (namespace `lights`), so its power-on light follows the last choice. Send the
   3-byte form only to boards that announced `CAPS:lights`: older firmware drops it, level included.
 - **`CAPS:lights`** — sent on every stats request after `CAPS:newsong`.
-- Consumer lights (firmware behaviour, no further wire change): one rainbow (~2.5 s) at power-on; blue
+- Consumer lights (firmware behaviour, no further wire change): one slow rainbow (3 s) at power-on; blue
   flashing (on/off, 1 s, with the waiting screen's squares) whenever no phone is connected, at power-on and after a connection is lost (both light
   styles; was white breathing / an amber blink until 2026-12-04); green (1.6 s: rise, hold, fade) on connect,
   in both styles (was a 1 s rainbow sweep); a pulse (1.6 s) in the loading colour from a cache

@@ -1864,11 +1864,24 @@ static void bootLogoInnerFill(uint16_t color) {
     gfx->fillRect(ix, iy, is, is, color);
 }
 
+// Boot screen only: the logo's outline, its inner square and "the box" redrawn in one colour, over the
+// same pixels (no clear, so no flicker).
+static void bootScreenTint(uint16_t color) {
+    const int16_t top = bootLogoTop();
+    boxOutline((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, top, BOOT_LOGO_SIDE, BOOT_LOGO_SIDE >= 56 ? 6 : 4, color);
+    bootLogoInnerFill(color);
+    boxTextCentred("the box", top + BOOT_LOGO_SIDE + 22, 3, 0, color);
+}
+
 // Searching flash (owner, 2026-12-04: "for bluetooth searching should flash blue everything"): the status
 // LED and the waiting screen's two blue squares (the logo's inner square and the SEARCHING marker) go on
 // and off together, half a period each.
 #define SEARCH_FLASH_MS 1000
-static bool searchFlashOn(unsigned long now) { return (now % SEARCH_FLASH_MS) < SEARCH_FLASH_MS / 2; }
+static unsigned long searchFlashStart = 0;  // set when the waiting screen is drawn: its squares start "on"
+static int8_t searchFlashShown = -1;        // what the squares show now: 1 blue, 0 background, -1 unknown
+static bool searchFlashOn(unsigned long now) {
+    return ((now - searchFlashStart) % SEARCH_FLASH_MS) < SEARCH_FLASH_MS / 2;
+}
 
 // Same layout as boxStatusScreen(): repaint only the logo's inner square and the status marker.
 static void waitingScreenSquares(uint16_t color) {
@@ -1887,11 +1900,10 @@ static void waitingScreenSquares(uint16_t color) {
 
 // Called from loop(): flashes the squares while the waiting screen is up (only on a change of phase).
 static void waitingScreenFlashStep() {
-    static int8_t shown = -1;
-    if (boardScreen != BOARD_SCREEN_WAITING || panelShowsImage) { shown = -1; return; }
+    if (boardScreen != BOARD_SCREEN_WAITING || panelShowsImage) { searchFlashShown = -1; return; }
     const bool on = searchFlashOn(millis());
-    if (shown == (on ? 1 : 0)) return;
-    shown = on ? 1 : 0;
+    if (searchFlashShown == (on ? 1 : 0)) return;
+    searchFlashShown = on ? 1 : 0;
     waitingScreenSquares(on ? BOX_BLUE : boxBg());
 }
 
@@ -1899,6 +1911,9 @@ static void waitingScreenFlashStep() {
 void showWaitingScreen() {
     boardScreen = BOARD_SCREEN_WAITING;
     boxStatusScreen("open the app", "SEARCHING", BOX_BLUE, false);
+    // Both squares were just drawn blue: the flash (and the LED's, which reads the same clock) starts "on".
+    searchFlashStart = millis();
+    searchFlashShown = 1;
 }
 
 // Connected, nothing played yet.
@@ -2249,7 +2264,7 @@ void setup() {
   setupBLE();
 
   // Boot: "the box" logo and wordmark; the logo's inner square and the status LED sweep one rainbow
-  // together (BOOT_RAINBOW_MS, owner 2026-12-04: "0.5-1 seconds", then "2-3 s"). Replaces the old fixed 1 s hold.
+  // together (BOOT_RAINBOW_MS, owner 2026-12-04: "0.5-1 seconds", then 3 s, whole screen). Replaces the old fixed 1 s hold.
   showBootScreen();
   bootRainbow();
 
@@ -2747,7 +2762,7 @@ void clearCacheDirectory() {
 // the NimBLE host task stack. Callbacks only set flags / counters that loop() already reads.
 // Two styles (BLE_PROTOCOL 1.19, picked in the app, saved in NVS):
 // CONSUMER (default, 2026-11-23):
-//   powered on                         -> one rainbow (2.5 s) with the boot logo's inner square
+//   powered on                         -> one slow rainbow (3 s) on the whole boot screen (logo's inner square
 //   no phone (searching, either style) -> blue flashing, 1 s, with the screen's squares (owner, 2026-12-04)
 //   phone connected (either style)     -> green (1.6 s: rise, hold, fade), then off / the song light
 //   a cover is coming (miss reply, or  -> pulse (1.6 s) in the loading colour (default blue), through
@@ -2816,7 +2831,7 @@ static const uint32_t LED_LOAD_RGB[LED_LOAD_COLOURS] = {
 #define LED_RGB_WHITE  0xFFFFFF
 #define LED_SEARCH_BREATH_MS 2500   // searching for the phone: slow blue breathing (both styles)
 #define LED_CONNECTED_MS 1600       // phone connected: green rises, holds, fades (both styles)
-#define BOOT_RAINBOW_MS 2500        // power-on: one hue turn on the LED and the logo's inner square
+#define BOOT_RAINBOW_MS 3000        // power-on: one hue turn on the LED and the logo's inner square
 static bool ledWasReceiving = false;   // consumer: last ledPoll saw a frame arriving  // consumer: amber blink only after a phone has connected once
 static inline bool ledConsumer() { return ledStyle == LED_STYLE_CONSUMER; }
 static LedMode ledMode = LED_OFF;
@@ -2924,8 +2939,8 @@ static void bootRainbow() {
     const uint32_t rgb = ledHue(t * 1536 / BOOT_RAINBOW_MS);
     ledShow(rgb, 255);
     const uint16_t c565 = (uint16_t)((((rgb >> 16) & 0xF8) << 8) | (((rgb >> 8) & 0xFC) << 3) | ((rgb & 0xFF) >> 3));
-    bootLogoInnerFill(c565);
-    delay(16);
+    bootScreenTint(c565);  // logo, inner square and wordmark all in the rainbow's colour
+    delay(24);
   }
   ledWriteRaw(0, 0, 0);  // loop() takes over (blue searching light) right after
 }
