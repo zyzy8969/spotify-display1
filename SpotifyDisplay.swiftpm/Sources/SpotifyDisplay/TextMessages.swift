@@ -22,7 +22,8 @@ struct TextMessageEntry: Codable, Identifiable, Equatable {
 /// Fonts for a message (owner, 2026-12-04: "times new roman, serif, arial, helvetica the basics, comic sans,
 /// and the apps font ... impact the meme font"). iOS ships all of these except Comic Sans and Impact, which
 /// are Microsoft's and may not be bundled. Comic and Meme use the open (OFL) lookalikes Comic Neue and
-/// Anton when bundled in Resources/Fonts, else Chalkboard SE and Futura Condensed ExtraBold.
+/// Anton (bundled in Resources/Fonts with their licences since 2026-12-04; Chalkboard SE and Futura
+/// Condensed ExtraBold if a file goes missing).
 enum TextFace: String, Codable, CaseIterable, Identifiable {
     case app, helvetica, arial, times, serif, comic, meme
     var id: String { rawValue }
