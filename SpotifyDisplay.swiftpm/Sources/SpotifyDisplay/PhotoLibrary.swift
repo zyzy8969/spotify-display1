@@ -215,18 +215,21 @@ struct PhotoLibraryView: View {
                 // the slow part of loading one; ImageIO reads HEIC directly.
                 PhotosPicker(selection: $pickedItems, maxSelectionCount: 30, selectionBehavior: .ordered,
                              matching: .images, preferredItemEncoding: .current) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text("Add from your photos")
+                    HStack(spacing: 10) {
+                        Text("+  Add from your photos")
                             .themeText(.row)
-                        Text("one or more")
-                            .themeText(.statCaption)
+                            .foregroundStyle(theme.ink)
+                        Spacer(minLength: 8)
+                        Text("One or more")
+                            .themeText(.eyebrow)
+                            .foregroundStyle(theme.inkFaint)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(theme.inkFaint)
                     }
-                    .foregroundStyle(theme.ink)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(theme.ringOff, lineWidth: 1))
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
                     .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Add photos from your photo library")
@@ -254,7 +257,7 @@ struct PhotoLibraryView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(selecting ? "\(selected.count) selected"
-                             : library.items.isEmpty ? "Saved" : "\(library.items.count) photos \u{00B7} \(library.items.filter(\.isFavorite).count) starred")
+                             : library.items.isEmpty ? "Saved" : "Saved \u{00B7} \(library.items.count)")
                         Spacer(minLength: 8)
                         if !library.items.isEmpty {
                             Button {
@@ -290,12 +293,9 @@ struct PhotoLibraryView: View {
                         .padding(.vertical, 6)
                         .transition(.opacity)
                     }
-                    Text(library.items.isEmpty
-                         ? "Photos you show on the keychain are saved here, so you can show them again."
-                         : "Tap one to show it again. Once shown, they are on the keychain's card, so they appear in about a second; greyed ones were added together and haven't been shown yet. Touch and hold to star one or remove it from this list. With Start-up picture on in Settings, a starred photo shows when the keychain connects and nothing is playing.")
-                        .themeText(.footnote)
-                        .foregroundStyle(theme.inkSoft)
-                        .fixedSize(horizontal: false, vertical: true)
+                    BoxFootnote(text: library.items.isEmpty
+                         ? "Photos you show on your box are saved here, so you can show them again."
+                         : "Tap one to show it again. Touch and hold to star it for start-up or remove it. Grey ones haven't been on your box yet.")
                 }
 
                 LazyVGrid(columns: columns, spacing: 4) {
@@ -342,6 +342,7 @@ struct PhotoLibraryView: View {
             .padding(.horizontal, theme.margin + 4)
             .padding(.bottom, 32)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(theme.background.ignoresSafeArea())
         .alert("Delete \(selected.count) photo\(selected.count == 1 ? "" : "s")?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
@@ -413,14 +414,14 @@ private struct PhotoThumb: View {
                 // Added in bulk and never shown: not on the keychain's card yet.
                 if !item.isOnBoard { Color.gray.opacity(0.55) }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .clipShape(RoundedRectangle(cornerRadius: theme.artCornerRadius))
             .overlay(alignment: .topTrailing) {
                 if item.isFavorite {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.yellow)
-                        .padding(5)
-                        .background(Circle().fill(Color.black.opacity(0.45)))
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 20, height: 20)
+                        .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.72)))
                         .padding(5)
                         .accessibilityHidden(true)
                 }

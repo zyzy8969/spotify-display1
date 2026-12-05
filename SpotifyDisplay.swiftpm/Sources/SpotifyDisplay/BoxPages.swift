@@ -152,83 +152,110 @@ struct BoxFootnote: View {
 
 // MARK: - Status light (Figma 10)
 
-/// What the box's inner light does: its style (calm, developer or off) and brightness, what it shows
-/// while a song plays, and the colour it pulses while a cover loads. Every choice goes to the board
-/// at once (the same BLE calls as before the redesign; no protocol change).
+/// What the box's inner light does (owner, 2026-12-04: "remove developer, and lets rework the whole calm
+/// menu"; status light and loading colour are one page). On or off and how bright, a key of what each
+/// colour means, then what it shows while a song plays and while a cover loads. Every choice goes to the
+/// board at once (the same BLE calls as before; no protocol change). The developer lights are gone from
+/// the app: opening this page puts a box still set to them back on the calm lights.
 struct StatusLightPage: View {
     @ObservedObject var bleManager: BLEManager
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Light level (0...100 % of the board's safe maximum) to go back to when the style leaves Off.
+    /// Light level (0...100 % of the board's safe maximum) to go back to when it is switched on again.
     @AppStorage("statusLightLastPercent") private var lastPercent: Double = 100
     @State private var percent: Double = 100
     /// Which gradient stop the wheel edits.
     @State private var stop = 0
 
-    private enum Style: Hashable { case calm, developer, off }
     private enum Loading: Hashable { case one, gradient, rainbow }
 
+    private var isOn: Bool { bleManager.statusLedLevel > 0 }
+
     var body: some View {
-        BoxSubpage(title: "Status light") {
-            BoxSection(label: "Style", top: 18) {
-                BoxSegmented(selection: styleBinding,
-                             options: [(Style.calm, "Calm"), (Style.developer, "Developer"), (Style.off, "Off")])
-                BoxFootnote(text: styleHint)
-            }
-            if style != .off {
-                BoxSection(label: "Brightness") {
-                    slider
+        BoxSubpage(title: "Light") {
+            BoxSection(label: "Status light", top: 18) {
+                StatsPanel {
+                    Toggle(isOn: Binding(get: { isOn }, set: { on in
+                        if on {
+                            setPercent(max(5, lastPercent))
+                            bleManager.setLightStyle(.consumer)
+                        } else {
+                            if percent >= 1 { lastPercent = percent }
+                            setPercent(0)
+                        }
+                    })) {
+                        Text("On")
+                            .themeText(.row)
+                            .foregroundStyle(theme.ink)
+                    }
+                    .toggleStyle(ThemedToggleStyle())
+                    .padding(.leading, 16)
+                    .padding(.trailing, 10)
+                    .frame(minHeight: 54)
+                    if isOn {
+                        StatsPanelRule()
+                        slider
+                    }
                 }
             }
-            if style == .calm {
+            if isOn {
+                legend
                 songSection
                 loadingSection
             }
             firmwareNotes
                 .padding(.top, 14)
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: style)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isOn)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: bleManager.songLight)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: bleManager.loadingColour)
         .onAppear {
             percent = (Double(bleManager.statusLedLevel) / 255 * 100).rounded()
             if percent >= 1 { lastPercent = percent }
+            if bleManager.lightStyle == .developer { bleManager.setLightStyle(.consumer) }
             // While this page is open the board keeps pulsing the loading colour (BLE_PROTOCOL 1.21).
             bleManager.setLightPreview(true)
         }
         .onDisappear { bleManager.setLightPreview(false) }
     }
 
-    // MARK: Style
-
-    private var style: Style {
-        if bleManager.statusLedLevel == 0 { return .off }
-        return bleManager.lightStyle == .developer ? .developer : .calm
-    }
-
-    private var styleBinding: Binding<Style> {
-        Binding(get: { style }, set: { newValue in
-            switch newValue {
-            case .off:
-                if percent >= 1 { lastPercent = percent }
-                setPercent(0)
-            case .calm, .developer:
-                if bleManager.statusLedLevel == 0 { setPercent(max(5, lastPercent)) }
-                bleManager.setLightStyle(newValue == .developer ? .developer : .consumer)
+    /// What the colours mean, in the order they happen.
+    private var legend: some View {
+        BoxSection(label: "What it shows") {
+            StatsPanel {
+                legendRow(Color(hex: 0x0A84FF), "Looking for your phone")
+                StatsPanelRule()
+                legendRow(Color(hex: 0x34C759), "Connected")
+                StatsPanelRule()
+                legendRow(nil, "A cover on its way", detail: "your loading colour")
+                StatsPanelRule()
+                legendRow(nil, "Playing", detail: "your song light")
             }
-        })
+        }
     }
 
-    private var styleHint: String {
-        switch style {
-        case .calm:
-            return "Breathes white while it looks for your phone. Pulses your loading colour while a cover is on its way, then green once it's on."
-        case .developer:
-            return "A colour per song: blue from the card, orange sent new, blue and orange flashes saved ahead, green drawn, red an error."
-        case .off:
-            return "The light stays dark."
+    private func legendRow(_ colour: Color?, _ title: String, detail: String? = nil) -> some View {
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(colour ?? Color.clear)
+                .overlay(RoundedRectangle(cornerRadius: 2).stroke(colour == nil ? theme.rule : Color.clear,
+                                                                  style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                .frame(width: 14, height: 14)
+                .accessibilityHidden(true)
+            Text(title)
+                .themeText(.row)
+                .foregroundStyle(theme.ink)
+            Spacer(minLength: 8)
+            if let detail {
+                Text(detail)
+                    .themeText(.rowValue)
+                    .foregroundStyle(theme.inkFaint)
+            }
         }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
+        .accessibilityElement(children: .combine)
     }
 
     private func setPercent(_ value: Double) {
@@ -253,7 +280,6 @@ struct StatusLightPage: View {
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 50)
-        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
     }
 
     // MARK: During a song
@@ -263,7 +289,7 @@ struct StatusLightPage: View {
     }
 
     private var songSection: some View {
-        BoxSection(label: "During a song") {
+        BoxSection(label: "While a song plays") {
             StatsPanel {
                 ForEach(songChoices.indices, id: \.self) { index in
                     let choice = songChoices[index]
@@ -312,8 +338,8 @@ struct StatusLightPage: View {
 
     private var loadingLabel: String {
         loading == .gradient
-            ? "Loading colour · \(bleManager.gradientHexes.count) of \(LoadingColour.gradientMax)"
-            : "Loading colour"
+            ? "While a cover loads · \(bleManager.gradientHexes.count) of \(LoadingColour.gradientMax)"
+            : "While a cover loads"
     }
 
     private var loadingSection: some View {
@@ -434,7 +460,7 @@ struct StatusLightPage: View {
         if bleManager.isConnected && !bleManager.boardSupportsStatusLed {
             BoxFootnote(text: "Your box's firmware has no light control yet. Update your box.")
         } else if bleManager.isConnected && !bleManager.boardSupportsLights {
-            BoxFootnote(text: "Your box's firmware only knows the developer lights. Update your box for the calm lights and loading colour.")
+            BoxFootnote(text: "Your box's firmware is too old for these lights. Update your box.")
         }
     }
 }

@@ -710,8 +710,23 @@ final class TransitionPreviewStore: ObservableObject {
             }
             self.lastCurrentFrame = a
             // Same picture both sides (next song is on the same album): a transition would show
-            // nothing, so B goes back to its sample.
+            // nothing, so B is looked for again below.
             if let a, let bb = b, a == bb { b = nil }
+            // Owner, 2026-12-04: "the transitions arent loading images a and b". With no current or no
+            // next cover (nothing playing, no queue, or the queue can't be read), use covers the box
+            // showed recently (`ShownCovers` thumbnails) before falling back to the A/B samples.
+            if a == nil || b == nil {
+                var used = [a, b].compactMap { $0 }
+                for entry in ShownCovers.shared.entries.prefix(8) where a == nil || b == nil {
+                    guard let thumb = ShownCovers.shared.thumbnail(for: entry.id),
+                          let jpeg = thumb.jpegData(compressionQuality: 0.9),
+                          let frame = await Self.frame(fromJPEG: jpeg),
+                          !used.contains(frame) else { continue }
+                    guard gen == self.refreshGen else { return }
+                    if a == nil { a = frame } else { b = frame }
+                    used.append(frame)
+                }
+            }
             self.setCovers(a: a, b: b)
         }
     }

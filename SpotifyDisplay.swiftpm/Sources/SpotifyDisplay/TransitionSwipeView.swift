@@ -209,7 +209,13 @@ struct TransitionSwipeView: View {
                 .accessibilityAction(named: "Keep on") { decide(liked: true) }
                 .accessibilityAction(named: "Switch off") { decide(liked: false) }
             HStack(spacing: 8) {
-                if live { speedPicker }
+                if live {
+                    // No picking (owner, 2026-12-04): each loop plays at the next speed, labelled.
+                    Text("Plays at every speed in turn")
+                        .themeText(.eyebrow)
+                        .foregroundStyle(theme.inkFaint)
+                        .accessibilityHidden(true)
+                }
                 Spacer(minLength: 0)
                 Text(wasOn ? "On now" : "Off now")
                     .themeText(.eyebrow)
@@ -232,7 +238,7 @@ struct TransitionSwipeView: View {
             Group {
                 if live {
                     LoopingTransitionPreview(id: info.id, duration: info.duration,
-                                             speeds: selectedSpeeds, showsSpeed: true)
+                                             speeds: previewSpeeds.map(\.value), showsSpeed: true)
                 } else {
                     SampleCover(variant: 0)
                 }

@@ -37,8 +37,11 @@ struct TransitionPickerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                filterControl(enabled: enabled)
+                // Speed first (owner, 2026-12-04: "speed should be on the top").
+                speedSection
                     .padding(.top, 14)
+                filterControl(enabled: enabled)
+                    .padding(.top, 22)
                 searchField
                     .padding(.top, 10)
                 if !bleManager.boardSupportsTransitionMask && bleManager.isConnected {
@@ -50,8 +53,6 @@ struct TransitionPickerView: View {
                 }
                 grid(enabled: enabled)
                     .padding(.top, 14)
-                speedSection
-                    .padding(.top, 22)
                 swipeLink
                     .padding(.top, 14)
                 moreSection
@@ -93,7 +94,7 @@ struct TransitionPickerView: View {
     /// "Transition" on the left, "Done" on the right (Figma).
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text("Transition")
+            Text("Transitions")
                 .themeText(.sheetTitle)
                 .foregroundStyle(theme.ink)
                 .accessibilityAddTraits(.isHeader)
@@ -126,10 +127,10 @@ struct TransitionPickerView: View {
             options: [
                 (Filter.on, "On \u{00B7} \(enabled)"),
                 (Filter.all, "All \(TransitionCatalog.all.count)"),
-                (Filter.shuffle, "Shuffle"),
+                (Filter.shuffle, "One by one"),
             ]
         )
-        .accessibilityHint("Shuffle opens every transition one card at a time, to keep or switch off")
+        .accessibilityHint("One by one shows every transition on its own card, to keep or switch off")
     }
 
     // MARK: - Search

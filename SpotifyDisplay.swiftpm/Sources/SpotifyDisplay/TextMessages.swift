@@ -15,6 +15,8 @@ struct TextMessageEntry: Codable, Identifiable, Equatable {
     var font: TextFace? = nil
     /// Words colour; nil = black or white, whichever reads better on `paper`.
     var ink: UInt32? = nil
+    /// Letter size in panel pixels; nil = the biggest that fits.
+    var size: Double? = nil
 
     var face: TextFace { font ?? .app }
 }
@@ -89,9 +91,9 @@ final class TextMessageStore: ObservableObject {
     }
 
     /// Newest first; the same message again moves to the top instead of being listed twice.
-    func add(text: String, paper: UInt32, face: TextFace, ink: UInt32?) {
-        entries.removeAll { $0.text == text && $0.paper == paper && $0.face == face && $0.ink == ink }
-        entries.insert(TextMessageEntry(text: text, paper: paper, font: face, ink: ink), at: 0)
+    func add(text: String, paper: UInt32, face: TextFace, ink: UInt32?, size: Double?) {
+        entries.removeAll { $0.text == text && $0.paper == paper && $0.face == face && $0.ink == ink && $0.size == size }
+        entries.insert(TextMessageEntry(text: text, paper: paper, font: face, ink: ink, size: size), at: 0)
         if entries.count > Self.maxKept { entries.removeLast(entries.count - Self.maxKept) }
         save()
     }
@@ -177,8 +179,16 @@ enum TextRenderer {
     }
 
     /// The picture the box shows (scale 1 = 240 px), or bigger for a crisp preview.
+    /// Letter size actually drawn: the chosen one (never below `minPoint`), made smaller only if the
+    /// message would not fit the square at it; nil = the biggest that fits.
+    static func pointSize(_ words: String, face: TextFace, size: CGFloat?) -> CGFloat {
+        let fit = fittingSize(words, face: face)
+        guard let size else { return fit }
+        return min(max(minPoint, size), fit)
+    }
+
     static func image(_ text: String, paper: UInt32, ink: UInt32? = nil, face: TextFace = .app,
-                      scale: CGFloat = 1) -> UIImage {
+                      size: CGFloat? = nil, scale: CGFloat = 1) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -187,7 +197,7 @@ enum TextRenderer {
             ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
             let words = trimmed(text)
             guard !words.isEmpty else { return }
-            let s = attributed(words, size: fittingSize(words, face: face),
+            let s = attributed(words, size: pointSize(words, face: face, size: size),
                                ink: resolvedInk(ink, paper: paper, face: face), face: face)
             let box = side - inset * 2
             let r = s.boundingRect(with: CGSize(width: box, height: .greatestFiniteMagnitude),
@@ -197,12 +207,12 @@ enum TextRenderer {
         }
     }
 
-    static func boxJPEG(_ text: String, paper: UInt32, ink: UInt32?, face: TextFace) -> Data? {
-        image(text, paper: paper, ink: ink, face: face).jpegData(compressionQuality: 0.95)
+    static func boxJPEG(_ text: String, paper: UInt32, ink: UInt32?, face: TextFace, size: CGFloat?) -> Data? {
+        image(text, paper: paper, ink: ink, face: face, size: size).jpegData(compressionQuality: 0.95)
     }
 
     static func boxJPEG(_ entry: TextMessageEntry) -> Data? {
-        boxJPEG(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face)
+        boxJPEG(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face, size: entry.size.map { CGFloat($0) })
     }
 }
 
@@ -218,6 +228,8 @@ struct TextPageContent: View {
     @State private var face = TextFace.app
     /// nil = automatic black or white.
     @State private var ink: UInt32?
+    /// Letter size on the box (panel pixels); nil = Auto, the biggest that fits.
+    @State private var size: Double?
     @FocusState private var editing: Bool
 
     private var words: String { TextRenderer.trimmed(text) }
@@ -252,17 +264,32 @@ struct TextPageContent: View {
                     let clamped = TextRenderer.clamp(newValue)
                     if clamped != newValue { text = clamped }
                 }
-                Text("\(text.count) / \(TextRenderer.maxCharacters) · " + (
-                    text.count >= TextRenderer.maxCharacters ? "limit reached"
-                        : lineCount >= TextRenderer.maxLines ? "\(TextRenderer.maxLines) lines at most"
-                        : "bigger when shorter"))
-                    .themeText(.eyebrow)
-                    .monospacedDigit()
-                    .foregroundStyle(text.count >= TextRenderer.maxCharacters ? theme.destructive : theme.inkFaint)
+                HStack {
+                    Text("\(text.count) / \(TextRenderer.maxCharacters) · " + (
+                        text.count >= TextRenderer.maxCharacters ? "limit reached"
+                            : lineCount >= TextRenderer.maxLines ? "\(TextRenderer.maxLines) lines at most"
+                            : size == nil ? "bigger when shorter" : "your size"))
+                        .themeText(.eyebrow)
+                        .monospacedDigit()
+                        .foregroundStyle(text.count >= TextRenderer.maxCharacters ? theme.destructive : theme.inkFaint)
+                    Spacer(minLength: 8)
+                    if editing {
+                        Button { editing = false } label: {
+                            Text("Done")
+                                .themeText(.rowValue)
+                                .foregroundStyle(theme.ink)
+                                .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Closes the keyboard")
+                    }
+                }
             }
 
             // The exact picture the box gets, shown larger.
-            Image(uiImage: TextRenderer.image(text, paper: paper, ink: ink, face: face, scale: 3))
+            Image(uiImage: TextRenderer.image(text, paper: paper, ink: ink, face: face,
+                                              size: size.map { CGFloat($0) }, scale: 3))
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(1, contentMode: .fit)
@@ -271,6 +298,42 @@ struct TextPageContent: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 18)
                 .accessibilityLabel(words.isEmpty ? "Empty preview" : "Preview: \(words)")
+                .onTapGesture { editing = false }
+
+            BoxSection(label: "Size") {
+                HStack(spacing: 12) {
+                    Button { size = nil } label: {
+                        Text("Auto")
+                            .themeText(.eyebrow)
+                            .foregroundStyle(size == nil ? theme.onPrimary : theme.ink)
+                            .frame(width: 52, height: 32)
+                            .background(RoundedRectangle(cornerRadius: 2).fill(size == nil ? theme.primaryFill : Color.clear))
+                            .overlay(RoundedRectangle(cornerRadius: 2).stroke(size == nil ? Color.clear : theme.rule, lineWidth: 1))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Automatic size")
+                    .accessibilityAddTraits(size == nil ? .isSelected : [])
+                    Text("A")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.inkFaint)
+                        .accessibilityHidden(true)
+                    Slider(value: Binding(
+                        get: { size ?? Double(TextRenderer.pointSize(words, face: face, size: nil)) },
+                        set: { size = $0.rounded() }
+                    ), in: Double(TextRenderer.minPoint)...Double(TextRenderer.maxPoint))
+                    .tint(theme.sliderTint)
+                    .accessibilityLabel("Letter size")
+                    Text("A")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(theme.inkFaint)
+                        .accessibilityHidden(true)
+                }
+                if let size, !words.isEmpty,
+                   TextRenderer.pointSize(words, face: face, size: CGFloat(size)) < CGFloat(size) {
+                    BoxFootnote(text: "Made smaller so the whole message fits.")
+                }
+            }
 
             BoxSection(label: "Font") {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -317,9 +380,10 @@ struct TextPageContent: View {
 
             Button {
                 guard !words.isEmpty,
-                      let jpeg = TextRenderer.boxJPEG(words, paper: paper, ink: ink, face: face) else { return }
+                      let jpeg = TextRenderer.boxJPEG(words, paper: paper, ink: ink, face: face,
+                                                      size: size.map { CGFloat($0) }) else { return }
                 editing = false
-                store.add(text: words, paper: paper, face: face, ink: ink)
+                store.add(text: words, paper: paper, face: face, ink: ink, size: size)
                 onShow(jpeg)
             } label: {
                 Text("Show on box")
@@ -388,12 +452,13 @@ struct TextPageContent: View {
     private func recentRow(_ entry: TextMessageEntry) -> some View {
         Button {
             if let jpeg = TextRenderer.boxJPEG(entry) {
-                store.add(text: entry.text, paper: entry.paper, face: entry.face, ink: entry.ink)
+                store.add(text: entry.text, paper: entry.paper, face: entry.face, ink: entry.ink, size: entry.size)
                 onShow(jpeg)
             }
         } label: {
             HStack(spacing: 12) {
-                Image(uiImage: TextRenderer.image(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face, scale: 0.25))
+                Image(uiImage: TextRenderer.image(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face,
+                                          size: entry.size.map { CGFloat($0) }, scale: 0.25))
                     .resizable()
                     .frame(width: 40, height: 40)
                     .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
@@ -415,7 +480,7 @@ struct TextPageContent: View {
         .buttonStyle(ThemedPressStyle())
         .accessibilityLabel("Show again: \(entry.text)")
         .contextMenu {
-            Button { text = entry.text; paper = entry.paper; face = entry.face; ink = entry.ink } label: {
+            Button { text = entry.text; paper = entry.paper; face = entry.face; ink = entry.ink; size = entry.size } label: {
                 Label("Edit", systemImage: "pencil")
             }
             Button(role: .destructive) { store.remove(entry) } label: { Label("Delete", systemImage: "trash") }

@@ -1793,12 +1793,21 @@ static void boxOutline(int16_t x, int16_t y, int16_t side, int16_t stroke, uint1
     gfx->fillRect(x + side - stroke, y, stroke, side, color);
 }
 
-// The logo mark, top-left at (x, y).
-static void boxLogoMark(int16_t x, int16_t y, int16_t side) {
+// The logo mark's small inner square for a mark of side `side` at (x, y): its top-left and side.
+static void boxLogoInner(int16_t x, int16_t y, int16_t side, int16_t* ix, int16_t* iy, int16_t* is) {
+    *is = side / 4;
+    *ix = x + (side - *is) / 2;
+    *iy = y + (side - *is) / 2;
+}
+
+// The logo mark, top-left at (x, y). The inner square is `innerColor` (owner, 2026-12-04: blue while
+// searching, green once connected; the logo colour on the boot screen, where it sweeps a rainbow).
+static void boxLogoMark(int16_t x, int16_t y, int16_t side, uint16_t innerColor) {
     const int16_t stroke = side >= 56 ? 6 : 4;
-    const int16_t inner = side / 4;
+    int16_t ix, iy, is;
+    boxLogoInner(x, y, side, &ix, &iy, &is);
     boxOutline(x, y, side, stroke, boxLogo());
-    gfx->fillRect(x + (side - inner) / 2, y + (side - inner) / 2, inner, inner, boxLogo());
+    gfx->fillRect(ix, iy, is, is, innerColor);
 }
 
 // Status line in spaced capitals with a coloured square marker in front, centred.
@@ -1824,7 +1833,7 @@ static void boxStatusScreen(const char* title, const char* caps, uint16_t marker
         gfx->fillRect(lx + side / 2 - 2, top + 10, 4, 15, BOX_RED);  // "!" bar
         gfx->fillRect(lx + side / 2 - 2, top + 29, 4, 4, BOX_RED);   // "!" dot
     } else {
-        boxLogoMark(lx, top, side);
+        boxLogoMark(lx, top, side, marker);  // inner square in the status colour
     }
     const int16_t ty = top + side + gap1;
     boxTextCentred(title, ty, titleSize, 0, boxFg());
@@ -1832,15 +1841,27 @@ static void boxStatusScreen(const char* title, const char* caps, uint16_t marker
 }
 
 // Power-on: the logo and the wordmark.
+#define BOOT_LOGO_SIDE 64
+static int16_t bootLogoTop() {
+    const int16_t gap = 22, textSize = 3;
+    const int16_t total = BOOT_LOGO_SIDE + gap + 7 * textSize;
+    return (DISPLAY_HEIGHT - total) / 2;
+}
+
 void showBootScreen() {
     panelShowsImage = false;
     boardScreen = BOARD_SCREEN_BOOT;
     fillScreenResynced(boxBg());
-    const int16_t side = 64, gap = 22, textSize = 3;
-    const int16_t total = side + gap + 7 * textSize;
-    const int16_t top = (DISPLAY_HEIGHT - total) / 2;
-    boxLogoMark((DISPLAY_WIDTH - side) / 2, top, side);
-    boxTextCentred("the box", top + side + gap, textSize, 0, boxLogo());
+    const int16_t top = bootLogoTop();
+    boxLogoMark((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, top, BOOT_LOGO_SIDE, boxLogo());
+    boxTextCentred("the box", top + BOOT_LOGO_SIDE + 22, 3, 0, boxLogo());
+}
+
+// Boot screen only: repaint just the logo's inner square (16x16), for the power-on rainbow.
+static void bootLogoInnerFill(uint16_t color) {
+    int16_t ix, iy, is;
+    boxLogoInner((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, bootLogoTop(), BOOT_LOGO_SIDE, &ix, &iy, &is);
+    gfx->fillRect(ix, iy, is, is, color);
 }
 
 // Not connected: waiting for the phone.
@@ -1876,6 +1897,8 @@ void resetToWaitingScreen() {
     showingStartupScreen = true;
     showWaitingScreen();
 }
+
+static void bootRainbow();  // power-on rainbow, defined with the status LED code below
 
 // ==================================================
 // BLUETOOTH LE SETUP FUNCTION
@@ -2194,9 +2217,10 @@ void setup() {
   // Start BLE first so the phone can find the board while the greeting plays.
   setupBLE();
 
-  // Boot: "the box" logo and wordmark for ~1 s.
+  // Boot: "the box" logo and wordmark; the logo's inner square and the status LED sweep one rainbow
+  // together (BOOT_RAINBOW_MS, owner 2026-12-04: "0.5-1 seconds"). Replaces the old fixed 1 s hold.
   showBootScreen();
-  delay(1000);
+  bootRainbow();
 
   // If the phone already connected during the boot screen, loop() draws the connected UI;
   // otherwise show the waiting screen.
@@ -2692,12 +2716,12 @@ void clearCacheDirectory() {
 // the NimBLE host task stack. Callbacks only set flags / counters that loop() already reads.
 // Two styles (BLE_PROTOCOL 1.19, picked in the app, saved in NVS):
 // CONSUMER (default, 2026-11-23):
-//   powered on, no phone yet           -> slow white breathing (2.5 s)
-//   phone connected                    -> one rainbow sweep (1 s), then off
+//   powered on                         -> one rainbow (0.8 s) with the boot logo's inner square
+//   no phone (searching, either style) -> slow blue breathing (2.5 s) (owner, 2026-12-04; was white / amber)
+//   phone connected (either style)     -> green (1.6 s: rise, hold, fade), then off / the song light
 //   a cover is coming (miss reply, or  -> pulse (1.6 s) in the loading colour (default blue), through
 //     a cache hit's TRANSITION_START)      the download and the transition, until DRAWN
 //   fully drawn (DRAWN)                -> one short green pulse (0.5 s): "confirmed" (owner, 2026-11-23)
-//   disconnected after a connection    -> slow amber blink (2 s) until the phone is back (then rainbow)
 //   error                              -> three red blinks
 //   low battery / charging             -> stubbed: the board has no charge-status pin, and the battery
 //                                         sense (GPIO6) is not read yet (owner, 2026-11-23)
@@ -2728,7 +2752,7 @@ void clearCacheDirectory() {
 #define LED_RGB_RED    0xFF0000
 
 enum LedMode : uint8_t { LED_OFF, LED_CACHE, LED_NEW, LED_BOTH, LED_WAITING, LED_TRANSFER, LED_DONE, LED_ERROR,
-                         LED_LOADING, LED_RAINBOW, LED_PREVIEW };  // the last three: consumer only
+                         LED_LOADING, LED_CONNECTED, LED_PREVIEW };  // LOADING / PREVIEW: consumer only
 #define LED_PREVIEW_MS 3200           // consumer: a new loading colour pulses twice so you can see it
 #define LED_PREVIEW_HOLD_MS 120000    // consumer: the colour picker's held preview gives up after this
 #define LED_IDLE_RAINBOW_MS 6000      // consumer, 1.22: one colour wheel while nothing is playing
@@ -2759,8 +2783,9 @@ static const uint32_t LED_LOAD_RGB[LED_LOAD_COLOURS] = {
 #define LED_LOAD_RAINBOW_MS 800   // rainbow loading colour: one full hue turn (quick: cached covers
                                   // draw in about a second). 1.25 red passes a second.
 #define LED_RGB_WHITE  0xFFFFFF
-#define LED_RGB_AMBER  0xFFA000
-static bool ledEverConnected = false;
+#define LED_SEARCH_BREATH_MS 2500   // searching for the phone: slow blue breathing (both styles)
+#define LED_CONNECTED_MS 1600       // phone connected: green rises, holds, fades (both styles)
+#define BOOT_RAINBOW_MS 800         // power-on: one hue turn on the LED and the logo's inner square
 static bool ledWasReceiving = false;   // consumer: last ledPoll saw a frame arriving  // consumer: amber blink only after a phone has connected once
 static inline bool ledConsumer() { return ledStyle == LED_STYLE_CONSUMER; }
 static LedMode ledMode = LED_OFF;
@@ -2851,14 +2876,34 @@ static bool ledSongTarget(unsigned long now, uint32_t* rgb) {
   }
 }
 
+// Searching for the phone (not connected): slow blue breathing, never fully dark. Both styles.
+static void ledSearching(unsigned long now) {
+  ledShow(LED_RGB_BLUE, 40 + ledWave(now, LED_SEARCH_BREATH_MS) * 215 / 255);
+}
+
+// Power-on (setup(), before loop() runs): one rainbow on the status LED and the boot logo's inner square,
+// in step, over BOOT_RAINBOW_MS. Only the 16x16 square is redrawn each step. BLE is already advertising.
+static void bootRainbow() {
+  const unsigned long start = millis();
+  for (;;) {
+    const unsigned long t = millis() - start;
+    if (t >= BOOT_RAINBOW_MS) break;
+    const uint32_t rgb = ledHue(t * 1536 / BOOT_RAINBOW_MS);
+    ledShow(rgb, 255);
+    const uint16_t c565 = (uint16_t)((((rgb >> 16) & 0xF8) << 8) | (((rgb >> 8) & 0xFC) << 3) | ((rgb & 0xFF) >> 3));
+    bootLogoInnerFill(c565);
+    delay(16);
+  }
+  ledWriteRaw(0, 0, 0);  // loop() takes over (blue searching light) right after
+}
+
 // Consumer style. Returns true when it drew the LED (false = the shared modes below, i.e. LED_ERROR).
 static bool ledUpdateConsumer(unsigned long t) {
   switch (ledMode) {
     case LED_OFF: {
       const unsigned long now = millis();
       if (!deviceConnected) {
-        if (ledEverConnected) ledShow(LED_RGB_AMBER, (now % 2000) < 700 ? 200 : 0);  // slow amber blink
-        else ledShow(LED_RGB_WHITE, 15 + ledWave(now, 2500) * 200 / 255);            // white breathing
+        ledSearching(now);  // owner, 2026-12-04: blue while searching (was white breathing / amber blink)
       } else if (animActive && ledSongMode == LED_SONG_ALBUM) {
         // A GIF is playing and the song light is "album colour": the LED follows each frame's colour
         // (worked out when the GIF arrived), gliding so fast GIFs don't flicker. Wins over the idle rainbow
@@ -2909,10 +2954,6 @@ static bool ledUpdateConsumer(unsigned long t) {
         ledShow(rgb, 255 - ledWave(t, 1600) * 191 / 255);
       }
       return true;
-    case LED_RAINBOW:
-      if (t >= 1000) { ledMode = LED_OFF; ledWriteRaw(0, 0, 0); return true; }
-      ledShow(ledHue(t * 1536 / 1000), 255);
-      return true;
     case LED_DONE: {
       // "Confirmed, on the board": green rises, then morphs straight into the song light's colour
       // (owner, 2026-12-04: "fade/transform into the next colour") instead of going dark first.
@@ -2956,10 +2997,20 @@ static void ledUpdate() {
   if (ledConsumer() && ledUpdateConsumer(t)) return;
   switch (ledMode) {
     case LED_OFF:
+      if (!deviceConnected) ledSearching(millis());  // blue while searching, as in the consumer style
+      else ledWriteRaw(0, 0, 0);
+      break;
     case LED_LOADING:
-    case LED_RAINBOW:
     case LED_PREVIEW:
       ledWriteRaw(0, 0, 0);
+      break;
+    case LED_CONNECTED:
+      // Owner, 2026-12-04: "when it connects it should go green". Rise 150 ms, hold, fade out by 1.6 s;
+      // then the idle / song light (consumer) or dark (developer) takes over.
+      if (t >= LED_CONNECTED_MS) { ledMode = LED_OFF; ledModeSince = millis(); ledWriteRaw(0, 0, 0); break; }
+      if (t < 150) ledShow(LED_RGB_GREEN, (uint16_t)(t * 255 / 150));
+      else if (t < 1100) ledShow(LED_RGB_GREEN, 255);
+      else ledShow(LED_RGB_GREEN, (uint16_t)(255 - (t - 1100) * 255 / (LED_CONNECTED_MS - 1100)));
       break;
     case LED_CACHE:
       ledShow(LED_RGB_BLUE, 255);  // solid while the SD lookup / cache-hit draw blocks loop()
@@ -3019,7 +3070,7 @@ static void ledSetMode(LedMode m) {
     // change between them keeps the pulse going (no restart).
     if (m == LED_CACHE || m == LED_NEW || m == LED_BOTH || m == LED_WAITING || m == LED_TRANSFER) m = LED_LOADING;
     if (m == LED_LOADING && ledMode == LED_LOADING) { ledUpdate(); return; }
-  } else if (m == LED_LOADING || m == LED_RAINBOW || m == LED_PREVIEW) {
+  } else if (m == LED_LOADING || m == LED_PREVIEW) {
     return;  // consumer-only effects
   }
   ledMode = m;
@@ -4134,9 +4185,8 @@ void loop() {
     disconnectsHandled = bleDisconnectCount;
     // Client just connected
     oldDeviceConnected = deviceConnected;
-    ledEverConnected = true;
     ledPreviewHold = false;
-    ledSetMode(LED_RAINBOW);  // consumer: one rainbow sweep (developer style ignores it)
+    ledSetMode(LED_CONNECTED);  // owner, 2026-12-04: green on connect, both styles (was a consumer rainbow)
     connIntervalFallbackSent = false;
 
     showingStartupScreen = false;

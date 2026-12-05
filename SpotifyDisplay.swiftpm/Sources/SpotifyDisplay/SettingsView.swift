@@ -91,23 +91,17 @@ struct SettingsView: View {
                                 .transition(.opacity)
                         }
                         StatsPanelRule()
-                        BoxButtonRow(row: BoxRow(title: "Transition", value: transitionsValue)) { showTransitions = true }
+                        // One row (owner, 2026-12-04): which ones and their speed are both set inside.
+                        BoxButtonRow(row: BoxRow(title: "Transitions", value: transitionsValue)) { showTransitions = true }
                         StatsPanelRule()
-                        BoxButtonRow(row: BoxRow(title: "Transition speed", value: speedValue)) { showTransitions = true }
+                        // The status light and loading colour are one page.
+                        BoxButtonRow(row: BoxRow(title: "Light", value: statusLightValue)) { path.append(.statusLight) }
                         StatsPanelRule()
                         toggleRow("Start-up picture", isOn: $startupPicture)
                     }
                 }
                 BoxFootnote(text: "Start-up picture: when your box connects and nothing is playing, it shows one of your starred photos or GIFs (Library: touch and hold one to star it).")
                     .padding(.top, 8)
-
-                BoxSection(label: "Light", top: 16) {
-                    StatsPanel {
-                        BoxButtonRow(row: BoxRow(title: "Status light", value: statusLightValue)) { path.append(.statusLight) }
-                        StatsPanelRule()
-                        BoxButtonRow(row: BoxRow(title: "Loading colour", value: loadingValue)) { path.append(.statusLight) }
-                    }
-                }
 
                 BoxSection(label: "App", top: 16) {
                     StatsPanel {
@@ -250,14 +244,12 @@ struct SettingsView: View {
 
     // MARK: Values
 
-    /// Names a transition (owner, 2026-12-04): the only one switched on, else the one the box played
-    /// last, else "Random" with how many are in the mix.
+    /// "42 on · Normal": how many are switched on (or the only one's name) and the speed.
     private var transitionsValue: String {
         let off = TransitionPrefs.disabledSet(from: disabledTransitionsRaw)
         let on = TransitionCatalog.all.filter { !off.contains($0.id) }
-        if on.count == 1 { return on[0].name }
-        if let last = bleManager.transitionEvent?.name, !last.isEmpty { return last }
-        return "Random, \(on.count) on"
+        let which = on.count == 1 ? on[0].name : on.isEmpty ? "None" : "\(on.count) on"
+        return which + " \u{00B7} " + speedValue
     }
 
     private var speedValue: String {
@@ -266,7 +258,6 @@ struct SettingsView: View {
 
     private var statusLightValue: String {
         if bleManager.statusLedLevel == 0 { return "Off" }
-        if bleManager.lightStyle == .developer { return "Developer" }
         switch bleManager.songLight {
         case .album: return "Album colour"
         case .colour: return "One colour"

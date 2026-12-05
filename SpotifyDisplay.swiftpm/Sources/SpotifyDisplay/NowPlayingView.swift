@@ -448,7 +448,8 @@ struct NowPlayingScreen: View {
                 nerdMode: nerdMode,
                 onToggleNerdMode: { nerdMode.toggle() },
                 isDark: isDarkTheme,
-                onToggleDark: toggleDark
+                onToggleDark: toggleDark,
+                onTransitions: { onOpen(.transitions) }
             ),
             sending: bleManager.isTransferring,
             // Library and Your box are tabs now (Figma), so the header drops the photo and gear icons.
@@ -741,20 +742,25 @@ struct NowPlayingScreen: View {
                 .frame(height: hideWords ? 0 : nil, alignment: .top)
                 .clipped()
                 .accessibilityHidden(hideWords)
+            // While a photo or GIF is up these keep their space (only fade), so nothing above moves.
             strip(nerd: false)
                 .padding(.top, 14)
                 .opacity(nerd || hidePlayer ? 0 : 1)
-                .frame(height: nerd || hidePlayer ? 0 : nil, alignment: .top)
+                .frame(height: nerd ? 0 : nil, alignment: .top)
                 .clipped()
                 .accessibilityHidden(nerd || hidePlayer)
-            PlaybackControls(spotifyManager: spotifyManager, compact: nerd)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, nerd ? 2 : 8)
-                .opacity(hidePlayer ? 0 : 1)
-                .frame(height: hidePlayer ? 0 : nil, alignment: .top)
-                .clipped()
-                .allowsHitTesting(!hidePlayer)
-                .accessibilityHidden(hidePlayer)
+            ZStack {
+                PlaybackControls(spotifyManager: spotifyManager, compact: nerd)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .opacity(hidePlayer ? 0 : 1)
+                    .allowsHitTesting(!hidePlayer)
+                    .accessibilityHidden(hidePlayer)
+                if hidePlayer {
+                    backToMusicButton
+                        .transition(.opacity)
+                }
+            }
+            .padding(.top, nerd ? 2 : 8)
         }
         .frame(width: nerd ? nil : column)
         .frame(maxWidth: nerd ? CGFloat.infinity : nil, minHeight: nerd ? nerdSide : nil, alignment: .topLeading)
@@ -766,15 +772,6 @@ struct NowPlayingScreen: View {
     /// music" while a photo or GIF is up; then any Spotify problem in small words.
     private func normalLowerBlock(column: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if bleManager.photoHold {
-                backToMusicButton
-                    .padding(.top, 18)
-                    .transition(.opacity)
-            } else {
-                chipsRow
-                    .padding(.top, 14)
-                    .transition(.opacity)
-            }
             if let secondary = footerSecondary {
                 Text(secondary)
                     .themeText(.footnote)
@@ -882,7 +879,8 @@ struct NowPlayingScreen: View {
                     stage(side: layoutNerd ? side : KeychainMetrics.screenSide(for: side))
                 }
                 .background(alignment: .center) {
-                    SideGlow(color: layoutNerd ? nil : glowColor, side: KeychainMetrics.caseWidth(for: side))
+                    SideGlow(color: layoutNerd ? nil : ledGlow.color, rainbow: !layoutNerd && ledGlow.rainbow,
+                             side: KeychainMetrics.caseWidth(for: side))
                 }
             } else {
                 ZStack {
@@ -895,7 +893,9 @@ struct NowPlayingScreen: View {
                     }
                     stage(side: side)
                 }
-                .background(alignment: .center) { SideGlow(color: glowColor, side: side) }
+                .background(alignment: .center) {
+                    SideGlow(color: ledGlow.color, rainbow: ledGlow.rainbow, side: side)
+                }
                 // Crayon: the cover is stuck on a little crooked, like a photo on a page.
                 .rotationEffect(.degrees(layoutNerd ? 0 : theme.artTilt))
             }
@@ -938,6 +938,30 @@ struct NowPlayingScreen: View {
         case .new, .ahead:
             return bleManager.lightStyle == .consumer
                 ? StripColors.loading(bleManager.loadingColour, theme) : StripColors.fresh(theme)
+        }
+    }
+
+    /// What the box's status light shows right now, for the glow behind the art (owner, 2026-12-04: "it
+    /// should basically always be mimicking the status LED on the board"): blue while looking for the
+    /// phone, the loading colour while a cover comes, green when it lands or nothing plays, then the song
+    /// light (cover colour, one colour, slow rainbow, or nothing). Dark when the light is off.
+    private var ledGlow: (color: Color?, rainbow: Bool) {
+        if bleManager.statusLedLevel == 0 { return (nil, false) }
+        if !bleManager.isConnected { return (Color(hex: 0x0A84FF), false) }
+        if case .ended = stripRun, stripFailed { return (StripColors.error(theme), false) }
+        if case .finished = stripRun { return (Color(hex: 0x34C759), false) }
+        switch bleManager.boardLight {
+        case .new, .ahead, .cache:
+            if bleManager.loadingColour == .rainbow { return (nil, true) }
+            return (StripColors.loading(bleManager.loadingColour, theme), false)
+        case .off: break
+        }
+        if spotifyManager.currentTrack == nil && !bleManager.photoHold { return (Color(hex: 0x34C759), false) }
+        switch bleManager.songLight {
+        case .off: return (nil, false)
+        case .rainbow: return (nil, true)
+        case .colour: return (Color(hex: bleManager.songLightHex), false)
+        case .album: return (Color(hex: bleManager.albumLightHex), false)
         }
     }
 
@@ -1343,6 +1367,8 @@ struct HeaderExtras {
     /// The current theme is in its night version.
     let isDark: Bool
     let onToggleDark: () -> Void
+    /// Opens the transitions; nil hides the icon.
+    var onTransitions: (() -> Void)? = nil
 }
 
 /// Dots on the left; icons on the right: [nerd mode, if on in Settings] [day/night] [photo] [settings].
@@ -1377,6 +1403,10 @@ struct StatusHeader: View {
                     if extras.nerdEnabled {
                         nerdButton(extras)
                     }
+                    // Transitions sit left of day / night (owner, 2026-12-04).
+                    if let open = extras.onTransitions {
+                        transitionsButton(open)
+                    }
                     darkButton(extras)
                 }
                 if let onPhotos {
@@ -1405,6 +1435,19 @@ struct StatusHeader: View {
             .padding(.trailing, -11)
         }
         .padding(.top, 4)
+    }
+
+    private func transitionsButton(_ open: @escaping () -> Void) -> some View {
+        Button(action: open) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(theme.headerLink)
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ThemedPressStyle())
+        .accessibilityLabel("Transitions")
+        .accessibilityHint("Choose the transitions and their speed")
     }
 
     /// Day / night for the current theme (same switch as Settings > Theme).
@@ -2117,8 +2160,10 @@ struct TrackInfo: View {
                 .themeText(.trackTitle)
                 .foregroundStyle(theme.ink)
                 .multilineTextAlignment(textAlign)
-                // Compact (nerd mode) keeps the title to one line so the details below sit higher.
-                .lineLimit(compact ? 1 : 2)
+                // Compact (nerd mode) keeps the title to one line so the details below sit higher; the
+                // normal screen shows the whole name (owner, 2026-12-04).
+                .lineLimit(compact ? 1 : nil)
+                .fixedSize(horizontal: false, vertical: !compact)
                 .frame(maxWidth: .infinity, alignment: frameAlign)
             if let subtitle {
                 Text(subtitle)
@@ -2228,21 +2273,36 @@ struct NowPlayingFooter: View {
 /// Dim light on the left and right of the cover only (the box shows its light on its sides).
 struct SideGlow: View {
     let color: Color?
+    /// The box's slow rainbow: one colour wheel every 8 s, like the board.
+    var rainbow = false
     let side: CGFloat
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let c = color ?? .clear
+        Group {
+            if rainbow {
+                TimelineView(.periodic(from: .now, by: reduceMotion ? 1 : 1.0 / 20)) { context in
+                    let t = context.date.timeIntervalSinceReferenceDate
+                    bars(Color(hue: (t / 8).truncatingRemainder(dividingBy: 1), saturation: 1, brightness: 1))
+                }
+            } else {
+                bars(color ?? .clear)
+            }
+        }
+        .frame(width: side * 0.95, height: side * 0.8)
+        .blur(radius: side * 0.09)
+        .opacity(color == nil && !rainbow ? 0 : (theme.colorScheme == .dark ? 0.35 : 0.22))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: color)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: rainbow)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func bars(_ c: Color) -> some View {
         HStack(spacing: side * 0.7) {
             Rectangle().fill(c)
             Rectangle().fill(c)
         }
-        .frame(width: side * 0.95, height: side * 0.8)
-        .blur(radius: side * 0.09)
-        .opacity(color == nil ? 0 : (theme.colorScheme == .dark ? 0.35 : 0.22))
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: color)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
