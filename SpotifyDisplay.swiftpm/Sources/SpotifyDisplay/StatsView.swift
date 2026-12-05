@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Settings > Lifetime stats: a sheet with the general transfer stats.
+/// Your box > Stats (Figma "the box", 2026-12-04): "< Box", a big title, three all-time tiles, where this
+/// session's songs came from, the last cover's timings, the all-time totals and a red reset.
 struct LifetimeStatsView: View {
     @ObservedObject var bleManager: BLEManager
     @ObservedObject var spotifyManager: SpotifyManager
@@ -9,113 +10,126 @@ struct LifetimeStatsView: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
+        let s = bleManager.lifetime
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                SheetHeader(title: theme.id.text(.lifetimeStats)) { dismiss() }
+            VStack(alignment: .leading, spacing: 0) {
+                StatsSubpageHeader(backTitle: "Box", title: theme.id.text(.stats)) { dismiss() }
+                StatsTileRow(items: [
+                    StatsTileItem(value: s.averageCachedMs.map(StatsFormat.seconds) ?? StatsFormat.none,
+                                  caption: "Avg saved"),
+                    StatsTileItem(value: s.averageFreshMs.map(StatsFormat.seconds) ?? StatsFormat.none,
+                                  caption: "Avg new"),
+                    StatsTileItem(value: s.hitRate.map { "\(Int(($0 * 100).rounded()))%" } ?? StatsFormat.none,
+                                  caption: "From card")
+                ])
+                .padding(.top, 16)
                 SongSourceSummary(entries: bleManager.transferLog)
+                    .padding(.top, 28)
                 if let link = bleManager.linkSummary {
                     Text(link)
                         .themeText(.mono)
                         .foregroundStyle(theme.inkFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 10)
                 }
+                LastTimeStats(entry: s.last)
+                    .padding(.top, 28)
                 AllTimeStats(bleManager: bleManager)
-                ThemedDivider()
-                LastTimeStats(entry: bleManager.lifetime.last)
+                    .padding(.top, 28)
             }
-            .padding(.horizontal, theme.margin + 4)
+            .padding(.horizontal, theme.margin)
             .padding(.bottom, 32)
         }
         .background(theme.background.ignoresSafeArea())
     }
 }
 
-/// Where this session's songs came from: saved ahead by the queue prefetch (a cache hit on a cover sent
-/// before the song started), already on the card from before, or sent when the song started; each split
-/// into app open / app in the background (owner, 2026-12-03).
-struct SongSourceSummary: View {
-    let entries: [TransferLogEntry]
+// MARK: - Page pieces
+
+/// Top of a sub-page: a back link ("< Box", or a bare "Live"), an optional trailing word ("Done"), and
+/// the page's big title. Both links close the page.
+struct StatsSubpageHeader: View {
+    let backTitle: String
+    let title: String
+    var showsChevron = true
+    var trailingTitle: String? = nil
+    let onClose: () -> Void
+
     @Environment(\.theme) private var theme
+    @ScaledMetric(relativeTo: .subheadline) private var chevronSize: CGFloat = 14
 
     var body: some View {
-        let songs = entries.filter { $0.outcome == "ok" || $0.outcome == "cache hit" }
-        if !songs.isEmpty {
-            let ahead = songs.filter { $0.cacheHit && $0.prefetched == true }
-            let card = songs.filter { $0.cacheHit && $0.prefetched != true }
-            let live = songs.filter { !$0.cacheHit }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Last \(songs.count) songs this session (the log keeps 30 entries)")
-                Text("saved ahead \(split(ahead))")
-                Text("already on card \(split(card))")
-                Text("sent live \(split(live))")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 0) {
+                Button(action: onClose) {
+                    HStack(spacing: 4) {
+                        if showsChevron {
+                            GlyphIcon(glyph: .chevronLeft, color: theme.backTint, size: chevronSize)
+                        }
+                        Text(backTitle)
+                            .themeText(.headerLink)
+                            .foregroundStyle(theme.headerLink)
+                    }
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(ThemedPressStyle())
+                .accessibilityLabel("Back to \(backTitle)")
+                Spacer(minLength: 8)
+                if let trailingTitle {
+                    Button(action: onClose) {
+                        Text(trailingTitle)
+                            .themeText(.headerLink)
+                            .foregroundStyle(theme.headerLink)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ThemedPressStyle())
+                }
             }
-            .themeText(.mono)
-            .foregroundStyle(theme.inkSoft)
+            Text(title)
+                .themeText(.heading)
+                .foregroundStyle(theme.ink)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    /// "3 (open 1, bg 2)".
-    private func split(_ list: [TransferLogEntry]) -> String {
-        let bg = list.filter { $0.background == true }.count
-        return "\(list.count) (open \(list.count - bg), bg \(bg))"
+        .padding(.top, 8)
     }
 }
 
-/// All-time totals saved on the phone (`BLEManager.lifetime`), above this launch's details.
-struct AllTimeStats: View {
-    @ObservedObject var bleManager: BLEManager
+/// A flat square panel (`artSurface`, 3 pt corners) that rows sit on.
+struct StatsPanel<Content: View>: View {
+    @ViewBuilder let content: () -> Content
     @Environment(\.theme) private var theme
-    @State private var confirmReset = false
 
     var body: some View {
-        let s = bleManager.lifetime
-        VStack(alignment: .leading, spacing: 12) {
-            Text("All time")
-                .themeText(.eyebrow)
-                .foregroundStyle(theme.inkFaint)
-            if s.covers == 0 && s.photos == 0 {
-                Text("Nothing yet. Covers you play are counted here from now on.")
-                    .themeText(.footnote)
-                    .foregroundStyle(theme.inkSoft)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                row("Covers shown", "\(s.covers)")
-                row("From the SD card", cachedText(s))
-                row("Sent new", "\(s.freshCovers)")
-                if s.photos > 0 { row("Photos shown", "\(s.photos)") }
-                if let ms = s.averageCachedMs { row("Average cached", theme.id.seconds(ms)) }
-                if let ms = s.averageFreshMs { row("Average new", theme.id.seconds(ms)) }
-                if let ms = s.fastestFreshMs { row("Fastest new", theme.id.seconds(ms)) }
-                if let fav = s.favouriteTransition { row("Most drawn transition", "\(fav.name) ×\(fav.count)") }
-                if let first = s.firstRecorded {
-                    row("Counting since", first.formatted(date: .abbreviated, time: .omitted))
-                }
-                Button {
-                    confirmReset = true
-                } label: {
-                    Text("Reset all-time stats")
-                        .themeText(.rowValue)
-                        .foregroundStyle(theme.inkSoft)
-                        .underline()
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .confirmationDialog("Reset all-time stats?", isPresented: $confirmReset, titleVisibility: .visible) {
-                    Button("Reset", role: .destructive) { bleManager.resetLifetimeStats() }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("This clears the totals saved on this phone. Covers on the display are not affected.")
-                }
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            content()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
     }
+}
 
-    private func cachedText(_ s: LifetimeStats) -> String {
-        guard let rate = s.hitRate else { return "\(s.cachedCovers)" }
-        return "\(s.cachedCovers)  (\(Int((rate * 100).rounded()))%)"
+/// The 1 pt line between two rows of a panel, in the page colour (rows read as separate blocks).
+struct StatsPanelRule: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Rectangle()
+            .fill(theme.background)
+            .frame(height: 1)
+            .accessibilityHidden(true)
     }
+}
 
-    private func row(_ label: String, _ value: String) -> some View {
+/// Label on the left, value on the right, one panel row.
+struct StatsPanelRow: View {
+    let label: String
+    let value: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label)
                 .themeText(.row)
@@ -123,173 +137,316 @@ struct AllTimeStats: View {
             Spacer(minLength: 8)
             Text(value)
                 .themeText(.rowValue)
+                .monospacedDigit()
                 .foregroundStyle(theme.inkSoft)
                 .multilineTextAlignment(.trailing)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Settings > Lifetime stats, under the totals: the most recent cover (saved with the totals, so it
-/// is there after a relaunch too) with its time split per phase. The per-transfer cache history is in
-/// nerd mode (`CacheHistory`).
+/// Small mono caps label above a panel ("ALL TIME").
+struct StatsEyebrow: View {
+    let text: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Text(text)
+            .themeText(.eyebrow)
+            .foregroundStyle(theme.inkFaint)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct StatsTileItem: Identifiable {
+    var id: String { caption }
+    let value: String
+    let caption: String
+}
+
+/// Three square tiles: a big mono number over a mono caps caption. Stacks under very large text.
+struct StatsTileRow: View {
+    let items: [StatsTileItem]
+    var spacing: CGFloat = 6
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: spacing) { tiles }
+            VStack(spacing: spacing) { tiles }
+        }
+    }
+
+    private var tiles: some View {
+        ForEach(items) { item in
+            StatsTile(value: item.value, caption: item.caption)
+        }
+    }
+}
+
+struct StatsTile: View {
+    let value: String
+    let caption: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(value)
+                .themeText(.statNumber)
+                .foregroundStyle(theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(caption)
+                .themeText(.statCaption)
+                .foregroundStyle(theme.inkFaint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - This session
+
+/// Where this session's songs came from: saved ahead by the queue prefetch (a cache hit on a cover sent
+/// before the song started), already on the card from before, or sent when the song started. One
+/// stacked bar (white / grey / blue) and a legend with "count · avg s". The app-open / background
+/// split the owner asked for (2026-12-03) stays as a faint line under the legend.
+struct SongSourceSummary: View {
+    let entries: [TransferLogEntry]
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Source: Identifiable {
+        let id: String
+        let label: String
+        let color: Color
+        let entries: [TransferLogEntry]
+    }
+
+    var body: some View {
+        let songs = entries.filter { $0.outcome == "ok" || $0.outcome == "cache hit" }
+        let sources = [
+            Source(id: "ahead", label: "Saved ahead", color: theme.ink,
+                   entries: songs.filter { $0.cacheHit && $0.prefetched == true }),
+            Source(id: "card", label: "Already on card", color: theme.inkFaint,
+                   entries: songs.filter { $0.cacheHit && $0.prefetched != true }),
+            Source(id: "live", label: "Sent live", color: theme.display,
+                   entries: songs.filter { !$0.cacheHit })
+        ]
+        VStack(alignment: .leading, spacing: 0) {
+            StatsEyebrow(text: songs.isEmpty ? "This session" : "Last \(songs.count) songs this session")
+            if songs.isEmpty {
+                Text("Nothing yet. Songs you play while the app is open are counted here.")
+                    .themeText(.footnote)
+                    .foregroundStyle(theme.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+            } else {
+                bar(sources, total: songs.count)
+                    .padding(.top, 10)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(sources) { source in
+                        legendRow(source)
+                    }
+                }
+                .padding(.top, 8)
+                Text(backgroundLine(sources))
+                    .themeText(.mono)
+                    .foregroundStyle(theme.inkFaint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+            }
+        }
+    }
+
+    private func bar(_ sources: [Source], total: Int) -> some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                ForEach(sources) { source in
+                    Rectangle()
+                        .fill(source.color)
+                        .frame(width: geo.size.width * CGFloat(source.entries.count) / CGFloat(max(1, total)))
+                }
+            }
+        }
+        .frame(height: 10)
+        .background(theme.artSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 2))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: sources.map(\.entries.count))
+        .accessibilityHidden(true)
+    }
+
+    private func legendRow(_ source: Source) -> some View {
+        let avg = SessionStats.averageMs(source.entries)
+        let value = "\(source.entries.count) \u{00B7} " + (avg.map(StatsFormat.seconds) ?? StatsFormat.none)
+        return HStack(alignment: .center, spacing: 10) {
+            Rectangle()
+                .fill(source.color)
+                .frame(width: 9, height: 9)
+                .accessibilityHidden(true)
+            Text(source.label)
+                .themeText(.rowValue)
+                .foregroundStyle(theme.ink)
+            Spacer(minLength: 8)
+            Text(value)
+                .themeText(.statCaption)
+                .monospacedDigit()
+                .foregroundStyle(theme.ink)
+        }
+        .frame(minHeight: 28)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(source.label): \(source.entries.count)"
+                + (avg.map { ", average \(StatsFormat.spoken($0)) seconds" } ?? "")
+        )
+    }
+
+    /// "In the background: 2 saved ahead · 0 on card · 1 live".
+    private func backgroundLine(_ sources: [Source]) -> String {
+        let parts = sources.map { source -> String in
+            let bg = source.entries.filter { $0.background == true }.count
+            switch source.id {
+            case "ahead": return "\(bg) saved ahead"
+            case "card": return "\(bg) on card"
+            default: return "\(bg) live"
+            }
+        }
+        return "In the background: " + parts.joined(separator: " \u{00B7} ")
+    }
+}
+
+// MARK: - All time
+
+/// All-time totals saved on the phone (`BLEManager.lifetime`) and the red reset under them.
+/// Figma's "Sent over Bluetooth" is a byte total the app does not keep; the count of covers sent
+/// new is shown instead.
+struct AllTimeStats: View {
+    @ObservedObject var bleManager: BLEManager
+    @Environment(\.theme) private var theme
+    @State private var confirmReset = false
+
+    private struct Line: Identifiable {
+        let id: String
+        let value: String
+    }
+
+    var body: some View {
+        let s = bleManager.lifetime
+        VStack(alignment: .leading, spacing: 0) {
+            StatsEyebrow(text: "All time")
+                .padding(.bottom, 10)
+            if s.covers == 0 && s.photos == 0 {
+                Text("Nothing yet. Covers you play are counted here from now on.")
+                    .themeText(.footnote)
+                    .foregroundStyle(theme.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                let rows = lines(s)
+                StatsPanel {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { item in
+                        if item.offset > 0 { StatsPanelRule() }
+                        StatsPanelRow(label: item.element.id, value: item.element.value)
+                    }
+                }
+                Button {
+                    confirmReset = true
+                } label: {
+                    Text("Reset all-time stats")
+                        .themeText(.rowValue)
+                        .foregroundStyle(theme.destructive)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ThemedPressStyle())
+                .padding(.top, 14)
+                .confirmationDialog("Reset all-time stats?", isPresented: $confirmReset, titleVisibility: .visible) {
+                    Button("Reset", role: .destructive) { bleManager.resetLifetimeStats() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This clears the totals saved on this phone. Covers on your box are not affected.")
+                }
+            }
+        }
+    }
+
+    private func lines(_ s: LifetimeStats) -> [Line] {
+        var out = [
+            Line(id: "Songs shown", value: s.covers.formatted()),
+            Line(id: "Sent over Bluetooth", value: "\(s.freshCovers.formatted()) covers"),
+            Line(id: "From the card", value: s.cachedCovers.formatted())
+        ]
+        if let ms = s.fastestFreshMs { out.append(Line(id: "Fastest new cover", value: StatsFormat.seconds(ms))) }
+        if s.photos > 0 { out.append(Line(id: "Photos shown", value: s.photos.formatted())) }
+        if let fav = s.favouriteTransition {
+            out.append(Line(id: "Most drawn transition", value: "\(fav.name) \u{00D7}\(fav.count)"))
+        }
+        if let first = s.firstRecorded {
+            out.append(Line(id: "Counting since", value: first.formatted(date: .abbreviated, time: .omitted)))
+        }
+        return out
+    }
+}
+
+// MARK: - Last cover
+
+/// The most recent cover (saved with the totals, so it is there after a relaunch too): how long it
+/// took, when, and its time split per phase. Not in the Figma frame; kept so nothing the page showed
+/// before is lost.
 struct LastTimeStats: View {
     let entry: TransferLogEntry?
     @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(theme.id.text(.lastTime))
-                .themeText(.eyebrow)
-                .foregroundStyle(theme.inkFaint)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, 12)
+            StatsEyebrow(text: theme.id.text(.lastTime))
+                .padding(.bottom, 10)
             if let entry {
-                LastTransferHero(entry: entry)
-                Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
-                    .themeText(.statCaption)
-                    .foregroundStyle(theme.inkFaint)
-                    .padding(.top, 6)
-                PhaseBreakdown(entry: entry)
-                    .padding(.top, 24)
+                StatsPanel {
+                    HStack(alignment: .center, spacing: 10) {
+                        TransferBadge(entry: entry)
+                        Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
+                            .themeText(.rowValue)
+                            .foregroundStyle(theme.inkSoft)
+                        Spacer(minLength: 8)
+                        Text(StatsFormat.seconds(entry.totalMs))
+                            .themeText(.statNumber)
+                            .foregroundStyle(theme.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        "Last time, \(TransferBadge.spoken(entry)), \(StatsFormat.spoken(entry.totalMs)) seconds"
+                    )
+                    StatsPanelRule()
+                    PhaseBreakdown(entry: entry)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 14)
+                }
             } else {
                 Text(theme.id.text(.nothingYet))
-                    .themeText(.row)
+                    .themeText(.footnote)
                     .foregroundStyle(theme.inkSoft)
             }
         }
     }
 }
 
-/// Nerd mode: the last few transfers since the app was opened, each marked cached (filled dot) or
-/// sent fresh (ring), with its phase timings.
-struct CacheHistory: View {
-    let entries: [TransferLogEntry]
-    var limit = 3
-    /// Opens the full history; nil hides the button.
-    var onExpand: (() -> Void)? = nil
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(theme.id.text(.cacheHistory))
-                    .themeText(.eyebrow)
-                    .foregroundStyle(theme.inkFaint)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                if let onExpand, !entries.isEmpty {
-                    Button(action: onExpand) {
-                        HStack(spacing: 4) {
-                            Text(theme.id.text(.seeAll))
-                                .themeText(.footnote)
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                        .foregroundStyle(theme.headerLink)
-                        // Small label, full 44 pt target (it sits on the eyebrow line).
-                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                        .padding(.vertical, -14)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("See the full cache history")
-                }
-            }
-            if entries.isEmpty {
-                Text(theme.id.text(.nothingYet))
-                    .themeText(.mono)
-                    .foregroundStyle(theme.inkFaint)
-            } else {
-                RecentTransfers(entries: Array(entries.suffix(limit).reversed()), spacing: 6)
-            }
-        }
-    }
-}
-
-/// Nerd mode > Cache history > See all: every transfer since the app was opened, newest first.
-struct FullCacheHistoryView: View {
-    @ObservedObject var bleManager: BLEManager
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        let entries = bleManager.transferLog
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                SheetHeader(title: theme.id.text(.cacheHistory)) { dismiss() }
-                if entries.isEmpty {
-                    Text(theme.id.text(.nothingYet))
-                        .themeText(.row)
-                        .foregroundStyle(theme.inkSoft)
-                } else {
-                    MarkerLegend()
-                    RecentTransfers(entries: Array(entries.reversed()))
-                }
-                Text("\(theme.id.text(.sinceOpened)) \u{00B7} last \(entries.count)")
-                    .themeText(.statCaption)
-                    .foregroundStyle(theme.inkFaint)
-                    .frame(maxWidth: .infinity)
-            }
-            .padding(.horizontal, theme.margin + 4)
-            .padding(.bottom, 32)
-        }
-        .background(theme.background.ignoresSafeArea())
-    }
-}
-
-// MARK: - Hero
-
-struct LastTransferHero: View {
-    let entry: TransferLogEntry
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if theme.heroLabelAbove { eyebrow }
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(theme.id.seconds(entry.totalMs))
-                    .themeText(.statBig)
-                    .foregroundStyle(theme.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                HStack(spacing: 8) {
-                    StateMarker(
-                        filled: entry.cacheHit,
-                        fillColor: theme.display,
-                        ringColor: theme.fresh,
-                        size: 12
-                    )
-                    Text(theme.id.heroUnit(cacheHit: entry.cacheHit))
-                        .themeText(.statUnit)
-                        .foregroundStyle(theme.inkSoft)
-                }
-            }
-            if !theme.heroLabelAbove { eyebrow }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "Last transfer, \(entry.cacheHit ? "cached" : "sent fresh"), \(StatsFormat.spoken(entry.totalMs)) seconds"
-        )
-    }
-
-    private var eyebrow: some View {
-        Text(theme.id.text(.lastTransfer))
-            .themeText(.eyebrow)
-            .foregroundStyle(theme.inkFaint)
-    }
-}
-
-// MARK: - Phase breakdown
-
 struct PhaseRow: Identifiable {
     let id: Int
     let name: String
     let ms: Int
-    let color: Color
 }
 
-/// Where the time went for the last transfer. Bars for Crayon/Quiet, dot leaders for Serif.
+/// Where the time went for one transfer: a name, a mono value and a thin square bar per phase.
 struct PhaseBreakdown: View {
     let entry: TransferLogEntry
     @Environment(\.theme) private var theme
@@ -297,23 +454,18 @@ struct PhaseBreakdown: View {
     var body: some View {
         let rows = makeRows()
         let slowest = max(1, rows.map(\.ms).max() ?? 1)
-        VStack(alignment: .leading, spacing: theme.statsStyle == .dotLeaders ? 15 : 16) {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach(rows) { row in
-                if theme.statsStyle == .dotLeaders {
-                    LeaderPhaseRow(row: row, isSlowest: row.ms == slowest)
-                } else {
-                    BarPhaseRow(row: row, fraction: CGFloat(row.ms) / CGFloat(slowest))
-                }
+                BarPhaseRow(row: row, fraction: CGFloat(row.ms) / CGFloat(slowest))
             }
         }
     }
 
     private func makeRows() -> [PhaseRow] {
         var rows: [PhaseRow] = []
-        let colors = theme.phaseColors
         func add(_ index: Int, _ key: CopyKey, _ ms: Int?) {
             guard let ms, ms > 0 else { return }
-            rows.append(PhaseRow(id: index, name: theme.id.text(key), ms: ms, color: Theme.pick(colors, index)))
+            rows.append(PhaseRow(id: index, name: theme.id.text(key), ms: ms))
         }
         add(0, .phaseLookup, entry.cacheCheckMs)
         add(1, .phaseDownload, entry.downloadMs)
@@ -338,136 +490,162 @@ struct BarPhaseRow: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
                 Text(row.name)
                     .themeText(.phaseName)
-                    .foregroundStyle(theme.isWobbly ? theme.ink : theme.inkSoft)
+                    .foregroundStyle(theme.inkSoft)
                 Spacer()
-                Text(theme.id.seconds(row.ms))
+                Text(StatsFormat.seconds(row.ms))
                     .themeText(.phaseValue)
                     .foregroundStyle(theme.ink)
             }
-            bar
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(theme.rule)
+                    Rectangle().fill(theme.ink).frame(width: geo.size.width * max(0.03, min(1, fraction)))
+                }
+            }
+            .frame(height: 3)
+            .accessibilityHidden(true)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.name), \(StatsFormat.spoken(row.ms)) seconds")
     }
+}
 
-    @ViewBuilder
-    private var bar: some View {
-        let share = max(0.03, min(1, fraction))
-        if theme.statsStyle == .crayonBars {
-            ThemedStroke(
-                shape: WobbleLine(amplitude: theme.wobble, bow: 0, seed: UInt64(row.id) + 120, inset: 4)
-                    .trim(from: 0, to: share),
-                color: row.color,
-                lineWidth: 8
-            )
-            .frame(height: 12)
-        } else {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(theme.rule)
-                    Capsule().fill(row.color).frame(width: geo.size.width * share)
+// MARK: - Transfers (history)
+
+/// Live > Last transfers > All: every transfer since the app was opened, newest first. The log keeps
+/// no song name or cover, so each row is named by its time (and Photo / GIF); the figures are the
+/// ones the log has (time, size, KB/s, phases).
+struct FullCacheHistoryView: View {
+    @ObservedObject var bleManager: BLEManager
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let entries = bleManager.transferLog
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                StatsSubpageHeader(
+                    backTitle: "Live",
+                    title: "Transfers",
+                    showsChevron: false,
+                    trailingTitle: "Done"
+                ) { dismiss() }
+                StatsEyebrow(text: "Since the app opened \u{00B7} \(entries.count) kept")
+                    .padding(.top, 6)
+                    .padding(.bottom, 12)
+                if entries.isEmpty {
+                    Text(theme.id.text(.nothingYet))
+                        .themeText(.footnote)
+                        .foregroundStyle(theme.inkSoft)
+                } else {
+                    let newestFirst = Array(entries.reversed())
+                    StatsPanel {
+                        ForEach(Array(newestFirst.enumerated()), id: \.element.id) { item in
+                            if item.offset > 0 { StatsPanelRule() }
+                            TransferHistoryRow(entry: item.element)
+                        }
+                    }
                 }
             }
-            .frame(height: 3)
+            .padding(.horizontal, theme.margin)
+            .padding(.bottom, 32)
         }
+        .background(theme.background.ignoresSafeArea())
     }
 }
 
-struct LeaderPhaseRow: View {
-    let row: PhaseRow
-    /// Serif's single rust accent marks the slowest step.
-    let isSlowest: Bool
+/// One Transfers row: name (time), a mono "1.8 S · 62 KB" line, the phases under it, a badge.
+struct TransferHistoryRow: View {
+    let entry: TransferLogEntry
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(row.name)
-                .themeText(.phaseName)
-            DotLeader()
-            Text(theme.id.seconds(row.ms))
-                .themeText(.phaseValue)
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(TransferText.title(entry))
+                    .themeText(.rowValue)
+                    .foregroundStyle(theme.ink)
+                Text(TransferText.summary(entry))
+                    .themeText(.statCaption)
+                    .monospacedDigit()
+                    .foregroundStyle(theme.inkFaint)
+                let detail = TransferText.detail(entry)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .themeText(.statCaption)
+                        .foregroundStyle(theme.inkFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            TransferBadge(entry: entry)
         }
-        .foregroundStyle(isSlowest ? theme.accent : theme.ink)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.name), \(StatsFormat.spoken(row.ms)) seconds\(isSlowest ? ", slowest step" : "")")
+        .accessibilityLabel(
+            "\(TransferBadge.spoken(entry)) at \(TransferText.title(entry)), \(StatsFormat.spoken(entry.totalMs)) seconds"
+        )
     }
 }
 
-struct DotLeader: View {
+/// Small square outlined badge: NEW (sent over Bluetooth), HIT (from the card, green), AHEAD (saved
+/// ahead by the queue prefetch), FAIL (red). The log only records finished transfers today, so FAIL
+/// shows only for an outcome the app does not know.
+struct TransferBadge: View {
+    let entry: TransferLogEntry
     @Environment(\.theme) private var theme
 
-    var body: some View {
-        WobbleLine()
-            .stroke(theme.toggleOff, style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 3]))
-            .frame(height: 1)
-            .frame(maxWidth: .infinity)
-            .alignmentGuide(.firstTextBaseline) { d in d[.bottom] + 4 }
-            .accessibilityHidden(true)
-    }
-}
+    enum Kind { case new, hit, ahead, fail }
 
-// MARK: - Averages
-
-struct AveragesRow: View {
-    let entries: [TransferLogEntry]
-    let cachedCount: Int?
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 30) {
-                cells
-            }
-            VStack(alignment: .leading, spacing: 14) {
-                cells
-            }
+    static func kind(_ entry: TransferLogEntry) -> Kind {
+        switch entry.outcome {
+        case "ok", "cache hit", "photo", "gif":
+            if !entry.cacheHit { return .new }
+            return entry.prefetched == true ? .ahead : .hit
+        default:
+            return .fail
         }
     }
 
-    @ViewBuilder
-    private var cells: some View {
-        StatCell(value: average(cacheHit: true), label: theme.id.text(.avgCached))
-        StatCell(value: average(cacheHit: false), label: theme.id.text(.avgNew))
-        StatCell(value: cachedCount.map { "\($0)" } ?? "\u{2014}", label: theme.id.text(.savedLabel))
+    static func spoken(_ entry: TransferLogEntry) -> String {
+        switch kind(entry) {
+        case .new: return "Sent new"
+        case .hit: return "From the card"
+        case .ahead: return "Saved ahead"
+        case .fail: return "Failed"
+        }
     }
-
-    private func average(cacheHit: Bool) -> String {
-        let matching = entries.filter { $0.cacheHit == cacheHit }
-        guard !matching.isEmpty else { return "\u{2014}" }
-        let total = matching.reduce(0) { $0 + $1.totalMs }
-        return theme.id.seconds(total / matching.count)
-    }
-}
-
-struct StatCell: View {
-    let value: String
-    let label: String
-    @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .themeText(.statNumber)
-                .foregroundStyle(theme.ink)
-                .lineLimit(1)
-            Text(label)
-                .themeText(.statCaption)
-                .foregroundStyle(theme.inkFaint)
+        let look = style
+        Text(look.word)
+            .themeText(.eyebrow)
+            .foregroundStyle(look.color)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(look.color, lineWidth: 1))
+            .accessibilityLabel(Self.spoken(entry))
+    }
+
+    private var style: (word: String, color: Color) {
+        switch Self.kind(entry) {
+        case .new: return ("New", theme.ink)
+        case .hit: return ("Hit", theme.spotify)
+        case .ahead: return ("Ahead", theme.inkSoft)
+        case .fail: return ("Fail", theme.destructive)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
-// MARK: - Recent transfers
-
-struct RecentTransfers: View {
-    let entries: [TransferLogEntry]
-    var spacing: CGFloat = 12
-
+/// Words for a transfer row, from what `TransferLogEntry` keeps.
+enum TransferText {
     private static let timeFormatter: DateFormatter = {
         // Follows the person's 12/24-hour setting and locale.
         let formatter = DateFormatter()
@@ -476,94 +654,56 @@ struct RecentTransfers: View {
         return formatter
     }()
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: spacing) {
-            ForEach(entries) { entry in
-                TransferRow(entry: entry, time: Self.timeFormatter.string(from: entry.timestamp))
-            }
-        }
-    }
-}
-
-struct TransferRow: View {
-    let entry: TransferLogEntry
-    let time: String
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 12) {
-                StateMarker(filled: entry.cacheHit, fillColor: theme.display, ringColor: theme.fresh, size: 10)
-                Text(time)
-                    .themeText(.phaseName)
-                    .foregroundStyle(theme.ink)
-                Text(theme.id.text(entry.cacheHit ? .cachedWord : .freshWord))
-                    .themeText(.phaseName)
-                    .foregroundStyle(theme.inkSoft)
-                Spacer(minLength: 8)
-                Text(theme.id.seconds(entry.totalMs))
-                    .themeText(.phaseValue)
-                    .foregroundStyle(theme.inkSoft)
-            }
-            Text(detail)
-                .themeText(.mono)
-                .foregroundStyle(theme.inkFaint)
-                .padding(.leading, 22)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(entry.cacheHit ? "Cached" : "Sent fresh") at \(time), \(StatsFormat.spoken(entry.totalMs)) seconds"
-        )
+    static func time(_ entry: TransferLogEntry) -> String {
+        timeFormatter.string(from: entry.timestamp)
     }
 
-    /// The per-phase line the old inline debug strip showed.
-    private var detail: String {
+    /// "18:02:11", or "Photo · 18:02:11" / "GIF · 18:02:11".
+    static func title(_ entry: TransferLogEntry) -> String {
+        switch entry.outcome {
+        case "photo": return "Photo \u{00B7} \(time(entry))"
+        case "gif": return "GIF \u{00B7} \(time(entry))"
+        default: return time(entry)
+        }
+    }
+
+    /// "1.8 s · 62 KB · 68 KB/s".
+    static func summary(_ entry: TransferLogEntry) -> String {
+        var parts = [StatsFormat.seconds(entry.totalMs)]
+        if let bytes = entry.bytes, bytes > 0 {
+            parts.append("\(Int((Double(bytes) / 1024).rounded())) KB")
+        }
+        if let rate = entry.kbPerSecond {
+            parts.append("\(Int(rate.rounded())) KB/s")
+        }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// Phases and tags: "dl 0.4s · cv 0.1s · ble 1.2s · bg · pixel dissolve".
+    static func detail(_ entry: TransferLogEntry) -> String {
         var parts: [String] = []
         if entry.cacheHit {
-            if entry.outcome == "photo" { parts.append("photo") }
-            parts.append("cache \(StatsFormat.short(entry.cacheCheckMs))")
+            parts.append("lookup \(StatsFormat.short(entry.cacheCheckMs))")
         } else {
-            if entry.outcome == "photo" { parts.append("photo") }
             if let dl = entry.downloadMs { parts.append("dl \(StatsFormat.short(dl))") }
             if let cv = entry.convertMs { parts.append("cv \(StatsFormat.short(cv))") }
             if let ul = entry.uploadMs { parts.append("ble \(StatsFormat.short(ul))") }
-            if let air = entry.airMs, let rate = entry.kbPerSecond {
-                parts.append("air \(StatsFormat.short(air)) \(Int(rate.rounded())) KB/s")
-            }
         }
         if entry.background == true { parts.append("bg") }
-        // Since BLE_PROTOCOL 1.12 fresh sends report their transition too, not only cache hits.
-        if entry.prefetched == true { parts.append("saved ahead") }
-        if let name = entry.transitionName, !name.isEmpty { parts.append("tr \(name)") }
-        return parts.joined(separator: "  ")
-    }
-}
-
-/// Filled dot = cached, hollow ring = sent fresh. Spelled out so the shapes never rely on colour.
-struct MarkerLegend: View {
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        HStack(spacing: 18) {
-            item(filled: true, color: theme.display, text: theme.id.text(.cachedWord))
-            item(filled: false, color: theme.fresh, text: theme.id.text(.freshWord))
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Filled dot means cached, hollow ring means sent fresh")
-    }
-
-    private func item(filled: Bool, color: Color, text: String) -> some View {
-        HStack(spacing: 7) {
-            StateMarker(filled: filled, fillColor: color, ringColor: color, size: 9)
-            Text(text)
-                .themeText(.statCaption)
-                .foregroundStyle(theme.inkFaint)
-        }
+        if let name = entry.transitionName, !name.isEmpty { parts.append(name) }
+        if TransferBadge.kind(entry) == .fail { parts.append(entry.outcome) }
+        return parts.joined(separator: " \u{00B7} ")
     }
 }
 
 enum StatsFormat {
+    static let none = "\u{2014}"
+
+    /// "0.3 s" (the Figma tiles and rows).
+    static func seconds(_ ms: Int) -> String {
+        String(format: "%.1f s", Double(ms) / 1000.0)
+    }
+
     static func short(_ ms: Int) -> String {
         String(format: "%.1fs", Double(ms) / 1000.0)
     }

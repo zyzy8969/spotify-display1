@@ -79,6 +79,34 @@ struct LEDColourWheelSheet: View {
     }
 }
 
+/// The wheel inline on a page (Figma "Status light"): edits `hex` in place. It follows `hex` when it is
+/// changed from outside (another swatch or gradient stop picked), not while it is the one changing it.
+struct LEDColourWheelInline: View {
+    let hex: UInt32
+    var side: CGFloat = 150
+    let onChange: (UInt32) -> Void
+
+    @State private var hue: Double = 0
+    @State private var saturation: Double = 1
+
+    private var current: UInt32 { AlbumLightColour.hsvToHex(h: hue, s: saturation, v: 1) }
+
+    var body: some View {
+        LEDColourWheel(hue: $hue, saturation: $saturation) { onChange(current) }
+            .frame(width: side, height: side)
+            .onAppear { sync(hex) }
+            .onChange(of: hex) { newHex in
+                if newHex != current { sync(newHex) }
+            }
+    }
+
+    private func sync(_ value: UInt32) {
+        let (h, s) = LEDColourWheelSheet.hueSaturation(value)
+        hue = h
+        saturation = s
+    }
+}
+
 /// The disc itself: hue by angle (red at 3 o'clock, going clockwise), white at the centre. Drag or tap.
 struct LEDColourWheel: View {
     @Binding var hue: Double

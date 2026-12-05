@@ -265,7 +265,7 @@ enum AnimationPrep {
 
     /// 15 fps since 2026-12-04 (was 12; owner chose more fps).
     static let videoFPS = 15.0
-    /// Longest video clip (owner's choice 2026-11-24). The iOS trimmer caps the clip at this.
+    /// Longest video clip (owner's choice 2026-11-24). The trimmer (`GifTrimmerView`) caps the clip at this.
     static let videoMaxSeconds = 15.0
 
     // MARK: GIF
@@ -319,16 +319,25 @@ enum AnimationPrep {
         return s.isFinite && s > 0 ? s : nil
     }
 
-    /// The whole (already trimmed) video, at most `videoMaxSeconds`, as evenly spaced frames: up to
-    /// `videoFPS`, fewer for a long clip so it fits `maxFrames` (15 fps up to 12.8 s; a 15 s clip at ~12.8 fps).
+    /// Frames a clip of `seconds` becomes: `videoFPS`, fewer for a long clip so it fits `maxFrames`.
+    /// The trimmer shows this count before the GIF is made.
+    static func videoFrameCount(seconds: Double) -> Int {
+        max(1, min(KeychainAnimation.maxFrames, Int(seconds * videoFPS)))
+    }
+
+    /// The video from `start` (seconds) for `length` (nil = to the end), at most `videoMaxSeconds`, as evenly
+    /// spaced frames: up to `videoFPS`, fewer for a long clip so it fits `maxFrames` (15 fps up to 12.8 s; a
+    /// 15 s clip at ~12.8 fps). The app's own trimmer passes the part picked; no range = the start of the video.
     /// `progress` gets 0...1 as frames are read. Nil when cancelled or unreadable.
     static func fromVideo(url: URL,
+                          start: Double = 0,
+                          length: Double? = nil,
                           progress: @escaping @Sendable (Double) -> Void = { _ in }) async -> KeychainAnimation? {
         guard let duration = await videoDuration(url: url) else { return nil }
-        let from = 0.0
-        let seconds = min(duration, videoMaxSeconds)
+        let from = max(0, min(start, duration))
+        let seconds = min(length ?? duration, duration - from, videoMaxSeconds)
         guard seconds > 0 else { return nil }
-        let count = max(1, min(KeychainAnimation.maxFrames, Int(seconds * videoFPS)))
+        let count = videoFrameCount(seconds: seconds)
         let step = seconds / Double(count)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true

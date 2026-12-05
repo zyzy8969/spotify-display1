@@ -44,6 +44,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save your QR codes to your photo library.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Find and send album art to your Spotify Display over Bluetooth.</string>
 	<key>SpotifyClientID</key>

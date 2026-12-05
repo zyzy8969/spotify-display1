@@ -12,7 +12,8 @@ enum ArtMetrics {
     /// coming and going cannot resize the art.
     static func side(for size: CGSize, margin: CGFloat, accessibilityText: Bool = false) -> CGFloat {
         let byWidth = size.width - margin * 2
-        let byHeight = size.height * (accessibilityText ? 0.34 : 0.46)
+        // 0.42 (was 0.46): the Figma column also holds the status line, the song bar and the chips row.
+        let byHeight = size.height * (accessibilityText ? 0.34 : 0.42)
         return max(120, min(maxSide, byWidth, byHeight)).rounded(.down)
     }
 
@@ -157,6 +158,15 @@ struct NowPlayingScreen: View {
     /// This run's line shows the real BLE percentage (a GIF), set when its send starts.
     @State private var stripExact = false
     @State private var stripToken = 0
+
+    /// The GIF last sent from here, for its title under the cover (GIPHY's title; video GIFs have none).
+    @State private var gifTitle: String?
+    /// That GIF was made from the person's own video (not GIPHY).
+    @State private var gifFromVideo = false
+    /// The small brightness control (the "☼ 70%" chip).
+    @State private var showBrightness = false
+    /// The person's switched-off transitions, for the transition chip (same storage as the picker).
+    @AppStorage(TransitionPrefs.storageKey) private var disabledTransitionsRaw = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -487,6 +497,17 @@ struct NowPlayingScreen: View {
     /// one still downloading, so the last one tapped is the one shown.
     private func sendGIF(_ choice: GifChoice) {
         gifTask?.cancel()
+        switch choice {
+        case .giphy(let gif):
+            gifTitle = gif.title
+            gifFromVideo = false
+        case .video:
+            gifTitle = nil
+            gifFromVideo = true
+        case .saved(let item):
+            gifTitle = item.giphy?.title
+            gifFromVideo = item.giphy == nil
+        }
         gifTask = Task {
             do {
                 let animation: KeychainAnimation
@@ -560,6 +581,12 @@ struct NowPlayingScreen: View {
     /// plays a random switched-on transition and the cover here plays the same one (the mirror).
     private func coverTapped() {
         let coming = backImage
+        if gifIsUp && !layoutNerd {
+            // Figma: "tap the picture to replay"; "Back to the music" under the title goes back.
+            // Nerd mode has no such button, so a tap there still goes back to Spotify.
+            if bleManager.canShowGIFAgain { showGIFAgain() }
+            return
+        }
         if bleManager.photoHold {
             backToSpotify()
         } else if bleManager.lastPictureIsGIF, bleManager.canShowGIFAgain {
@@ -616,39 +643,53 @@ struct NowPlayingScreen: View {
     // MARK: Layout
 
     /// One layout for both modes, so switching moves and resizes the same pieces (`applyMode`):
-    /// - normal: the big cover centred, the line, title, controls and footer under it;
+    /// - normal (Figma "Now"): the mini box centred; under it, left-aligned in its width, the status
+    ///   line, title, song bar, controls and the transition / brightness chips;
     /// - nerd: the cover small in the top-left corner with title and controls beside it, the thin line
     ///   under that row, and the live details right under it (then cache history and the session log).
     /// The cover row switches between a vertical and a horizontal stack (`AnyLayout` keeps each
-    /// piece's identity, so it animates instead of being replaced). The mode's own extras (footer,
-    /// nerd log) are always present and only collapse to zero height and fade.
+    /// piece's identity, so it animates instead of being replaced). The mode's own extras (status line,
+    /// chips, nerd log) are always present and only collapse to zero height and fade. The song bar is
+    /// drawn in both places (in the column, or full width in nerd mode); the other one is collapsed.
     private func player(size: CGSize, scrolls: Bool) -> some View {
         let nerd = layoutNerd
         let bigSide = ArtMetrics.side(for: size, margin: theme.margin, accessibilityText: scrolls)
         let nerdSide = ArtMetrics.nerdSide(for: size)
-        // Keyring's keychain (ring + case) is taller than wide: a slightly smaller slot keeps the
+        // The mini box (ring + case) is taller than wide: a slightly smaller slot keeps the
         // column the same height as the bare cover's.
         let artSlot = theme.housing == nil ? bigSide : (bigSide * KeychainMetrics.slotShare).rounded(.down)
-        let stripWidth = theme.housing == nil ? bigSide : KeychainMetrics.caseWidth(for: artSlot)
+        let column = theme.housing == nil ? bigSide : KeychainMetrics.caseWidth(for: artSlot)
         let nerdLowerMax: CGFloat? = nerd ? (scrolls ? nil : CGFloat.infinity) : 0
+        let banner = !nerd && !bleManager.isConnected
         let row = nerd
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
             : AnyLayout(VStackLayout(alignment: .center, spacing: 0))
         return VStack(spacing: 0) {
+            LookingBanner()
+                .frame(width: column)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+                .opacity(banner ? 1 : 0)
+                .frame(height: banner ? nil : 0, alignment: .top)
+                .clipped()
+                .accessibilityHidden(!banner)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: banner)
             Spacer(minLength: nerd ? 2 : ArtMetrics.topGap(for: size))
                 .frame(maxHeight: nerd ? 2 : CGFloat.infinity)
             row {
                 art(side: nerd ? nerdSide : artSlot)
                     .frame(maxWidth: nerd ? nil : CGFloat.infinity, alignment: .center)
-                trackBlock(bigSide: bigSide, nerdSide: nerdSide)
+                trackBlock(column: column, nerdSide: nerdSide)
             }
             .frame(maxWidth: .infinity, alignment: nerd ? .leading : .center)
-            strip(nerd: nerd)
-                // Normal: as wide as what it sits under (the cover, or Keyring's case).
-                .frame(width: nerd ? nil : stripWidth)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, nerd ? 4 : 10)
-            normalLowerBlock(size: size)
+            // Nerd mode's full-width line under the cover row.
+            strip(nerd: true)
+                .padding(.top, 4)
+                .opacity(nerd ? 1 : 0)
+                .frame(height: nerd ? nil : 0, alignment: .top)
+                .clipped()
+                .accessibilityHidden(!nerd)
+            normalLowerBlock(column: column)
                 .opacity(nerd ? 0 : 1)
                 .animation(nerd ? ModeMotion.lowerExit : ModeMotion.lowerEnter, value: nerd)
                 .frame(height: nerd ? 0 : nil, alignment: .top)
@@ -670,42 +711,134 @@ struct NowPlayingScreen: View {
         .frame(maxWidth: .infinity, maxHeight: scrolls ? nil : CGFloat.infinity, alignment: .top)
     }
 
-    /// Title, artist and the controls: centred under the big cover, or beside the small one in nerd
-    /// mode (smaller text, the controls centred in that column).
-    private func trackBlock(bigSide: CGFloat, nerdSide: CGFloat) -> some View {
+    /// Normal: status line, title, song bar and controls, left-aligned under the mini box (Figma).
+    /// Nerd: title and controls beside the small cover (smaller text, the controls centred there).
+    /// While a photo or GIF is up the song bar and controls step aside for "Back to the music"
+    /// (Figma "GIF on cover"); with nothing playing the empty square says so instead of the title.
+    private func trackBlock(column: CGFloat, nerdSide: CGFloat) -> some View {
         let nerd = layoutNerd
         let textScale = nerd ? ArtMetrics.compactTextScale : 1
-        return VStack(alignment: nerd ? .leading : .center, spacing: 0) {
+        let hideWords = !nerd && coverIsEmpty
+        let hidePlayer = !nerd && bleManager.photoHold
+        return VStack(alignment: .leading, spacing: 0) {
+            NowStatusLine(text: statusLine.text, color: statusLine.color, trailing: statusLine.trailing)
+                .padding(.top, 16)
+                .opacity(nerd ? 0 : 1)
+                .frame(height: nerd ? 0 : nil, alignment: .top)
+                .clipped()
+                .accessibilityHidden(nerd)
             // Drawn once at its normal size and scaled as a picture (owner, 2026-11-23: the text was
             // still "funky"). Resizing the font instead re-wrapped and redrew the words at every step of
             // the switch; a scale keeps them identical, only smaller or bigger. `ScaleLayout` reports the
             // scaled size so the column around it stays exact.
             ScaleLayout(scale: textScale) {
-                TrackInfo(title: trackTitle, subtitle: trackSubtitle, compact: nerd, leading: nerd)
+                TrackInfo(title: trackTitle, subtitle: trackSubtitle, compact: nerd, leading: true)
                     .scaleEffect(textScale, anchor: .topLeading)
             }
-                .frame(width: nerd ? nil : bigSide)
-                .frame(maxWidth: nerd ? CGFloat.infinity : nil, alignment: .leading)
-                .padding(.top, nerd ? 0 : 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, nerd ? 0 : 8)
+                .opacity(hideWords ? 0 : 1)
+                .frame(height: hideWords ? 0 : nil, alignment: .top)
+                .clipped()
+                .accessibilityHidden(hideWords)
+            strip(nerd: false)
+                .padding(.top, 14)
+                .opacity(nerd || hidePlayer ? 0 : 1)
+                .frame(height: nerd || hidePlayer ? 0 : nil, alignment: .top)
+                .clipped()
+                .accessibilityHidden(nerd || hidePlayer)
             PlaybackControls(spotifyManager: spotifyManager, compact: nerd)
-                .frame(maxWidth: nerd ? CGFloat.infinity : nil, alignment: .center)
-                .padding(.top, nerd ? 2 : 18)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, nerd ? 2 : 8)
+                .opacity(hidePlayer ? 0 : 1)
+                .frame(height: hidePlayer ? 0 : nil, alignment: .top)
+                .clipped()
+                .allowsHitTesting(!hidePlayer)
+                .accessibilityHidden(hidePlayer)
         }
+        .frame(width: nerd ? nil : column)
         .frame(maxWidth: nerd ? CGFloat.infinity : nil, minHeight: nerd ? nerdSide : nil, alignment: .topLeading)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: hidePlayer)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: hideWords)
     }
 
-    /// Normal mode's footer and, when there is room, a quiet line of this session's stats.
-    private func normalLowerBlock(size: CGSize) -> some View {
-        VStack(spacing: 0) {
-            NowPlayingFooter(primary: footerPrimary, secondary: footerSecondary)
-                .padding(.top, 6)
-            if ArtMetrics.showsSummary(for: size, dynamicTypeSize: dynamicTypeSize),
-               !bleManager.transferLog.isEmpty {
-                SessionSummary(entries: bleManager.transferLog)
+    /// Normal mode under the controls: the transition and brightness chips (Figma), or "Back to the
+    /// music" while a photo or GIF is up; then any Spotify problem in small words.
+    private func normalLowerBlock(column: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if bleManager.photoHold {
+                backToMusicButton
                     .padding(.top, 18)
                     .transition(.opacity)
+            } else {
+                chipsRow
+                    .padding(.top, 14)
+                    .transition(.opacity)
+            }
+            if let secondary = footerSecondary {
+                Text(secondary)
+                    .themeText(.footnote)
+                    .foregroundStyle(theme.inkSoft)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
             }
         }
+        .frame(width: column, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: bleManager.photoHold)
+    }
+
+    /// Figma: "+ Pixel dissolve ›" (opens the transitions) and "☼ 70% ›" (a small brightness control).
+    private var chipsRow: some View {
+        HStack(spacing: 8) {
+            NowChip(symbol: "sparkle", text: transitionChipValue, hint: "Opens the transitions") {
+                onOpen(.transitions)
+            }
+            .accessibilityLabel("Transition, \(transitionChipValue)")
+            NowChip(symbol: "sun.max", text: "\(brightnessPercent)%", hint: "Changes your box's brightness") {
+                showBrightness = true
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel("Brightness, \(brightnessPercent) percent")
+        }
+        .sheet(isPresented: $showBrightness) {
+            BrightnessSheet(bleManager: bleManager)
+                .environment(\.theme, theme)
+                .preferredColorScheme(theme.colorScheme)
+                .presentationDetents([.height(220)])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// Full-width square button under a photo or GIF (Figma "Back to the music").
+    private var backToMusicButton: some View {
+        Button(action: backToSpotify) {
+            Text("Back to the music")
+                .themeText(.button)
+                .foregroundStyle(theme.ink)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ThemedPressStyle())
+        .accessibilityHint("Shows the song that is playing on your box again")
+    }
+
+    /// The box's backlight as people think of it (the board takes 0...255).
+    private var brightnessPercent: Int {
+        Int((Double(bleManager.brightness) / 255 * 100).rounded())
+    }
+
+    /// Same wording as Your box > Transition: the only one switched on, else the one the box played
+    /// last, else "Random".
+    private var transitionChipValue: String {
+        let off = TransitionPrefs.disabledSet(from: disabledTransitionsRaw)
+        let on = TransitionCatalog.all.filter { !off.contains($0.id) }
+        if on.count == 1 { return on[0].name }
+        if on.isEmpty { return "No transition" }
+        if let last = bleManager.transitionEvent?.name, !last.isEmpty { return last }
+        return "Random"
     }
 
     /// Nerd mode under the progress line: the live details (first, right under the song and its
@@ -767,13 +900,28 @@ struct NowPlayingScreen: View {
                 .rotationEffect(.degrees(layoutNerd ? 0 : theme.artTilt))
             }
         }
+        // Nothing playing (Figma): a dashed empty square where the box would be. The box stays in the
+        // tree underneath (hidden), so the mirrored transitions keep their view.
+        .opacity(showsEmptyCover ? 0 : 1)
+        .overlay(alignment: .bottom) {
+            if showsEmptyCover {
+                EmptyCover(
+                    side: housing == nil ? side : KeychainMetrics.caseWidth(for: side),
+                    title: theme.id.text(.nothingPlaying),
+                    subtitle: theme.id.text(.playSomething)
+                )
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: showsEmptyCover)
         // Nerd mode: keep the peeking card clear of the track text beside the cover.
         .padding(.trailing, layoutNerd && back != nil ? PeekCard.peek(for: side) + 8 : 0)
         .contentShape(Rectangle())
         .onTapGesture { coverTapped() }
         .accessibilityAddTraits(photoUp || canReshow ? .isButton : [])
         .accessibilityHint(
-            photoUp ? "Double-tap to go back to Spotify"
+            gifIsUp && !layoutNerd ? (bleManager.canShowGIFAgain ? "Double-tap to play the GIF again" : "")
+                : photoUp ? "Double-tap to go back to Spotify"
                 : (canReshow ? (bleManager.lastPictureIsGIF ? "Double-tap to show your last GIF on the display" : "Double-tap to show your last photo on the display") : "")
         )
         .accessibilityAction { coverTapped() }
@@ -805,6 +953,87 @@ struct NowPlayingScreen: View {
             animation: shownIsPhoto ? bleManager.playingAnimation : nil
         )
         // No text over the cover while a GIF sends (owner, 2026-12-03): the status line shows its progress.
+        // Once it plays (Figma "GIF on cover"): a small tag top-left and a replay square bottom-right.
+        .overlay(alignment: .topLeading) {
+            if gifIsUp, !layoutNerd, let tag = gifTag {
+                Text(tag)
+                    .themeText(.eyebrow)
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.72)))
+                    .padding(8)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if gifIsUp, !layoutNerd, bleManager.canShowGIFAgain {
+                Button(action: showGIFAgain) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 32, height: 32)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.72)))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ThemedPressStyle())
+                .padding(2)
+                .accessibilityLabel("Play the GIF again")
+                .transition(.opacity)
+            }
+        }
+    }
+
+    /// A GIF the person chose is on the box right now (not a photo).
+    private var gifIsUp: Bool {
+        bleManager.photoHold && bleManager.lastPictureIsGIF && !bleManager.photoHoldIsStartup
+    }
+
+    /// "GIF · 4.2 S · 63 FRAMES", from the frames the cover plays (the board's own).
+    private var gifTag: String? {
+        guard let anim = bleManager.playingAnimation, let frames = anim.images?.count, frames > 0 else { return nil }
+        return String(format: "GIF · %.1f s · %d frames", anim.duration, frames)
+    }
+
+    /// Nothing is playing and no photo or GIF is up: the empty square (normal mode only).
+    private var coverIsEmpty: Bool {
+        spotifyManager.currentTrack == nil && !bleManager.photoHold
+    }
+
+    private var showsEmptyCover: Bool { coverIsEmpty && !layoutNerd }
+
+    /// The mono line under the cover (Figma): where the picture is and how long it took, or what is
+    /// happening now in the box's light colour. Marker colour = status only.
+    private var statusLine: (text: String, color: Color, trailing: String?) {
+        if !bleManager.isConnected {
+            return ("Not connected", theme.inkFaint, nil)
+        }
+        if stripFailed {
+            return ("Couldn't send the cover", theme.destructive, nil)
+        }
+        let live = glowColor ?? theme.display
+        if bleManager.isTransferring {
+            let pct = Int((min(1, max(0, bleManager.transferProgress)) * 100).rounded())
+            // Speed: no live KB/s is published while a send runs (only per finished send, in the log),
+            // so nothing is shown on the right rather than an old figure.
+            return ("\(bleManager.sendingAnimation ? "Sending GIF" : "Sending new cover") · \(pct)%", live, nil)
+        }
+        if bleManager.sendStage != .idle {
+            return ("Checking your box…", live, nil)
+        }
+        if gifIsUp {
+            return (bleManager.canShowGIFAgain ? "On your box · tap the picture to replay" : "On your box", theme.display, nil)
+        }
+        if bleManager.photoHold {
+            return ("On your box · tap the picture for the music", theme.display, nil)
+        }
+        if let last = bleManager.transferLog.last, bleManager.lastTransferResult != nil {
+            return ("On your box · " + String(format: "%.1f s", Double(last.totalMs) / 1000), theme.display, nil)
+        }
+        return ("Your box is ready", theme.display, nil)
     }
 
     /// The progress line: under the big cover in normal mode; full width and thinner under the cover

@@ -41,25 +41,19 @@ struct TransitionSwipeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeader(title: "Swipe transitions") { dismiss() }
-                .padding(.horizontal, theme.margin + 4)
-            progress
-                .padding(.horizontal, theme.margin + 4)
-                .padding(.top, 6)
+            topBar
+                .padding(.horizontal, theme.margin)
             Spacer(minLength: 12)
             if index < deck.count {
-                speedPicker
-                    .padding(.horizontal, theme.margin + 4)
-                    .padding(.top, 10)
-                Spacer(minLength: 8)
                 cardStack
-                    .padding(.horizontal, theme.margin + 4)
-                Spacer(minLength: 16)
+                    .padding(.horizontal, theme.margin)
+                Spacer(minLength: 20)
                 controls
                     .padding(.bottom, 28)
+                Spacer(minLength: 0)
             } else {
                 finished
-                    .padding(.horizontal, theme.margin + 4)
+                    .padding(.horizontal, theme.margin)
                 Spacer()
             }
         }
@@ -85,32 +79,42 @@ struct TransitionSwipeView: View {
         }
     }
 
-    // MARK: - Progress
+    // MARK: - Top bar
 
-    private var progress: some View {
-        let liked = history.filter(\.liked).count
-        return VStack(alignment: .leading, spacing: 6) {
+    /// Figma: "Close" left, "12 OF 107 · 42 ON" in mono in the middle, undo on the right.
+    private var topBar: some View {
+        let enabled = TransitionPrefs.enabledCount(disabledRaw: disabledRaw)
+        let position = min(index + 1, deck.count)
+        return ZStack {
+            Text("\(position) of \(deck.count) \u{00B7} \(enabled) on")
+                .themeText(.eyebrow)
+                .monospacedDigit()
+                .foregroundStyle(theme.inkSoft)
+                .accessibilityLabel("\(position) of \(deck.count), \(enabled) switched on")
             HStack {
-                Text("\(min(index + 1, deck.count)) of \(deck.count)")
-                    .themeText(.rowValue)
-                    .monospacedDigit()
-                    .foregroundStyle(theme.ink)
-                Spacer()
-                Text("\(liked) kept \u{00B7} \(history.count - liked) off")
-                    .themeText(.statCaption)
-                    .monospacedDigit()
-                    .foregroundStyle(theme.inkSoft)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(theme.ringOff.opacity(0.35))
-                    Capsule().fill(theme.display)
-                        .frame(width: geo.size.width * CGFloat(index) / CGFloat(max(1, deck.count)))
+                Button { dismiss() } label: {
+                    Text("Close")
+                        .themeText(.rowValue)
+                        .foregroundStyle(theme.ink)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(ThemedPressStyle())
+                Spacer()
+                Button { undo() } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(theme.ink)
+                        .frame(width: 44, height: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ThemedPressStyle())
+                .disabled(history.isEmpty)
+                .opacity(history.isEmpty ? 0.3 : 1)
+                .accessibilityLabel("Undo")
             }
-            .frame(height: 4)
-            .accessibilityHidden(true)
         }
+        .padding(.top, 8)
     }
 
     // MARK: - Preview speed
@@ -135,35 +139,42 @@ struct TransitionSwipeView: View {
             .map { String($0) }.joined(separator: ",")
     }
 
+    /// "PREVIEW 0.25x 0.5x 1x 1.3x" as small square chips; several can be on (each loop plays the next).
     private var speedPicker: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 6) {
+            Text("Preview")
+                .themeText(.eyebrow)
+                .foregroundStyle(theme.inkFaint)
+                .padding(.trailing, 2)
+                .accessibilityHidden(true)
             ForEach(previewSpeeds, id: \.value) { option in
                 let selected = selectedSpeeds.contains(option.value)
                 Button {
                     toggleSpeed(option.value)
                 } label: {
-                    VStack(spacing: 1) {
-                        Text(option.label)
-                            .themeText(.rowValue)
-                            .foregroundStyle(selected ? theme.ink : theme.inkSoft)
-                        Text(option.rate)
-                            .themeText(.statCaption)
-                            .monospacedDigit()
-                            .foregroundStyle(theme.inkFaint)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(
-                        Capsule().fill(selected ? theme.ringOff.opacity(0.3) : .clear)
-                    )
-                    .contentShape(Rectangle())
+                    Text(option.rate.replacingOccurrences(of: "x", with: "\u{00D7}"))
+                        .themeText(.eyebrow)
+                        .monospacedDigit()
+                        .foregroundStyle(selected ? theme.onPrimary : theme.inkSoft)
+                        .padding(.horizontal, 7)
+                        .frame(minHeight: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(selected ? theme.primaryFill : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 2)
+                                .stroke(selected ? Color.clear : theme.rule, lineWidth: 1)
+                        )
+                        // 44 pt tall target around the small chip.
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(option.label) preview, \(option.rate)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(3)
-        .overlay(Capsule().stroke(theme.ringOff.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Cards
@@ -182,40 +193,67 @@ struct TransitionSwipeView: View {
                 .rotationEffect(.degrees(Double(drag.width + flying * 600) / 22))
                 .overlay(stamps)
                 .gesture(swipeGesture)
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("Swipe right to keep it on, left to switch it off")
-                .accessibilityAction(named: "Keep on") { decide(liked: true) }
-                .accessibilityAction(named: "Switch off") { decide(liked: false) }
         }
         .id(index)
     }
 
     private func card(_ info: TransitionInfo, live: Bool) -> some View {
         let wasOn = !TransitionPrefs.disabledSet(from: disabledRaw).contains(info.id)
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 6) {
+            cardMain(info, live: live)
+                // The picture and words are one VoiceOver element carrying the swipe actions; the
+                // preview-speed chips below stay separate buttons.
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(wasOn ? Text("On now") : Text("Off now"))
+                .accessibilityHint("Swipe right to keep it on, left to switch it off")
+                .accessibilityAction(named: "Keep on") { decide(liked: true) }
+                .accessibilityAction(named: "Switch off") { decide(liked: false) }
+            HStack(spacing: 8) {
+                if live { speedPicker }
+                Spacer(minLength: 0)
+                Text(wasOn ? "On now" : "Off now")
+                    .themeText(.eyebrow)
+                    .foregroundStyle(wasOn ? theme.spotify : theme.inkFaint)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 2)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 3)
+                .fill(theme.artSurface)
+                .shadow(color: .black.opacity(0.18), radius: 14, y: 8)
+        )
+    }
+
+    /// Live preview, name in sheetTitle with "#index" on the right, then the blurb (Figma "07").
+    private func cardMain(_ info: TransitionInfo, live: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             Group {
                 if live {
                     LoopingTransitionPreview(id: info.id, duration: info.duration,
-                                         speeds: selectedSpeeds, showsSpeed: true)
+                                             speeds: selectedSpeeds, showsSpeed: true)
                 } else {
                     SampleCover(variant: 0)
                 }
             }
             .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: theme.artCornerRadius + 4, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: theme.artCornerRadius))
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(info.name)
-                        .themeText(.heading)
+                        .themeText(.sheetTitle)
                         .foregroundStyle(theme.ink)
+                        .lineLimit(2)
                     if info.quick {
                         Text("quick")
-                            .themeText(.statCaption)
+                            .themeText(.eyebrow)
                             .foregroundStyle(theme.inkFaint)
                     }
-                    Spacer()
-                    Text(wasOn ? "on now" : "off now")
-                        .themeText(.statCaption)
+                    Spacer(minLength: 4)
+                    Text("#\(info.id)")
+                        .themeText(.eyebrow)
+                        .monospacedDigit()
                         .foregroundStyle(theme.inkFaint)
                 }
                 Text(info.blurb)
@@ -223,18 +261,8 @@ struct TransitionSwipeView: View {
                     .foregroundStyle(theme.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 2)
         }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: theme.artCornerRadius + 10, style: .continuous)
-                .fill(theme.artSurface)
-                .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.artCornerRadius + 10, style: .continuous)
-                .stroke(theme.ringOff.opacity(0.4), lineWidth: 1)
-        )
     }
 
     /// "KEEP" / "NOPE" stamps that fade in with the drag.
@@ -256,7 +284,7 @@ struct TransitionSwipeView: View {
 
     private func stamp(_ text: String, color: Color, angle: Double) -> some View {
         Text(text)
-            .font(.system(size: 30, weight: .heavy, design: .rounded))
+            .font(.system(size: 26, weight: .heavy, design: .monospaced))
             .foregroundStyle(color)
             .padding(.horizontal, 10)
             .padding(.vertical, 2)
@@ -282,34 +310,41 @@ struct TransitionSwipeView: View {
 
     // MARK: - Buttons
 
+    /// Figma: an outlined square cross labelled OFF and a filled square heart labelled KEEP ON.
     private var controls: some View {
-        HStack(spacing: 28) {
-            roundButton(system: "xmark", tint: theme.destructive, size: 64, label: "Switch off") {
+        HStack(spacing: 40) {
+            squareButton(system: "xmark", caption: "Off", filled: false, label: "Switch off") {
                 decide(liked: false)
             }
-            roundButton(system: "arrow.uturn.backward", tint: theme.inkSoft, size: 46, label: "Undo") {
-                undo()
-            }
-            .disabled(history.isEmpty)
-            .opacity(history.isEmpty ? 0.35 : 1)
-            roundButton(system: "heart.fill", tint: theme.spotify, size: 64, label: "Keep on") {
+            squareButton(system: "heart.fill", caption: "Keep on", filled: true, label: "Keep on") {
                 decide(liked: true)
             }
         }
     }
 
-    private func roundButton(system: String, tint: Color, size: CGFloat, label: String,
-                             action: @escaping () -> Void) -> some View {
+    private func squareButton(system: String, caption: String, filled: Bool, label: String,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: system)
-                .font(.system(size: size * 0.38, weight: .bold))
-                .foregroundStyle(tint)
-                .frame(width: size, height: size)
-                .background(Circle().fill(theme.artSurface))
-                .overlay(Circle().stroke(tint.opacity(0.5), lineWidth: 2))
-                .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
+            VStack(spacing: 10) {
+                Image(systemName: system)
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(filled ? theme.onPrimary : theme.ink)
+                    .frame(width: 64, height: 64)
+                    .background(
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(filled ? theme.primaryFill : Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 3)
+                            .stroke(filled ? Color.clear : theme.inkSoft, lineWidth: 1.5)
+                    )
+                Text(caption)
+                    .themeText(.eyebrow)
+                    .foregroundStyle(theme.inkFaint)
+            }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ThemedPressStyle())
         .accessibilityLabel(label)
     }
 

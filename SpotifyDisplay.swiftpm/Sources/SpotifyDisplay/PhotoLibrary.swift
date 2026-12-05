@@ -170,7 +170,7 @@ struct PhotoLibraryView: View {
     /// A GIF chosen on the GIFs tab (BLE_PROTOCOL 1.25): from GIPHY, or made from a video.
     let onGIF: (GifChoice) -> Void
 
-    private enum Tab: Hashable { case photos, gifs }
+    private enum Tab: Hashable { case photos, gifs, qr }
     @State private var tab = Tab.photos
 
     @ObservedObject private var library = PhotoLibrary.shared
@@ -183,16 +183,26 @@ struct PhotoLibraryView: View {
     /// Photos still being read and saved after a multi-pick (shown under the add button).
     @State private var adding = 0
     @State private var addFailed = 0
+    /// Select mode on the saved grid: tap photos to pick them, then delete them together.
+    @State private var selecting = false
+    @State private var selected = Set<PhotoLibrary.Item.ID>()
+    @State private var confirmDelete = false
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                SheetHeader(title: tabPage != nil ? "Library" : (tab == .photos ? "Photos" : "GIFs")) { dismiss() }
-                BoxSegmented(selection: $tab, options: [(Tab.photos, "Photos"), (Tab.gifs, "GIFs")])
+                SheetHeader(title: tabPage != nil ? "Library" : (tab == .photos ? "Photos" : tab == .gifs ? "GIFs" : "QR codes")) { dismiss() }
+                BoxSegmented(selection: $tab, options: [(Tab.photos, "Photos"), (Tab.gifs, "GIFs"), (Tab.qr, "QR")])
                 if tab == .gifs {
                     GifPageContent(onSend: onGIF) { dismiss() }
+                } else if tab == .qr {
+                    // A code is shown like a photo: the same send path, no BLE change.
+                    QRPageContent { jpeg in
+                        onChoose(jpeg)
+                        dismiss()
+                    }
                 } else {
                 // Several at once go straight into Saved; a single pick is shown on the keychain.
                 // `.current`: the photo as stored (often HEIC), not transcoded to JPEG first, which was
@@ -236,9 +246,44 @@ struct PhotoLibraryView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(library.items.isEmpty ? "Saved" : "\(library.items.count) photos \u{00B7} \(library.items.filter(\.isFavorite).count) starred")
-                        .themeText(.eyebrow)
-                        .foregroundStyle(theme.inkFaint)
+                    HStack {
+                        Text(selecting ? "\(selected.count) selected"
+                             : library.items.isEmpty ? "Saved" : "\(library.items.count) photos \u{00B7} \(library.items.filter(\.isFavorite).count) starred")
+                        Spacer(minLength: 8)
+                        if !library.items.isEmpty {
+                            Button {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    selecting.toggle()
+                                    selected.removeAll()
+                                }
+                            } label: {
+                                Text(selecting ? "Done" : "Select")
+                                    .foregroundStyle(theme.ink)
+                                    .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint(selecting ? "Leaves select mode" : "Pick photos to delete")
+                        }
+                    }
+                    .themeText(.eyebrow)
+                    .foregroundStyle(theme.inkFaint)
+                    if selecting {
+                        Button {
+                            confirmDelete = true
+                        } label: {
+                            Text(selected.isEmpty ? "Delete" : "Delete \(selected.count)")
+                                .themeText(.button)
+                                .foregroundStyle(Color.white)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.destructive))
+                        }
+                        .buttonStyle(ThemedPressStyle())
+                        .disabled(selected.isEmpty)
+                        .opacity(selected.isEmpty ? 0.4 : 1)
+                        .padding(.vertical, 6)
+                        .transition(.opacity)
+                    }
                     Text(library.items.isEmpty
                          ? "Photos you show on the keychain are saved here, so you can show them again."
                          : "Tap one to show it again. Once shown, they are on the keychain's card, so they appear in about a second; greyed ones were added together and haven't been shown yet. Touch and hold to star one or remove it from this list. With Start-up picture on in Settings, a starred photo shows when the keychain connects and nothing is playing.")
@@ -250,11 +295,16 @@ struct PhotoLibraryView: View {
                 LazyVGrid(columns: columns, spacing: 4) {
                     ForEach(library.items) { item in
                         Button {
+                            if selecting {
+                                if selected.contains(item.id) { selected.remove(item.id) } else { selected.insert(item.id) }
+                                return
+                            }
                             guard let jpeg = library.jpeg(for: item) else { return }
                             onChoose(jpeg)
                             dismiss()
                         } label: {
                             PhotoThumb(item: item)
+                                .overlay { if selecting { SelectMark(on: selected.contains(item.id)) } }
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -287,6 +337,20 @@ struct PhotoLibraryView: View {
             .padding(.bottom, 32)
         }
         .background(theme.background.ignoresSafeArea())
+        .alert("Delete \(selected.count) photo\(selected.count == 1 ? "" : "s")?", isPresented: $confirmDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) {
+                for item in library.items where selected.contains(item.id) { library.remove(item) }
+                selected.removeAll()
+                selecting = false
+            }
+        } message: {
+            Text("They're removed from this list on your phone. Your Photos app keeps the originals.")
+        }
+        .onChange(of: tab) { _ in
+            selecting = false
+            selected.removeAll()
+        }
     }
 
     private var addingStatus: String {

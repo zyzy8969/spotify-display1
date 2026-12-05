@@ -1,0 +1,152 @@
+import SwiftUI
+import UIKit
+import Combine
+
+/// Songs whose cover the box has shown (a fresh send or a cache hit), saved on the phone for the
+/// "Saved on your box" page: title, artist, when it was last on the box and a small thumbnail. The board
+/// only reports how many covers it keeps, not which, so this is the phone's own record (no BLE change).
+/// Newest first, at most `cap`; Clear covers empties it with the board's card.
+@MainActor
+final class ShownCovers: ObservableObject {
+    static let shared = ShownCovers()
+    static let cap = 2000
+
+    struct Entry: Codable, Identifiable, Equatable {
+        /// Spotify track id, also the thumbnail's file name.
+        let id: String
+        var title: String
+        var artist: String
+        var lastShown: Date
+    }
+
+    @Published private(set) var entries: [Entry] = []
+    /// Bumped when a thumbnail lands, so the grid redraws.
+    @Published private(set) var thumbsVersion = 0
+
+    private var cancellables = Set<AnyCancellable>()
+    private var attached = false
+    private let cache = NSCache<NSString, UIImage>()
+
+    private let directory: URL? = {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let dir = base.appendingPathComponent("ShownCovers.v1", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    private var indexURL: URL? { directory?.appendingPathComponent("index.json") }
+
+    private init() {
+        if let url = indexURL, let data = try? Data(contentsOf: url),
+           let saved = try? JSONDecoder().decode([Entry].self, from: data) {
+            entries = saved
+        }
+        cache.countLimit = 300
+    }
+
+    /// Starts recording. Safe to call more than once (only the first call subscribes). Call it once the
+    /// managers exist (ContentView's onAppear); Settings calls it too.
+    func attach(bleManager: BLEManager, spotifyManager: SpotifyManager) {
+        guard !attached else { return }
+        attached = true
+        bleManager.$lastConfirmedTrackId
+            .compactMap { $0 }
+            .sink { [weak self, weak spotifyManager] trackId in
+                let store: ShownCovers? = self
+                let spotify: SpotifyManager? = spotifyManager
+                Task { @MainActor in
+                    guard let store, let spotify, let track = spotify.currentTrack, track.id == trackId else { return }
+                    store.record(track)
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// The cover of `track` is on the box now.
+    func record(_ track: Track) {
+        let artist = track.artists.map(\.name).joined(separator: ", ")
+        var list = entries
+        if let i = list.firstIndex(where: { $0.id == track.id }) {
+            var entry = list.remove(at: i)
+            entry.title = track.name
+            entry.artist = artist
+            entry.lastShown = Date()
+            list.insert(entry, at: 0)
+        } else {
+            list.insert(Entry(id: track.id, title: track.name, artist: artist, lastShown: Date()), at: 0)
+        }
+        if list.count > Self.cap {
+            for gone in list[Self.cap...] { removeThumb(gone.id) }
+            list = Array(list.prefix(Self.cap))
+        }
+        entries = list
+        saveIndex()
+        if !hasThumb(track.id), let url = Self.thumbURL(track.album?.images ?? []) {
+            let id = track.id
+            Task { await self.downloadThumb(id: id, from: url) }
+        }
+    }
+
+    /// Everything (Clear covers emptied the board's card).
+    func removeAll() {
+        for entry in entries { removeThumb(entry.id) }
+        entries = []
+        cache.removeAllObjects()
+        saveIndex()
+    }
+
+    func thumbnail(for id: String) -> UIImage? {
+        if let hit = cache.object(forKey: id as NSString) { return hit }
+        guard let url = thumbFile(id), let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
+            return nil
+        }
+        cache.setObject(image, forKey: id as NSString)
+        return image
+    }
+
+    // MARK: Files
+
+    private func thumbFile(_ id: String) -> URL? { directory?.appendingPathComponent(id + ".jpg") }
+
+    private func hasThumb(_ id: String) -> Bool {
+        guard let url = thumbFile(id) else { return true }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    private func removeThumb(_ id: String) {
+        if let url = thumbFile(id) { try? FileManager.default.removeItem(at: url) }
+        cache.removeObject(forKey: id as NSString)
+    }
+
+    private func saveIndex() {
+        guard let url = indexURL, let data = try? JSONEncoder().encode(entries) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    /// Spotify's image closest to 300 px (they come as 640 / 300 / 64).
+    private static func thumbURL(_ images: [AlbumImage]) -> URL? {
+        let best = images.min { abs(($0.width ?? 640) - 300) < abs(($1.width ?? 640) - 300) }
+        return best.flatMap { URL(string: $0.url) }
+    }
+
+    private func downloadThumb(id: String, from url: URL) async {
+        guard let result = try? await URLSession.shared.data(from: url) else { return }
+        let (data, response) = result
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) { return }
+        guard let image = UIImage(data: data) else { return }
+        // 160 px is plenty for a third of the screen and keeps 2000 of them small.
+        let side: CGFloat = 160
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        guard entries.contains(where: { $0.id == id }),
+              let jpeg = small.jpegData(compressionQuality: 0.8), let file = thumbFile(id) else { return }
+        try? jpeg.write(to: file, options: .atomic)
+        cache.setObject(small, forKey: id as NSString)
+        thumbsVersion &+= 1
+    }
+}

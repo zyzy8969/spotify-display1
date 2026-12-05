@@ -320,23 +320,11 @@ struct KeychainHousing<Screen: View>: View {
         // The box (owner, 2026-12-03/04): screen centred in a black case, no light on the front.
         let chin = bezel
         let caseHeight = screenSide + bezel + chin
-        let ringSize = chrome ? side * 0.13 : 0
-        let ringWidth = chrome ? max(3, side * 0.017) : 0
         let chromeOpacity: Double = chrome ? 1 : 0
         let caseShape = RoundedRectangle(cornerRadius: max(3, caseWidth * 0.035))
 
+        // No key ring on top (owner, 2026-12-05: "remove the keyring from the top of the chain").
         VStack(spacing: 0) {
-            Circle()
-                .stroke(housing.ring, lineWidth: ringWidth)
-                .frame(width: ringSize, height: ringSize)
-                .opacity(chromeOpacity)
-            Capsule()
-                .fill(housing.ring)
-                .frame(width: ringSize * 0.3, height: ringSize * 0.5)
-                .opacity(chromeOpacity)
-                .padding(.top, -ringWidth)
-                .padding(.bottom, -ringSize * 0.12)
-                .zIndex(-1)
             ZStack(alignment: .top) {
                 if let behindCase {
                     behindCase.accessibilityHidden(true)

@@ -36,6 +36,8 @@ struct ContentView: View {
         .onAppear {
             bleManager.startScanning()
             spotifyManager.startMonitoring(bleManager: bleManager)
+            // Records which covers the box shows, for Box > Saved on your box.
+            ShownCovers.shared.attach(bleManager: bleManager, spotifyManager: spotifyManager)
         }
         // The box's own screens follow day / night too (BLE_PROTOCOL 1.33).
         .onChange(of: boxDark) { _ in bleManager.applyBoardTheme() }

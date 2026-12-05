@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Nerd mode's area under the compact player's progress line. The live details and the cache history
-/// (last three transfers) are pinned at the top and do not scroll; under them the session log (every BLE / transfer line since the app was opened,
-/// `BLEManager.eventLog`, newest at the bottom) scrolls on its own. It follows new lines while the
-/// person is at the bottom and stays put when they have scrolled up (a "newest" button takes them
-/// back down). The caller provides the side margins and the smaller text (`themeTextScale`).
+/// Nerd mode's area under the compact player's progress line (Figma "the box", Live column): three
+/// session tiles, the LIVE key / value block and the last three transfers are pinned at the top and do
+/// not scroll; under them the session log (every BLE / transfer line since the app was opened,
+/// `BLEManager.eventLog`, newest at the bottom) scrolls on its own in a bordered mono panel. It follows
+/// new lines while the person is at the bottom and stays put when they have scrolled up (a "newest"
+/// chip takes them back down). The caller provides the side margins and the smaller text
+/// (`themeTextScale`).
 struct NerdLogView: View {
     @ObservedObject var bleManager: BLEManager
     @ObservedObject var spotifyManager: SpotifyManager
@@ -20,28 +22,39 @@ struct NerdLogView: View {
     @State private var following = true
     /// The bottom row is on screen.
     @State private var bottomVisible = true
-    /// The full cache history sheet (from the button beside "Cache history").
+    /// The Transfers page (from "All" beside "Last transfers").
     @State private var showFullHistory = false
 
     private static let bottomID = "nerd-log-bottom"
 
     var body: some View {
         let lines = bleManager.eventLog
+        let entries = bleManager.transferLog
         VStack(alignment: .leading, spacing: 0) {
             // Starts right under the progress line (no gap, no divider above it).
+            StatsTileRow(items: [
+                StatsTileItem(
+                    value: SessionStats.averageMs(entries, cacheHit: true).map(StatsFormat.seconds) ?? StatsFormat.none,
+                    caption: "Avg cached"
+                ),
+                StatsTileItem(
+                    value: SessionStats.averageMs(entries, cacheHit: false).map(StatsFormat.seconds) ?? StatsFormat.none,
+                    caption: "Avg new"
+                ),
+                StatsTileItem(
+                    value: bleManager.sdCacheEntryCount.map { $0.formatted() } ?? StatsFormat.none,
+                    caption: "On SD"
+                )
+            ])
             LiveDetails(bleManager: bleManager, spotifyManager: spotifyManager)
-            ThemedDivider()
-                .padding(.vertical, 8)
-            CacheHistory(entries: bleManager.transferLog) {
+                .padding(.top, 12)
+            CacheHistory(entries: entries) {
                 showFullHistory = true
             }
-            ThemedDivider()
-                .padding(.vertical, 8)
-            Text(theme.id.text(.sessionLog))
-                .themeText(.eyebrow)
-                .foregroundStyle(theme.inkFaint)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, 8)
+            .padding(.top, 12)
+            StatsEyebrow(text: theme.id.text(.sessionLog))
+                .padding(.top, 12)
+                .padding(.bottom, 6)
             log(lines)
         }
         .sheet(isPresented: $showFullHistory) {
@@ -73,6 +86,8 @@ struct NerdLogView: View {
                         }
                         .onDisappear { bottomVisible = false }
                 }
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
                 .textSelection(.enabled)
             }
             // Finger moving down = scrolling up to older lines: stop following. A drag that ends with
@@ -92,6 +107,11 @@ struct NerdLogView: View {
                         .transition(.opacity)
                 }
             }
+            .overlay(
+                RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
+                    .strokeBorder(theme.rule, lineWidth: 1)
+                    .allowsHitTesting(false)
+            )
             .onChange(of: lines.last?.id) { _ in
                 guard following, active else { return }
                 if reduceMotion {
@@ -119,6 +139,7 @@ struct NerdLogView: View {
         }
     }
 
+    /// Square "↓ NEWEST" chip in the primary colours, inside the log panel's corner.
     private func newestButton(_ proxy: ScrollViewProxy) -> some View {
         Button {
             following = true
@@ -130,35 +151,33 @@ struct NerdLogView: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: "arrow.down")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 9, weight: .bold))
                 Text(theme.id.text(.newestLine))
-                    .themeText(.footnote)
+                    .themeText(.eyebrow)
                     .lineLimit(1)
             }
-            .foregroundStyle(theme.ink)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Capsule().fill(theme.background))
-            .overlay(Capsule().stroke(theme.ringOff, lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.12), radius: 6, x: 0, y: 2)
-            .frame(minWidth: 44, minHeight: 44)
+            .foregroundStyle(theme.onPrimary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 2).fill(theme.primaryFill))
+            .frame(minWidth: 44, minHeight: 44, alignment: .bottomTrailing)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .padding(.bottom, 6)
+        .buttonStyle(ThemedPressStyle())
+        .padding(.trailing, 8)
+        .padding(.bottom, 8)
         .accessibilityLabel("Scroll to the newest log line")
     }
 }
 
-/// One session-log line in the Live details style: time on the left (faint), the event on the right,
-/// and a small shape-coded marker for sends (ring), replies (dot), transitions and errors. The line's
-/// own text says "tx" / "rx" / "error" too, so nothing relies on colour alone.
+/// One session-log line: time on the left (faint), the event on the right. Bluetooth sends and
+/// replies are blue, errors red, everything else grey. The line's own text says "tx" / "rx" / "error"
+/// too, so nothing relies on colour alone.
 struct SessionLogRow: View {
     let line: LogLine
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .caption2) private var markerSize: CGFloat = 6
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -171,74 +190,57 @@ struct SessionLogRow: View {
             Text(Self.timeFormatter.string(from: line.date))
                 .themeText(.mono)
                 .foregroundStyle(theme.inkFaint)
-            marker
-                .frame(width: markerSize, height: markerSize)
-                .alignmentGuide(.firstTextBaseline) { d in d[.bottom] }
             Text(line.text)
                 .themeText(.mono)
-                .foregroundStyle(line.kind == .error ? theme.destructive : theme.inkSoft)
+                .foregroundStyle(color)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 1.5)
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder
-    private var marker: some View {
+    private var color: Color {
         switch line.kind {
-        case .info:
-            Color.clear
-        case .tx:
-            StateMarker(filled: false, fillColor: theme.display, ringColor: theme.display, size: markerSize)
-        case .rx:
-            StateMarker(filled: true, fillColor: theme.display, ringColor: theme.display, size: markerSize)
-        case .transition:
-            StateMarker(filled: true, fillColor: theme.accent, ringColor: theme.accent, size: markerSize)
-        case .error:
-            StateMarker(filled: true, fillColor: theme.destructive, ringColor: theme.destructive, size: markerSize)
+        case .error: return theme.destructive
+        case .tx, .rx: return theme.display
+        case .info, .transition: return theme.inkSoft
         }
     }
 }
 
 // MARK: - Live details
 
-/// What the display is doing right now, plus a few short values from this session's transfers (the
-/// history and totals are in Settings > Lifetime stats). Label / value rows; values in monospace.
+/// What the box is doing right now: mono caps labels, mono values (Figma LIVE block). The averages and
+/// the SD count are in the tiles above; the history and totals are on Your box > Stats.
 struct LiveDetails: View {
     @ObservedObject var bleManager: BLEManager
     @ObservedObject var spotifyManager: SpotifyManager
     @Environment(\.theme) private var theme
     /// Label column; values start after it, well clear of the labels.
-    @ScaledMetric(relativeTo: .caption2) private var labelWidth: CGFloat = 76
+    @ScaledMetric(relativeTo: .caption2) private var labelWidth: CGFloat = 70
 
     private struct Row: Identifiable {
         let id: String
         let label: String
         let value: String
-        var isError = false
+        var color: Color? = nil
     }
 
-    private static let none = "\u{2014}"
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(theme.id.text(.liveDetails))
-                .themeText(.eyebrow)
-                .foregroundStyle(theme.inkFaint)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, 4)
+        VStack(alignment: .leading, spacing: 4) {
             ForEach(rows) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(row.label)
-                        .themeText(.mono)
+                        .themeText(.statCaption)
                         .foregroundStyle(theme.inkFaint)
+                        .lineLimit(1)
                         .frame(width: labelWidth, alignment: .leading)
                     // One line each, so the block never changes height (it is pinned above the log).
                     Text(row.value)
                         .themeText(.mono)
                         .monospacedDigit()
-                        .foregroundStyle(row.isError ? theme.destructive : theme.inkSoft)
+                        .foregroundStyle(row.color ?? theme.inkSoft)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .minimumScaleFactor(0.8)
@@ -247,53 +249,126 @@ struct LiveDetails: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .padding(.leading, 8)
     }
 
-    /// The same ten rows every time (a dash when there is nothing yet), so the block keeps one size.
+    /// The same rows every time (a dash when there is nothing yet), so the block keeps one size.
     private var rows: [Row] {
         let entries = bleManager.transferLog
         let hits = entries.filter { $0.cacheHit }.count
         let error = spotifyManager.lastError.flatMap { $0.isEmpty ? nil : $0 }
+        let none = StatsFormat.none
         return [
-            Row(id: "live", label: "live", value: bleManager.currentLivePhase ?? "idle"),
-            Row(id: "board", label: "board", value: bleManager.statusMessage),
+            // Blue while a cover is on its way over Bluetooth.
+            Row(
+                id: "live",
+                label: "Live",
+                value: bleManager.currentLivePhase ?? "idle",
+                color: bleManager.isTransferring ? theme.display : nil
+            ),
             Row(
                 id: "progress",
-                label: "progress",
-                value: bleManager.isTransferring ? "\(Int((bleManager.transferProgress * 100).rounded()))%" : Self.none
+                label: "Progress",
+                value: bleManager.isTransferring ? "\(Int((bleManager.transferProgress * 100).rounded()))%" : none
             ),
-            Row(id: "ack", label: "ack", value: bleManager.boardAckStatus ?? Self.none),
-            Row(id: "last", label: "last", value: bleManager.lastTransferResult ?? Self.none),
+            Row(id: "ack", label: "Ack", value: bleManager.boardAckStatus ?? none),
+            Row(id: "last", label: "Last", value: bleManager.lastTransferResult ?? none),
             // A Spotify error takes this row's place (in red) rather than adding a row.
             Row(
                 id: "spotify",
-                label: error == nil ? "spotify" : "error",
-                value: error ?? spotifyManager.pollStatus ?? Self.none,
-                isError: error != nil
+                label: error == nil ? "Spotify" : "Error",
+                value: error ?? spotifyManager.pollStatus ?? none,
+                color: error == nil ? nil : theme.destructive
             ),
-            Row(id: "sd", label: "on sd", value: bleManager.sdCacheEntryCount.map { "\($0) covers" } ?? Self.none),
-            Row(id: "hits", label: "hits", value: entries.isEmpty ? Self.none : "\(hits) of \(entries.count) cached"),
-            Row(
-                id: "avgHit",
-                label: "avg hit",
-                value: SessionStats.averageMs(entries, cacheHit: true).map { StatsFormat.short($0) } ?? Self.none
-            ),
-            Row(
-                id: "avgNew",
-                label: "avg new",
-                value: SessionStats.averageMs(entries, cacheHit: false).map { StatsFormat.short($0) } ?? Self.none
-            )
+            Row(id: "hits", label: "Hits", value: entries.isEmpty ? none : "\(hits) of \(entries.count) cached"),
+            Row(id: "board", label: "Board", value: bleManager.statusMessage)
         ]
+    }
+}
+
+// MARK: - Last transfers
+
+/// Nerd mode: the last few transfers since the app was opened on one panel, each with its NEW / HIT /
+/// AHEAD badge, its time and how long it took. "All" opens the Transfers page.
+struct CacheHistory: View {
+    let entries: [TransferLogEntry]
+    var limit = 3
+    /// Opens the full history; nil hides the button.
+    var onExpand: (() -> Void)? = nil
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
+                StatsEyebrow(text: "Last transfers")
+                Spacer(minLength: 8)
+                if let onExpand, !entries.isEmpty {
+                    Button(action: onExpand) {
+                        Text("All \u{203A}")
+                            .themeText(.eyebrow)
+                            .foregroundStyle(theme.headerLink)
+                            // Small label, full 44 pt target (it sits on the eyebrow line).
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .padding(.vertical, -14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ThemedPressStyle())
+                    .accessibilityLabel("See all transfers")
+                }
+            }
+            if entries.isEmpty {
+                Text(theme.id.text(.nothingYet))
+                    .themeText(.mono)
+                    .foregroundStyle(theme.inkFaint)
+            } else {
+                let recent = Array(entries.suffix(limit).reversed())
+                StatsPanel {
+                    ForEach(Array(recent.enumerated()), id: \.element.id) { item in
+                        if item.offset > 0 { StatsPanelRule() }
+                        CompactTransferRow(entry: item.element)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Badge, name (time), seconds: one line of the Live column's transfer list.
+struct CompactTransferRow: View {
+    let entry: TransferLogEntry
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            TransferBadge(entry: entry)
+            Text(TransferText.title(entry))
+                .themeText(.rowValue)
+                .foregroundStyle(theme.ink)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(StatsFormat.seconds(entry.totalMs))
+                .themeText(.statCaption)
+                .monospacedDigit()
+                .foregroundStyle(theme.inkSoft)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(TransferBadge.spoken(entry)) at \(TransferText.title(entry)), \(StatsFormat.spoken(entry.totalMs)) seconds"
+        )
     }
 }
 
 /// Small read-only helpers over `BLEManager.transferLog` (in memory, last 30 transfers).
 enum SessionStats {
     static func averageMs(_ entries: [TransferLogEntry], cacheHit: Bool) -> Int? {
-        let matching = entries.filter { $0.cacheHit == cacheHit }
-        guard !matching.isEmpty else { return nil }
-        return matching.reduce(0) { $0 + $1.totalMs } / matching.count
+        averageMs(entries.filter { $0.cacheHit == cacheHit })
+    }
+
+    /// Mean `totalMs` of all of `entries`, nil when empty.
+    static func averageMs(_ entries: [TransferLogEntry]) -> Int? {
+        guard !entries.isEmpty else { return nil }
+        return entries.reduce(0) { $0 + $1.totalMs } / entries.count
     }
 
     /// Whole-number percentage of cache hits, nil with no transfers.
