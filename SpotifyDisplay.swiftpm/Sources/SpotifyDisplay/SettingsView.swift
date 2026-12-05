@@ -55,6 +55,7 @@ struct SettingsView: View {
                     brightnessRow
                     statusLightRow
                     transitionsRow
+                    transitionSpeedRow
                     startupPictureRow
                 }
                 section(theme.id.text(.themeTitle)) {
@@ -633,6 +634,17 @@ struct SettingsView: View {
         if on.count == 1 { return on[0].name }
         if let last = bleManager.transitionEvent?.name, !last.isEmpty { return last }
         return "Random, \(on.count) on"
+    }
+
+    @AppStorage(TransitionSpeeds.storageKey) private var speedsRaw = ""
+    @AppStorage(TransitionSpeeds.randomKey) private var randomSpeed = TransitionSpeeds.randomDefault
+
+    /// Slow / Normal / Fast / Random (or "Custom" when set per transition); opens the transitions page.
+    private var transitionSpeedRow: some View {
+        let mode = TransitionSpeeds.mode(speedsRaw: speedsRaw, random: randomSpeed)
+        return navRow(title: "Transition speed", value: mode?.title ?? "Custom") {
+            showTransitions = true
+        }
     }
 
     private var transitionsRow: some View {

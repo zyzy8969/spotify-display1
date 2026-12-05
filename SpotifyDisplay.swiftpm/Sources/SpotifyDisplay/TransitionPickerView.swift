@@ -276,9 +276,12 @@ struct TransitionPickerView: View {
             Text("Speed")
                 .themeText(.row)
                 .foregroundStyle(theme.ink)
-            HStack(spacing: 0) {
-                ForEach(TransitionSpeeds.Mode.allCases) { mode in
-                    Button {
+            // Figma: Slow / Normal / Fast / Random as one square segmented control.
+            BoxSegmented(
+                selection: Binding<TransitionSpeeds.Mode?>(
+                    get: { current },
+                    set: { mode in
+                        guard let mode else { return }
                         let s = TransitionSpeeds.settings(for: mode)
                         speedsRaw = s.raw
                         if randomSpeed != s.random {
@@ -286,23 +289,11 @@ struct TransitionPickerView: View {
                         } else {
                             bleManager.applyTransitionSpeeds()
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            StateMarker(filled: current == mode, fillColor: theme.display, ringColor: theme.ringOff, size: 9)
-                            Text(mode.title)
-                                .themeText(.rowValue)
-                                .foregroundStyle(current == mode ? theme.ink : theme.inkSoft)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(mode.title) speed")
-                    .accessibilityAddTraits(current == mode ? .isSelected : [])
-                }
-            }
+                ),
+                options: [TransitionSpeeds.Mode.slow, .normal, .fast, .random].map { (Optional($0), $0.title) }
+            )
+            .padding(.top, 4)
             Text(speedModeNote(current))
                 .themeText(.footnote)
                 .foregroundStyle(theme.inkSoft)
