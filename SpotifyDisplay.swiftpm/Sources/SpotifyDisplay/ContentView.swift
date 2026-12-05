@@ -37,6 +37,8 @@ struct ContentView: View {
             bleManager.startScanning()
             spotifyManager.startMonitoring(bleManager: bleManager)
         }
+        // The box's own screens follow day / night too (BLE_PROTOCOL 1.33).
+        .onChange(of: boxDark) { _ in bleManager.applyBoardTheme() }
         .onChange(of: scenePhase) { newPhase in
             spotifyManager.scenePhaseDidChange(newPhase)
         }

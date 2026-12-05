@@ -2,7 +2,21 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.32** (the phone sets the board's clock, so SD files have real dates.)
+Version: **1.33** (day / night for the board's own screens.)
+
+Changes in 1.33 (2026-12-04; "the box" redesign: black and white board screens, a day / night setting).
+Additive, no reply.
+- **Screen theme write**, Cache characteristic (`0000ffe2-...`), 20 bytes: magic **`0xCAC4E1F1`** (u32 LE, bytes
+  `F1 E1 C4 CA`) + theme (u8: `0x00` = night, `0x01` = day) + 15 bytes padding (zeros). Other theme values are ignored.
+  Example, day: `F1 E1 C4 CA 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00`.
+- Night: background `#0E0E0C`, white text. Day: background `#FFFFFF`, text `#111111`. Only the board's own
+  screens (boot, "open the app" / SEARCHING, "play music" / CONNECTED, no SD card) change; covers and GIFs never do.
+- The board keeps the theme in NVS (survives power-off), default night, and redraws the board screen at once if
+  one is up (never over a cover or a GIF).
+- **`CAPS:daynight`** on Message, in the stats reply right after `CAPS:l2cap:<psm>`: send the write only after it.
+  Firmware before 1.33 logs `ERROR: Bad magic 0xCAC4E1F1` and ignores it. The Python sender does not send it.
+
+Version 1.32 (the phone sets the board's clock, so SD files have real dates.)
 
 Changes in 1.32 (2026-12-04; owner: "the sd card its date is 1980 can we fix it so it reflects atcual time").
 Additive, no reply, no CAPS.
@@ -498,6 +512,9 @@ Subscribe to **Status**, **Cache**, **Image**, and **Message** notifications aft
 **Alternative magic** `0xCAC4E1EF` + 16-byte key — GIF cache lookup (1.28, see the 1.28 notes at the top):
 `0x01` shown from memory or SD, `0x00` send it (and the board saves that transfer).
 
+**Alternative magic** `0xCAC4E1F1` + theme byte (`0x00` night, `0x01` day) + 15 bytes padding — board screen
+theme (1.33), no reply; only after `CAPS:daynight`.
+
 **Alternative magic** `0xCAC4E1EA` + 16 bytes padding — clear `/cache/*.bin` (and since 1.28 `/gif/*.anm`); firmware responds in order:
 1) `CACHE_CLEARED` (authoritative clear ACK),
 2) `CACHE_COUNT:0` (or post-clear count),
@@ -559,6 +576,7 @@ message they do not recognise.
 | `RX:<bytes>` | During a transfer, every 2048 payload bytes received (1.29) | iOS: wakes a backgrounded send for its next burst. Not logged |
 | `CAPS:rxcredit` | Stats request, after the 1.28 CAPS (1.29) | iOS: background sends wait for `RX:` instead of replied writes |
 | `CAPS:l2cap:<psm>` | Stats request, after `CAPS:rxcredit` (1.30) | iOS: opens the L2CAP channel on that PSM and sends images over it |
+| `CAPS:daynight` | Stats request, after `CAPS:l2cap:<psm>` (1.33) | iOS: may send the screen-theme write (`0xCAC4E1F1`, day / night) |
 | `L2CAP:error` | A malformed record arrived on the channel (1.30) | iOS: closes the channel, images over GATT for this connection |
 | `HB` | Every ~450 ms while connected (1 s before 1.28) | iOS: background poll tick. Not a reply to anything |
 | `CACHE_HIT_MS:<ms>` | Cache hit, after SD load + transition | Telemetry only |

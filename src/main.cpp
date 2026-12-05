@@ -340,6 +340,12 @@ static volatile uint32_t transitionMaskW3 = 0xFFFFFFFFu;
 // arrives its time starts at 0 on every boot and SD files are dated 1980 (owner, 2026-12-04). FAT stores local
 // time, so the offset sets TZ. The callback only stores the values; loop() sets the clock.
 #define CLOCK_MAGIC 0xCAC4E1F0u
+// BLE_PROTOCOL 1.33: the board screens' theme (cache characteristic, 20 bytes): magic + u8 theme (0 = night,
+// 1 = day) + 15 bytes padding. Kept in NVS ("screen"/"day"), default night. The callback only stores the byte;
+// loop() saves it and redraws the board screen if one is up (never a cover).
+#define SCREEN_THEME_MAGIC 0xCAC4E1F1u
+volatile uint8_t screenThemeRequested = 0;
+volatile bool screenThemePending = false;
 volatile uint32_t clockUnix = 0;
 volatile int32_t clockOffsetSec = 0;
 volatile bool clockPending = false;
@@ -394,7 +400,10 @@ void enforceCacheCapacityHook();
 uint32_t computeCRC32(const uint8_t* data, size_t len);
 void clearCacheDirectory();
 void printRainbowText(String text, int x, int y, int textSize);
-void showBluetoothConnectionScreen(uint16_t yesColor, uint16_t noColor);
+void showBootScreen();
+void showWaitingScreen();
+void showReadyScreen();
+void showNoCardScreen();
 void resetToWaitingScreen();
 
 // BLE work flags (set by callbacks, processed in loop())
@@ -411,9 +420,6 @@ unsigned long lastRainbowUpdate = 0;
 const unsigned long rainbowUpdateInterval = 200; // Update every 150ms (smooth wave speed)
 bool showingStartupScreen = true;
 
-// Pulsing "no" animation state
-unsigned long lastPulseUpdate = 0;
-
 // Background wake-up for the iOS app (BLE_PROTOCOL 1.7). iOS suspends the app ~30 s after it
 // leaves the foreground, but a notify on a subscribed characteristic wakes it briefly. Each "HB"
 // lets the app poll Spotify once, so the display keeps up while the phone is locked.
@@ -421,8 +427,6 @@ unsigned long lastPulseUpdate = 0;
 // Spotify, so this is how soon a new song is noticed off the app. Matches the app's own 0.45 s poll.
 #define HEARTBEAT_INTERVAL_MS 450
 unsigned long lastHeartbeatMs = 0;
-const unsigned long pulseUpdateInterval = 500; // Toggle every 500ms
-bool pulseIsWhite = false; // Toggle between red and white
 
 // ==================================================
 // BLUETOOTH LE CALLBACK CLASSES
@@ -623,6 +627,16 @@ class CacheCheckCallbacks: public NimBLECharacteristicCallbacks {
             clockUnix = le32(4);
             clockOffsetSec = (int32_t)le32(8);
             clockPending = true;
+            return;
+        }
+
+        // Board screen theme (iOS app, 1.33). Only stores one byte; loop() saves and redraws.
+        if (magic == SCREEN_THEME_MAGIC) {
+            const uint8_t theme = (uint8_t)value[4];
+            if (theme <= 1) {
+                screenThemeRequested = theme;
+                screenThemePending = true;
+            }
             return;
         }
 
@@ -1705,7 +1719,7 @@ String drawImageWithTransitionChoice(uint16_t* buffer, int width, int height, ui
 }
 
 // ==================================================
-// BLUETOOTH CONNECTION SCREEN HELPER
+// FULL-SCREEN FILL HELPER
 // ==================================================
 
 // Full-screen fills reuse the panel window of the last full-frame draw (Arduino_ST7789 skips CASET/RASET
@@ -1717,53 +1731,150 @@ static void fillScreenResynced(uint16_t color) {
     gfx->fillScreen(color);
 }
 
-void showBluetoothConnectionScreen(uint16_t yesColor, uint16_t noColor) {
+// ==================================================
+// BOARD SCREENS ("the box" brand, 2026-12-04)
+// ==================================================
+// Black and white only; colour only for status (blue = Bluetooth / searching, green = connected, red = error).
+// Square corners. The logo is a hollow square with a small filled square centred in it, pure white on night /
+// pure black on day, never grey. No progress bar and no drawn "light" (the back LED shows loading).
+// Day / night comes from the app (BLE_PROTOCOL 1.33), kept in NVS, default night.
+#define BOX_NIGHT_BG 0x0861   // #0E0E0C
+#define BOX_NIGHT_FG 0xFFFF   // white
+#define BOX_DAY_BG   0xFFFF   // white
+#define BOX_DAY_FG   0x1082   // #111111
+#define BOX_BLUE     0x0C3F   // #0A84FF  Bluetooth / searching
+#define BOX_RED      0xF9C6   // #FF3B30  error
+#define BOX_GREEN    0x362B   // #34C759  on / connected
+
+static bool screenDay = false;  // false = night (default)
+
+enum BoardScreen : uint8_t { BOARD_SCREEN_NONE, BOARD_SCREEN_BOOT, BOARD_SCREEN_WAITING, BOARD_SCREEN_READY };
+static BoardScreen boardScreen = BOARD_SCREEN_NONE;  // the board screen last drawn (redrawn on a theme change)
+
+static inline uint16_t boxBg() { return screenDay ? BOX_DAY_BG : BOX_NIGHT_BG; }
+static inline uint16_t boxFg() { return screenDay ? BOX_DAY_FG : BOX_NIGHT_FG; }
+static inline uint16_t boxLogo() { return screenDay ? 0x0000 : 0xFFFF; }  // pure black / pure white
+
+static void loadScreenTheme() {
+    Preferences prefs;
+    if (prefs.begin("screen", true)) {
+        screenDay = prefs.getUChar("day", 0) == 1;
+        prefs.end();
+    }
+}
+
+// Built-in 5x7 font: each glyph is 6 * size px wide including its 1-column gap. `tracking` adds px between
+// letters. Returns the drawn width.
+static int16_t boxTextWidth(const char* text, uint8_t size, uint8_t tracking) {
+    const int16_t n = (int16_t)strlen(text);
+    if (n == 0) return 0;
+    return n * 6 * size - size + (n - 1) * tracking;
+}
+
+static void boxText(const char* text, int16_t x, int16_t y, uint8_t size, uint8_t tracking, uint16_t color) {
+    gfx->setTextSize(size);
+    gfx->setTextColor(color);
+    for (const char* c = text; *c; c++) {
+        gfx->setCursor(x, y);
+        gfx->print(*c);
+        x += 6 * size + tracking;
+    }
+}
+
+static void boxTextCentred(const char* text, int16_t y, uint8_t size, uint8_t tracking, uint16_t color) {
+    boxText(text, (DISPLAY_WIDTH - boxTextWidth(text, size, tracking)) / 2, y, size, tracking, color);
+}
+
+// Hollow square of side `side` and stroke `stroke`, hard corners.
+static void boxOutline(int16_t x, int16_t y, int16_t side, int16_t stroke, uint16_t color) {
+    gfx->fillRect(x, y, side, stroke, color);
+    gfx->fillRect(x, y + side - stroke, side, stroke, color);
+    gfx->fillRect(x, y, stroke, side, color);
+    gfx->fillRect(x + side - stroke, y, stroke, side, color);
+}
+
+// The logo mark, top-left at (x, y).
+static void boxLogoMark(int16_t x, int16_t y, int16_t side) {
+    const int16_t stroke = side >= 56 ? 6 : 4;
+    const int16_t inner = side / 4;
+    boxOutline(x, y, side, stroke, boxLogo());
+    gfx->fillRect(x + (side - inner) / 2, y + (side - inner) / 2, inner, inner, boxLogo());
+}
+
+// Status line in spaced capitals with a coloured square marker in front, centred.
+static void boxStatus(const char* caps, int16_t y, uint16_t marker) {
+    const uint8_t size = 2, tracking = 2;
+    const int16_t m = 10, gap = 8;  // marker side, marker-to-text gap
+    const int16_t w = m + gap + boxTextWidth(caps, size, tracking);
+    const int16_t x = (DISPLAY_WIDTH - w) / 2;
+    gfx->fillRect(x, y + (7 * size - m) / 2, m, m, marker);
+    boxText(caps, x + m + gap, y, size, tracking, boxFg());
+}
+
+// Logo (or a red "!" box when `error`), a title and a status line, stacked and centred.
+static void boxStatusScreen(const char* title, const char* caps, uint16_t marker, bool error) {
     panelShowsImage = false;
-    fillScreenResynced(WHITE);
+    fillScreenResynced(boxBg());
+    const int16_t side = 44, titleSize = 3, gap1 = 22, gap2 = 18;
+    const int16_t total = side + gap1 + 8 * titleSize + gap2 + 14;
+    const int16_t top = (DISPLAY_HEIGHT - total) / 2;
+    const int16_t lx = (DISPLAY_WIDTH - side) / 2;
+    if (error) {
+        boxOutline(lx, top, side, 4, BOX_RED);
+        gfx->fillRect(lx + side / 2 - 2, top + 10, 4, 15, BOX_RED);  // "!" bar
+        gfx->fillRect(lx + side / 2 - 2, top + 29, 4, 4, BOX_RED);   // "!" dot
+    } else {
+        boxLogoMark(lx, top, side);
+    }
+    const int16_t ty = top + side + gap1;
+    boxTextCentred(title, ty, titleSize, 0, boxFg());
+    boxStatus(caps, ty + 8 * titleSize + gap2, marker);
+}
 
-    // Show "Bluetooth connected?" with "Bluetooth" in blue - LARGER & CENTERED
-    gfx->setTextSize(3);  // Increased from 2 to 3
-    gfx->setTextColor(BLUE);
-    gfx->setCursor(39, 70);  // Centered: "Bluetooth" = 9 chars, (240-162)/2 = 39
-    gfx->print("Bluetooth");
-    gfx->setTextColor(BLACK);
-    gfx->println();  // New line
-    gfx->setCursor(30, 98);  // Centered: "connected?" = 10 chars, (240-180)/2 = 30
-    gfx->print("connected?");
+// Power-on: the logo and the wordmark.
+void showBootScreen() {
+    panelShowsImage = false;
+    boardScreen = BOARD_SCREEN_BOOT;
+    fillScreenResynced(boxBg());
+    const int16_t side = 64, gap = 22, textSize = 3;
+    const int16_t total = side + gap + 7 * textSize;
+    const int16_t top = (DISPLAY_HEIGHT - total) / 2;
+    boxLogoMark((DISPLAY_WIDTH - side) / 2, top, side);
+    boxTextCentred("the box", top + side + gap, textSize, 0, boxLogo());
+}
 
-    // Show "yes" and "no" with specified colors - LARGER
-    gfx->setTextSize(4);  // Increased from 3 to 4
-    gfx->setTextColor(yesColor);
-    gfx->setCursor(50, 150);  // Better centered
-    gfx->print("yes");
+// Not connected: waiting for the phone.
+void showWaitingScreen() {
+    boardScreen = BOARD_SCREEN_WAITING;
+    boxStatusScreen("open the app", "SEARCHING", BOX_BLUE, false);
+}
 
-    gfx->setTextColor(noColor);
-    gfx->setCursor(150, 150);  // Better centered, even spacing
-    gfx->print("no");
+// Connected, nothing played yet.
+void showReadyScreen() {
+    boardScreen = BOARD_SCREEN_READY;
+    boxStatusScreen("play music", "CONNECTED", BOX_GREEN, false);
+}
+
+// Fatal: no usable SD card (setup() halts after this).
+void showNoCardScreen() {
+    boardScreen = BOARD_SCREEN_NONE;
+    boxStatusScreen("no sd card", "INSERT CARD", BOX_RED, true);
+}
+
+static void redrawBoardScreen() {
+    switch (boardScreen) {
+        case BOARD_SCREEN_BOOT: showBootScreen(); break;
+        case BOARD_SCREEN_WAITING: showWaitingScreen(); break;
+        case BOARD_SCREEN_READY: showReadyScreen(); break;
+        default: break;
+    }
 }
 
 void resetToWaitingScreen() {
     animActive = false;  // 1.25: a disconnect ends a GIF (the app sends it again if wanted)
     panelShowsImage = false;
     showingStartupScreen = true;
-    pulseIsWhite = false;
-    lastPulseUpdate = millis();
-    showBluetoothConnectionScreen(BLACK, RED);
-}
-
-// Connected, nothing played yet.
-void showReadyScreen() {
-    panelShowsImage = false;
-    fillScreenResynced(WHITE);
-    gfx->setTextSize(3);
-    gfx->setTextColor(BLACK);
-    gfx->setCursor(39, 80);  // Centered: "Play some" = 9 chars
-    gfx->print("Play some");
-    gfx->setCursor(48, 110);  // Centered: "music on" = 8 chars
-    gfx->print("music on");
-    gfx->setCursor(48, 140);  // Centered: "Spotify!" = 8 chars
-    gfx->setTextColor(SPOTIFY_GREEN);
-    gfx->print("Spotify!");
+    showWaitingScreen();
 }
 
 // ==================================================
@@ -1916,8 +2027,9 @@ void setup() {
 
   // Initialize Arduino_GFX display
   gfx->begin();
+  loadScreenTheme();  // 1.33 day / night, before the first fill
   // Clear the random power-up contents, then turn the light on (low during the ~1 s of SD init).
-  gfx->fillScreen(WHITE);
+  gfx->fillScreen(boxBg());
   ledcWrite(TFT_BL_PWM_CHANNEL, 50);
   neopixelWrite(STATUS_LED_PIN, 0, 0, 0);  // status LED starts dark (it can latch junk at power-up)
   {
@@ -1996,19 +2108,7 @@ void setup() {
     Serial.println("FATAL: SD card initialization failed!");
     Serial.println("Caching is REQUIRED for this project");
     Serial.flush();
-    gfx->fillScreen(RED);
-    gfx->setTextColor(WHITE);
-    gfx->setTextSize(1);
-    gfx->setCursor(5, 90);
-    gfx->println("SD CARD ERROR!");
-    gfx->setCursor(5, 110);
-    gfx->println("Check:");
-    gfx->setCursor(5, 125);
-    gfx->println("1.Card inserted?");
-    gfx->setCursor(5, 140);
-    gfx->println("2.FAT32 format?");
-    gfx->setCursor(5, 155);
-    gfx->println("3.2-32GB size?");
+    showNoCardScreen();
     while(1) delay(1000); // Halt - SD card required
   }
 
@@ -2094,24 +2194,13 @@ void setup() {
   // Start BLE first so the phone can find the board while the greeting plays.
   setupBLE();
 
-  // Greeting: "Hiii" centered (size 3 = 18x24 px per char), quick fade-in, short hold.
-  gfx->fillScreen(WHITE);
-  gfx->setTextSize(3);
-  const int16_t hiX = (240 - 4 * 18) / 2, hiY = (240 - 24) / 2;
-  for (int fadeVal = 224; fadeVal >= 0; fadeVal -= 32) {
-    gfx->setTextColor(RGB565(fadeVal, fadeVal, fadeVal), WHITE);
-    gfx->setCursor(hiX, hiY);
-    gfx->print("Hiii");
-    delay(25);
-  }
-  gfx->setTextColor(BLACK, WHITE);
-  gfx->setCursor(hiX, hiY);
-  gfx->print("Hiii");
-  delay(1500);
+  // Boot: "the box" logo and wordmark for ~1 s.
+  showBootScreen();
+  delay(1000);
 
-  // If the phone already connected during the greeting, loop() draws the connected UI;
+  // If the phone already connected during the boot screen, loop() draws the connected UI;
   // otherwise show the waiting screen.
-  showBluetoothConnectionScreen(BLACK, RED);
+  showWaitingScreen();
 
 
   Serial.println("SETUP COMPLETE - BLE MODE ACTIVE.");
@@ -3388,24 +3477,20 @@ void loop() {
     }
   }
 
-  // Pulse the red "no" while waiting for connection
-  if (showingStartupScreen && !deviceConnected) {
-    unsigned long currentMillis = millis();
-    if (currentMillis - lastPulseUpdate >= pulseUpdateInterval) {
-      lastPulseUpdate = currentMillis;
-
-      // Toggle between red and white
-      pulseIsWhite = !pulseIsWhite;
-      uint16_t noColor = pulseIsWhite ? WHITE : RED;
-
-      // Clear just the "no" area
-      gfx->fillRect(150, 150, 60, 35, WHITE);
-
-      // Redraw "no" with toggling color (red or white)
-      gfx->setTextSize(4);
-      gfx->setTextColor(noColor);
-      gfx->setCursor(150, 150);
-      gfx->print("no");
+  // BLE_PROTOCOL 1.33: board screen theme from the app. Saved to NVS; the board screen (never a cover or a
+  // GIF) is redrawn in the new colours.
+  if (screenThemePending) {
+    screenThemePending = false;
+    const bool day = screenThemeRequested == 1;
+    if (day != screenDay) {
+      screenDay = day;
+      Preferences prefs;
+      if (prefs.begin("screen", false)) {
+        prefs.putUChar("day", day ? 1 : 0);
+        prefs.end();
+      }
+      Serial.printf("Screen theme: %s\n", day ? "day" : "night");
+      if (!panelShowsImage && !animActive) redrawBoardScreen();
     }
   }
 
@@ -3577,6 +3662,9 @@ void loop() {
       pMsgChar->setValue(caps);
       bleNotify(pMsgChar);
     }
+    // BLE_PROTOCOL 1.33: the board takes the screen-theme write (day / night board screens).
+    pMsgChar->setValue("CAPS:daynight");
+    bleNotify(pMsgChar);
     publishLink();
     publishCacheCount();
     publishCacheStats();
@@ -4057,10 +4145,6 @@ void loop() {
     // "Play some music" screen then would cover the song, and the app (which got its ACK) would not
     // resend until the next skip. Only show the connected/ready screens when no cover is up.
     if (!panelShowsImage) {
-      // Update to connected state (yes=green, no=black - connected!)
-      showBluetoothConnectionScreen(GREEN, BLACK);
-
-      // Clear and show ready message - LARGER & CENTERED
       showReadyScreen();
     } else {
       Serial.println("BLE: Connected with a cover already drawn — keeping it");

@@ -225,10 +225,24 @@ final class BLEManager: NSObject, ObservableObject {
     private var chosenTransition: UInt8?
     /// This round of the app's shuffle bag, and the last pick (never repeated back to back).
     private var transitionBagUsed = Set<Int>()
+    /// Tells the board whether its own screens (start-up, searching, connected) are night or day
+    /// (BLE_PROTOCOL 1.33): magic 0xCAC4E1F1 little-endian, then 0 = night / 1 = day, padded to 20 bytes.
+    /// Only to boards that said `CAPS:daynight`. No reply.
+    func applyBoardTheme() {
+        guard boardSupportsDayNight, isConnected, let p = peripheral, let c = cacheChar else { return }
+        let dark = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
+        var packet = Data([0xF1, 0xE1, 0xC4, 0xCA, dark ? 0x00 : 0x01])
+        packet.append(Data(count: 15))
+        p.writeValue(packet, for: c, type: .withResponse)
+        log("tx      board screens: \(dark ? "night" : "day")", kind: .tx)
+    }
+
     private var lastPickedTransition: Int?
     /// Board said `CAPS:speeds` (BLE_PROTOCOL 1.14): it takes the transition-speeds write and appends
     /// the speed it used to `TRANSITION_START`.
     @Published private(set) var boardSupportsSpeeds = false
+    /// Board said `CAPS:daynight` (BLE_PROTOCOL 1.33): its own screens follow the app's day / night.
+    @Published private(set) var boardSupportsDayNight = false
     /// Board said `CAPS:t128` (BLE_PROTOCOL 1.15): transitions 52-116 exist, it reads the 128-bit mask
     /// and takes speeds for all 117 indices.
     @Published private(set) var boardSupports128 = false
@@ -1679,6 +1693,7 @@ final class BLEManager: NSObject, ObservableObject {
         boardSupportsTransitionMask = false
         sentTransitionMask = nil
         boardSupportsSpeeds = false
+        boardSupportsDayNight = false
         boardSupports128 = false
         boardSupportsNextTransition = false
         boardSupportsNewSong = false
@@ -1968,6 +1983,10 @@ final class BLEManager: NSObject, ObservableObject {
         if text == "CAPS:replay" { boardSupportsAnimReplay = true }
         if text == "CAPS:animjpeg" { boardSupportsAnimJPEG = true }
         if text == "CAPS:animdelta" { boardSupportsAnimDelta = true }
+        if text == "CAPS:daynight" {
+            boardSupportsDayNight = true
+            applyBoardTheme()
+        }
         if text == "CAPS:animcache" { boardSupportsAnimCache = true }
         if text == "CAPS:anim240" { boardSupportsAnim240 = true }
         if text == "CAPS:rxcredit" { boardSupportsRxCredit = true }
