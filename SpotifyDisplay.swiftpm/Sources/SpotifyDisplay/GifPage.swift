@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import ImageIO
 
 /// The GIFs tab of the Library page (Figma "Library · GIFs"): "Make a GIF from a video" with the app's own
 /// trimmer (`GifTrimmerView`, up to 15 s), GIFs you showed lately (star the ones you like: a starred GIF can
@@ -172,7 +173,7 @@ struct GifPageContent: View {
                             }
                         } label: {
                             RecentGifTile(item: item)
-                                .frame(width: 72, height: 72)
+                                .frame(width: 108, height: 108)
                                 .overlay { if selecting { SelectMark(on: selected.contains(item.id)) } }
                         }
                         .buttonStyle(.plain)
@@ -251,7 +252,7 @@ struct GifPageContent: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
-                .accessibilityHint("Shows trending GIFs again")
+                .accessibilityHint("Shows recommended GIFs again")
             }
         }
         .frame(minHeight: 44)
@@ -261,6 +262,12 @@ struct GifPageContent: View {
     /// Trending or search results in a tight 3-column grid, then "More" and GIPHY's attribution.
     private var results: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if search.shownQuery == "" && !search.results.isEmpty {
+                Text(search.recommending ? "Recommended for you" : "Trending")
+                    .themeText(.eyebrow)
+                    .foregroundStyle(theme.inkFaint)
+                    .accessibilityAddTraits(.isHeader)
+            }
             LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(search.results) { gif in
                     Button {
@@ -379,6 +386,9 @@ struct TrimRequest: Identifiable {
 private struct RecentGifTile: View {
     let item: GifLibrary.Item
     @Environment(\.theme) private var theme
+    /// How long one loop plays, once known (owner, 2026-12-04: "show the time in the top right corner
+    /// like how it says gif on the bottom left").
+    @State private var seconds: Double?
 
     var body: some View {
         Group {
@@ -399,26 +409,98 @@ private struct RecentGifTile: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: theme.artCornerRadius))
         .overlay(alignment: .bottomLeading) {
-            Text("GIF")
-                .font(.custom(BrandFonts.mono, size: 8).weight(.semibold))
-                .tracking(0.5)
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 3)
-                .padding(.vertical, 1)
-                .background(Rectangle().fill(Color.black.opacity(0.6)))
-                .padding(4)
-                .accessibilityHidden(true)
+            TileTag(text: "GIF")
         }
         .overlay(alignment: .topTrailing) {
+            if let seconds {
+                TileTag(text: GifDuration.label(seconds))
+            }
+        }
+        .overlay(alignment: .topLeading) {
             if item.isFavorite {
                 Image(systemName: "star.fill")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(Color.white)
                     .shadow(color: .black.opacity(0.5), radius: 1)
-                    .padding(5)
+                    .padding(6)
                     .accessibilityHidden(true)
             }
         }
+        .task(id: item.id) { seconds = await GifDuration.seconds(for: item) }
+    }
+}
+
+/// The small black tag on a recent GIF's corner ("GIF", its length).
+private struct TileTag: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.custom(BrandFonts.mono, size: 9).weight(.semibold))
+            .tracking(0.5)
+            .monospacedDigit()
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(Rectangle().fill(Color.black.opacity(0.6)))
+            .padding(4)
+            .accessibilityHidden(true)
+    }
+}
+
+/// How long a recent GIF's loop is. A video GIF: its saved delays (the first `2 * count` bytes of its
+/// frames or delta file). A GIPHY GIF: the delays of its grid preview (same timing as the GIF sent, and
+/// usually already in the URL cache from the thumbnail). Remembered for the app run.
+enum GifDuration {
+    @MainActor private static var known: [String: Double] = [:]
+
+    static func label(_ seconds: Double) -> String {
+        seconds < 10 ? String(format: "%.1fs", seconds) : "\(Int(seconds.rounded()))s"
+    }
+
+    @MainActor
+    static func seconds(for item: GifLibrary.Item) async -> Double? {
+        if let s = known[item.id] { return s }
+        let urls = [GifLibrary.shared.deltaURL(for: item.id), GifLibrary.shared.framesURL(for: item.id)]
+        let giphyURL = item.giphy?.previewURL
+        let count = item.frameCount
+        let s: Double? = await Task.detached(priority: .utility) { () -> Double? in
+            if let giphyURL {
+                guard let fetched = try? await URLSession.shared.data(from: giphyURL) else { return nil }
+                return gifSeconds(fetched.0)
+            }
+            guard let count, count > 0 else { return nil }
+            for case let url? in urls {
+                guard let handle = try? FileHandle(forReadingFrom: url) else { continue }
+                defer { try? handle.close() }
+                guard let head = try? handle.read(upToCount: count * 2), head.count == count * 2 else { continue }
+                let b = [UInt8](head)
+                let ms = (0..<count).reduce(0) { sum, i in
+                    sum + max(KeychainAnimation.minDelayMs, Int(b[i * 2]) | Int(b[i * 2 + 1]) << 8)
+                }
+                return Double(ms) / 1000
+            }
+            return nil
+        }.value
+        if let s { known[item.id] = s }
+        return s
+    }
+
+    /// A GIF file's loop length; 0-10 ms delays count as 100 ms, as browsers (and `AnimationPrep`) do.
+    private static func gifSeconds(_ data: Data) -> Double? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let n = CGImageSourceGetCount(src)
+        guard n > 0 else { return nil }
+        var ms = 0
+        for i in 0..<n {
+            let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [String: Any]
+            let gif = props?[kCGImagePropertyGIFDictionary as String] as? [String: Any]
+            let s = (gif?[kCGImagePropertyGIFUnclampedDelayTime as String] as? Double)
+                ?? (gif?[kCGImagePropertyGIFDelayTime as String] as? Double) ?? 0.1
+            let d = Int((s * 1000).rounded())
+            ms += d <= 10 ? 100 : d
+        }
+        return Double(ms) / 1000
     }
 }
 

@@ -24,6 +24,9 @@ struct NerdLogView: View {
     @State private var bottomVisible = true
     /// The Transfers page (from "All" beside "Last transfers").
     @State private var showFullHistory = false
+    /// The whole session log on its own page (owner, 2026-12-04: "a way to expand session log like
+    /// how u can for last transfers").
+    @State private var showFullLog = false
 
     private static let bottomID = "nerd-log-bottom"
 
@@ -52,13 +55,33 @@ struct NerdLogView: View {
                 showFullHistory = true
             }
             .padding(.top, 12)
-            StatsEyebrow(text: theme.id.text(.sessionLog))
-                .padding(.top, 12)
-                .padding(.bottom, 6)
+            HStack(alignment: .center, spacing: 8) {
+                StatsEyebrow(text: theme.id.text(.sessionLog))
+                Spacer(minLength: 8)
+                if !lines.isEmpty {
+                    Button { showFullLog = true } label: {
+                        Text("All \u{203A}")
+                            .themeText(.eyebrow)
+                            .foregroundStyle(theme.headerLink)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .padding(.vertical, -14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ThemedPressStyle())
+                    .accessibilityLabel("See the whole session log")
+                }
+            }
+            .padding(.top, 12)
+            .padding(.bottom, 6)
             log(lines)
         }
         .sheet(isPresented: $showFullHistory) {
             FullCacheHistoryView(bleManager: bleManager)
+                .environment(\.theme, theme)
+                .preferredColorScheme(theme.colorScheme)
+        }
+        .sheet(isPresented: $showFullLog) {
+            FullSessionLogView(bleManager: bleManager)
                 .environment(\.theme, theme)
                 .preferredColorScheme(theme.colorScheme)
         }
@@ -218,7 +241,9 @@ struct LiveDetails: View {
     @ObservedObject var spotifyManager: SpotifyManager
     @Environment(\.theme) private var theme
     /// Label column; values start after it, well clear of the labels.
-    @ScaledMetric(relativeTo: .caption2) private var labelWidth: CGFloat = 70
+    @ScaledMetric(relativeTo: .caption2) private var labelWidth: CGFloat = 66
+    /// A point under the other mono text, bold (owner, 2026-12-04: "a little smaller and bold").
+    @ScaledMetric(relativeTo: .caption2) private var detailSize: CGFloat = 10
 
     private struct Row: Identifiable {
         let id: String
@@ -231,14 +256,15 @@ struct LiveDetails: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(rows) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(row.label)
-                        .themeText(.statCaption)
+                    Text(row.label.uppercased())
+                        .font(.system(size: detailSize, weight: .bold, design: .monospaced))
+                        .tracking(0.6)
                         .foregroundStyle(theme.inkFaint)
                         .lineLimit(1)
                         .frame(width: labelWidth, alignment: .leading)
                     // One line each, so the block never changes height (it is pinned above the log).
                     Text(row.value)
-                        .themeText(.mono)
+                        .font(.system(size: detailSize, weight: .bold, design: .monospaced))
                         .monospacedDigit()
                         .foregroundStyle(row.color ?? theme.inkSoft)
                         .lineLimit(1)
@@ -376,5 +402,59 @@ enum SessionStats {
         guard !entries.isEmpty else { return nil }
         let hits = entries.filter { $0.cacheHit }.count
         return Int((Double(hits) / Double(entries.count) * 100).rounded())
+    }
+}
+
+// MARK: - Whole session log
+
+/// The session log on a page of its own (from "All" beside "Session log"): every kept line, newest at
+/// the bottom, opening scrolled to it. Lines can be selected and copied.
+struct FullSessionLogView: View {
+    @ObservedObject var bleManager: BLEManager
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
+    private static let bottomID = "full-log-bottom"
+
+    var body: some View {
+        let lines = bleManager.eventLog
+        VStack(alignment: .leading, spacing: 0) {
+            StatsSubpageHeader(
+                backTitle: "Live",
+                title: "Session log",
+                showsChevron: false,
+                trailingTitle: "Done"
+            ) { dismiss() }
+            .padding(.horizontal, theme.margin)
+            StatsEyebrow(text: "Since the app opened \u{00B7} \(lines.count) lines")
+                .padding(.horizontal, theme.margin)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if lines.isEmpty {
+                            Text(theme.id.text(.waitingForActivity))
+                                .themeText(.mono)
+                                .foregroundStyle(theme.inkFaint)
+                        }
+                        ForEach(lines) { line in
+                            SessionLogRow(line: line)
+                                .id(line.id)
+                        }
+                        Color.clear
+                            .frame(height: 24)
+                            .id(Self.bottomID)
+                    }
+                    .padding(.horizontal, theme.margin)
+                    .textSelection(.enabled)
+                }
+                .onAppear {
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                    }
+                }
+            }
+        }
+        .background(theme.background.ignoresSafeArea())
     }
 }

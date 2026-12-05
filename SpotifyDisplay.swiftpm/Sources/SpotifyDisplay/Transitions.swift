@@ -658,6 +658,10 @@ final class TransitionPreviewStore: ObservableObject {
     static let shared = TransitionPreviewStore()
 
     @Published private(set) var previews: [Int: RenderedTransition] = [:]
+    /// Cover A as a picture, shown by a tile whose preview isn't rendered yet (or was evicted while
+    /// scrolling) instead of the "A" sample card (owner, 2026-12-04: "when i scroll it will just show
+    /// A's and not the covers"). Nil = no real cover A, the sample is right.
+    @Published private(set) var placeholderA: CGImage?
     /// The cover pair each kept preview was rendered from (`pairGen` at the time).
     private var previewGen: [Int: UInt64] = [:]
     /// Renders running, with the pair they render.
@@ -665,7 +669,7 @@ final class TransitionPreviewStore: ObservableObject {
     /// Least recently requested first.
     private var recent: [Int] = []
     /// About 1.7 MB per preview (30 frames of 120x120).
-    private let capacity = 12
+    private let capacity = 24
     private var samplesTask: Task<[Data]?, Never>?
 
     /// Real covers as 240x240 LE RGB565 (nil = use the sample). Bumping `pairGen` invalidates previews.
@@ -743,6 +747,7 @@ final class TransitionPreviewStore: ObservableObject {
         guard a != coverA || b != coverB else { return }
         coverA = a
         coverB = b
+        placeholderA = a.flatMap { Self.image(rgb565: $0) }
         pairGen &+= 1
         // Re-render what was on screen most recently, newest first. The old previews stay up meanwhile.
         for id in recent.suffix(capacity).reversed() {
@@ -752,6 +757,27 @@ final class TransitionPreviewStore: ObservableObject {
 
     func request(_ id: Int) {
         request(id, touch: true)
+    }
+
+    /// A 240x240 LE RGB565 frame as a picture.
+    private static func image(rgb565 data: Data) -> CGImage? {
+        let side = 240
+        guard data.count >= side * side * 2 else { return nil }
+        var rgba = [UInt8](repeating: 255, count: side * side * 4)
+        data.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
+            for i in 0..<(side * side) {
+                let v = Int(src[i * 2]) | Int(src[i * 2 + 1]) << 8
+                let r = (v >> 11) & 0x1F, g = (v >> 5) & 0x3F, b = v & 0x1F
+                rgba[i * 4] = UInt8((r * 255 + 15) / 31)
+                rgba[i * 4 + 1] = UInt8((g * 255 + 31) / 63)
+                rgba[i * 4 + 2] = UInt8((b * 255 + 15) / 31)
+            }
+        }
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
+        return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
+                       space: cs, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     private func request(_ id: Int, touch: Bool) {
@@ -854,6 +880,11 @@ struct LoopingTransitionPreview: View {
                         }
                     }
                 }
+            } else if let cover = store.placeholderA {
+                // Not rendered yet: hold on the real cover A (what the loop opens on), not the sample.
+                Image(decorative: cover, scale: 1)
+                    .resizable()
+                    .interpolation(.medium)
             } else {
                 SampleCover(variant: 0)
             }

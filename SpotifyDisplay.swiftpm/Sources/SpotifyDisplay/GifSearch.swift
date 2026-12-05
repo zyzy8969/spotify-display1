@@ -57,7 +57,7 @@ enum GiphyClient {
     }
 
     /// `query` empty = trending.
-    static func search(_ query: String, offset: Int = 0) async throws -> [GiphyGIF] {
+    static func search(_ query: String, offset: Int = 0, limit: Int = pageSize) async throws -> [GiphyGIF] {
         guard let key = apiKey else { throw Failure.noKey }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var c = URLComponents(string: trimmed.isEmpty
@@ -65,7 +65,7 @@ enum GiphyClient {
                               : "https://api.giphy.com/v1/gifs/search")!
         var items = [
             URLQueryItem(name: "api_key", value: key),
-            URLQueryItem(name: "limit", value: String(pageSize)),
+            URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "offset", value: String(offset)),
             URLQueryItem(name: "rating", value: "pg-13"),
         ]
@@ -133,8 +133,18 @@ final class GifSearchModel: ObservableObject {
     @Published private(set) var error: String?
 
     private var loadGen = 0
-    /// Trending, kept so clearing the search shows it again without a call. Refreshed after 15 min.
-    private var trending: (gifs: [GiphyGIF], more: Bool, at: Date)?
+    /// The empty-search grid is recommendations (owner, 2026-12-04: "instead of trending giphys
+    /// recommend gifs"): GIFs for the person's own recent searches and the GIPHY GIFs they showed lately,
+    /// mixed. Trending only until there is any of that.
+    @Published private(set) var recommending = false
+    /// Searches that found something, newest first (kept between runs).
+    fileprivate static let seedsKey = "gifRecentSearches"
+    fileprivate static let maxSeeds = 8
+    /// Pages of recommendations loaded so far (each takes one page per seed).
+    private var recommendPage = 0
+    /// Recommendations (or trending), kept so clearing the search shows them again without a call.
+    /// Refreshed after 15 min.
+    private var trending: (gifs: [GiphyGIF], more: Bool, at: Date, page: Int)?
     private let trendingTTL: TimeInterval = 15 * 60
 
     private init() {}
@@ -156,6 +166,8 @@ final class GifSearchModel: ObservableObject {
             searching = false
             results = t.gifs
             canLoadMore = t.more
+            recommendPage = t.page
+            recommending = !Self.seeds().isEmpty
             shownQuery = ""
             error = nil
         } else {
@@ -175,8 +187,35 @@ final class GifSearchModel: ObservableObject {
         searching = true
         error = nil
         do {
-            let page = try await GiphyClient.search(q, offset: offset)
+            let seeds = q.isEmpty ? Self.seeds() : []
+            let page: [GiphyGIF]
+            var more: Bool
+            if seeds.isEmpty {
+                page = try await GiphyClient.search(q, offset: offset)
+                more = page.count == GiphyClient.pageSize
+            } else {
+                // One small page per seed, interleaved, so no one search fills the grid.
+                let nextPage = reset ? 0 : recommendPage + 1
+                let per = max(6, GiphyClient.pageSize / seeds.count)
+                var lists: [[GiphyGIF]] = []
+                for seed in seeds {
+                    lists.append((try? await GiphyClient.search(seed, offset: nextPage * per, limit: per)) ?? [])
+                }
+                guard gen == loadGen else { return }
+                if lists.allSatisfy(\.isEmpty) {
+                    // Nothing came back (offline, or a bad key): say why, like a normal search would.
+                    _ = try await GiphyClient.search(seeds[0], offset: 0, limit: 1)
+                }
+                var mixed: [GiphyGIF] = []
+                for i in 0..<(lists.map(\.count).max() ?? 0) {
+                    for list in lists where i < list.count { mixed.append(list[i]) }
+                }
+                page = mixed
+                more = lists.contains { $0.count == per }
+                recommendPage = nextPage
+            }
             guard gen == loadGen else { return }
+            recommending = !seeds.isEmpty
             if reset {
                 results = page
             } else {
@@ -184,8 +223,9 @@ final class GifSearchModel: ObservableObject {
                 results += page.filter { !have.contains($0.id) }
             }
             shownQuery = q
-            canLoadMore = page.count == GiphyClient.pageSize
-            if q.isEmpty { trending = (results, canLoadMore, Date()) }
+            canLoadMore = more
+            if q.isEmpty { trending = (results, canLoadMore, Date(), recommendPage) }
+            if !q.isEmpty, reset, !page.isEmpty { Self.remember(q) }
         } catch {
             guard gen == loadGen else { return }
             self.error = error.localizedDescription
@@ -310,5 +350,33 @@ struct AnimatedImageView: UIViewRepresentable {
     func updateUIView(_ view: UIImageView, context: Context) {
         view.layer.magnificationFilter = pixelated ? .nearest : .linear
         if view.image !== image { view.image = image }
+    }
+}
+
+extension GifSearchModel {
+    /// What recommendations are made from, at most 3: the newest searches, then words from the GIPHY GIFs
+    /// shown lately ("Happy Dog GIF by Mashable" -> "Happy Dog").
+    static func seeds() -> [String] {
+        var out: [String] = []
+        func add(_ s: String) {
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty, !out.contains(where: { $0.caseInsensitiveCompare(t) == .orderedSame }) else { return }
+            out.append(t)
+        }
+        for q in UserDefaults.standard.stringArray(forKey: seedsKey) ?? [] { add(q) }
+        for item in GifLibrary.shared.items {
+            guard let title = item.giphy?.title else { continue }
+            let head = title.components(separatedBy: " GIF").first ?? title
+            if head.count <= 30 { add(head) }
+        }
+        return Array(out.prefix(3))
+    }
+
+    /// A search that found something becomes the newest seed.
+    fileprivate static func remember(_ query: String) {
+        var list = UserDefaults.standard.stringArray(forKey: seedsKey) ?? []
+        list.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
+        list.insert(query, at: 0)
+        UserDefaults.standard.set(Array(list.prefix(maxSeeds)), forKey: seedsKey)
     }
 }
