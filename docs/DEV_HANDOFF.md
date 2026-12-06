@@ -4,12 +4,12 @@ Last updated: 2026-12-05
 
 ## What was committed
 
-- **2026-12-06, `feat/redesign` (after 25554eb, NOT committed yet):**
+- **2026-12-06, `feat/redesign` (after 25554eb, committed as c931756; Figma follow-up after it):**
   - Glow beside the box only, top to bottom of its left and right sides (`SideGlow`: bars past the case, blur
     masked to the case height). Figma matches.
   - QR: the New QR code preview shows an example code until a link is typed, drawn like Figma 23 (as the box
-    shows it, full strength, logo in the middle) with "EXAMPLE" under it (Figma's QR · New frames still show
-    it faded: fix when the Figma MCP limit resets); Style is
+    shows it, full strength, logo in the middle) with "EXAMPLE" under it (Figma's QR · New frames match, fixed
+    after c931756); Style is
     Classic / Invert (one button that swaps code and background, lit while inverted). Figma matches; its colour
     rows redrawn as the app's 24-colour `ScreenColourGrid`. Figma archive deleted (owner).
   - All devices (owner: iPhone sizes, iPad, Mac): `TARGETED_DEVICE_FAMILY = "1,2"`,
@@ -17,9 +17,9 @@ Last updated: 2026-12-05
     only, iPad all four orientations. The app is one centred column at most 600 pt wide (`ArtMetrics.maxColumn`,
     ContentView). Cover cap by width (`ArtMetrics.cap`): 316 up to 6.3" phones (unchanged), 380 Plus / Pro Max,
     460 iPad / Mac; still at most 45 % of the height (SE smaller).
-  - NOT done: Figma section "10 · Screen sizes" (SE, 6.3", Pro Max, iPad portrait + landscape, Mac window) and
-    the Now frames' box size fix (drawn at 299 pt; code is 267 on a 393 pt phone). Figma's Starter plan ran out
-    of MCP calls; redo when it resets.
+  - Figma, done after c931756 through the browser (the MCP's Starter limit ran out): new section
+    "10 · Screen sizes" (Now on SE, 6.3", Pro Max, iPad portrait + landscape, Mac window; night + day, box per
+    `ArtMetrics`), and the Now frames' box redrawn at the code's size (267 pt on a 393 pt phone).
   - Device checks: SE, a Pro Max, an iPad (both orientations, Split View / Slide Over), a Mac (needs a signed
     build: the unsigned IPA cannot be installed on a Mac).
 - **2026-12-06, `feat/redesign` (after 015d91a, committed as 25554eb):**
