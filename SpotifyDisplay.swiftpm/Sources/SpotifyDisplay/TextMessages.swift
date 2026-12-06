@@ -497,6 +497,12 @@ enum ScreenPalette {
         ("Rose", 0xFFB3B3), ("Peach", 0xFFE0A3), ("Mint", 0xB8F2C2), ("Sky", 0xA8D8FF), ("Lilac", 0xD9C2FF), ("Blush", 0xFFC2E0),
     ].map { Swatch(name: $0.0, hex: snap($0.1)) }
 
+    /// The basic colours the Text and QR grids offer (owner, 2026-12-06), flat on the panel so they show well.
+    static let basics: [Swatch] = [
+        ("Black", 0x000000), ("White", 0xFFFFFF), ("Red", 0xFF3B30), ("Orange", 0xFF9500), ("Yellow", 0xFFCC00),
+        ("Green", 0x34C759), ("Blue", 0x0A84FF), ("Purple", 0xBF5AF2), ("Pink", 0xFF375F),
+    ].map { Swatch(name: $0.0, hex: snap($0.1)) }
+
     /// A stored colour from before the palette (or off-grid): the swatch it is closest to counts as picked.
     static func matches(_ stored: UInt32?, _ swatch: UInt32) -> Bool {
         guard let stored else { return false }
@@ -504,25 +510,46 @@ enum ScreenPalette {
     }
 }
 
-/// Six squares a row in a flat panel, like Settings' light colours; the picked one is outlined. An optional
-/// leading "Auto" square.
+/// The same layout as the light colours (owner, 2026-12-06: "the color feature on the text option should be
+/// the same like the rest of the app"): basic colours the box shows well, five to a row, then a wheel square
+/// that opens the colour wheel. The wheel's colour is kept as your own colour (per grid), shown in that square,
+/// and picked by tapping the square again. An optional leading "Auto" square (words).
 struct ScreenColourGrid: View {
+    @Environment(\.uiScale) private var ui
     let label: String
     let selected: UInt32?
     var auto: (() -> Void)? = nil
     var autoOn = false
     let onPick: (UInt32) -> Void
     @Environment(\.theme) private var theme
+    @AppStorage private var customRaw: Int
+    @State private var wheelOpen = false
+
+    init(label: String, selected: UInt32?, auto: (() -> Void)? = nil, autoOn: Bool = false,
+         onPick: @escaping (UInt32) -> Void) {
+        self.label = label
+        self.selected = selected
+        self.auto = auto
+        self.autoOn = autoOn
+        self.onPick = onPick
+        _customRaw = AppStorage(wrappedValue: 0x0A84FF, "screenCustomColour.\(label)")
+    }
+
+    private var custom: UInt32 { ScreenPalette.snap(UInt32(customRaw) & 0xFFFFFF) }
+    private var basics: [ScreenPalette.Swatch] { auto == nil ? ScreenPalette.basics : Array(ScreenPalette.basics.prefix(8)) }
+    private var customOn: Bool {
+        !autoOn && ScreenPalette.matches(selected, custom) && !basics.contains { ScreenPalette.matches(selected, $0.hex) }
+    }
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(40 * ui), spacing: 10), count: 5),
+                  alignment: .leading, spacing: 10) {
             if let auto {
                 Button(action: auto) {
                     Text("Auto")
                         .themeText(.eyebrow)
                         .foregroundStyle(theme.ink)
-                        .frame(maxWidth: .infinity)
-                        .aspectRatio(1, contentMode: .fit)
+                        .frame(width: 40 * ui, height: 40 * ui)
                         .overlay(RoundedRectangle(cornerRadius: 2)
                             .stroke(autoOn ? theme.ink : theme.rule, lineWidth: autoOn ? 2 : 1))
                         .contentShape(Rectangle())
@@ -531,22 +558,54 @@ struct ScreenColourGrid: View {
                 .accessibilityLabel("\(label): automatic")
                 .accessibilityAddTraits(autoOn ? .isSelected : [])
             }
-            ForEach(ScreenPalette.swatches, id: \.hex) { swatch in
+            ForEach(basics, id: \.hex) { swatch in
                 let on = !autoOn && ScreenPalette.matches(selected, swatch.hex)
                 Button { onPick(swatch.hex) } label: {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color(hex: swatch.hex))
-                        .aspectRatio(1, contentMode: .fit)
-                        .overlay(RoundedRectangle(cornerRadius: 2)
-                            .stroke(on ? theme.ink : theme.rule, lineWidth: on ? 2.5 : 1))
-                        .contentShape(Rectangle())
+                    LightSquare(hex: swatch.hex, selected: on)
                 }
                 .buttonStyle(ThemedPressStyle())
                 .accessibilityLabel("\(label): \(swatch.name)")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
+            wheelSquare
         }
-        .padding(12)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+        .sheet(isPresented: $wheelOpen) {
+            LEDColourWheelSheet(title: "\(label): your colour", initialHex: custom, onChange: { hex in
+                customRaw = Int(ScreenPalette.snap(hex))
+                onPick(ScreenPalette.snap(hex))
+            }, forScreen: true)
+            .environment(\.theme, theme)
+            .preferredColorScheme(theme.colorScheme)
+        }
+    }
+
+    /// Your own colour in a small wheel: tap to use it, tap again (or touch and hold) to change it.
+    private var wheelSquare: some View {
+        Button {
+            if customOn { wheelOpen = true } else { onPick(custom) }
+        } label: {
+            ZStack {
+                AngularGradient(colors: stride(from: 0.0, through: 1.0, by: 1.0 / 6)
+                                    .map { Color(hue: $0, saturation: 1, brightness: 1) },
+                                center: .center)
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color(hex: custom))
+                    .frame(width: 22 * ui, height: 22 * ui)
+                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.5))
+            }
+            .frame(width: 40 * ui, height: 40 * ui)
+            .clipShape(RoundedRectangle(cornerRadius: 2))
+            .overlay(RoundedRectangle(cornerRadius: 2).stroke(customOn ? theme.ink : theme.rule,
+                                                              lineWidth: customOn ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ThemedPressStyle())
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in wheelOpen = true })
+        .accessibilityLabel("\(label): your colour")
+        .accessibilityHint(customOn ? "Opens the colour wheel" : "Uses your colour. Tap again to change it")
+        .accessibilityAddTraits(customOn ? .isSelected : [])
     }
 }

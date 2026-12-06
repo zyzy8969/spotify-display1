@@ -258,6 +258,42 @@ final class SpotifyManager: ObservableObject {
         pollStatus = "Not authenticated"
     }
 
+    // Owner, 2026-12-06: spamming the buttons was choppy. A play/pause tap now shows at once and polls
+    // don't flip it back until Spotify has caught up; rapid taps send only the latest wish; rapid skips
+    // share one catch-up poll loop instead of starting one each.
+    private var playToggleHoldUntil = Date.distantPast
+    private var playCommandInFlight = false
+    private var wantPlaying: Bool?
+    private var skipPollRunning = false
+
+    /// Play/pause from the app: the glyph flips at once. Returns false when nothing could resume (no
+    /// Spotify device open), so the caller opens Spotify.
+    func setPlaying(_ play: Bool) async -> Bool {
+        isPlaying = play
+        playToggleHoldUntil = Date().addingTimeInterval(3)
+        wantPlaying = play
+        guard !playCommandInFlight else { return true }
+        playCommandInFlight = true
+        defer { playCommandInFlight = false }
+        var ok = true
+        var sent: Bool?
+        while let want = wantPlaying, want != sent {
+            sent = want
+            if want { ok = await resume() } else { await pause() }
+            if !ok { break }
+        }
+        wantPlaying = nil
+        if !ok { isPlaying = false }
+        playToggleHoldUntil = Date().addingTimeInterval(0.8)
+        return ok
+    }
+
+    /// Polls may set `isPlaying` only once a recent tap's wish has had time to reach Spotify.
+    private func applyPolledPlaying(_ value: Bool) {
+        guard Date() >= playToggleHoldUntil else { return }
+        setIfChanged(\.isPlaying, value)
+    }
+
     /// Skip to next track via Spotify Web API.
     func skipToNext() async {
         await playerCommand(endpoint: "next", method: "POST")
@@ -309,7 +345,9 @@ final class SpotifyManager: ObservableObject {
                 // poll path then cancels in-flight work and sends the new song exactly once.
                 // ("previous" more than ~3 s into a song restarts it: the id never changes, nothing to send.)
                 let before = currentTrack?.id
-                if let ble = monitoredBle {
+                if let ble = monitoredBle, !skipPollRunning {
+                    skipPollRunning = true
+                    defer { skipPollRunning = false }
                     for _ in 0 ..< 8 {
                         try? await Task.sleep(nanoseconds: 250_000_000)
                         await pollOnce(bleManager: ble)
@@ -603,7 +641,7 @@ final class SpotifyManager: ObservableObject {
             // A different song while paused (skipped while paused, app opened paused) falls through
             // and is sent like a playing one, so the keychain matches the app.
             if !state.isPlaying, item.id == lastSentToDisplayTrackId || item.id == artInFlightTrackId {
-                setIfChanged(\.isPlaying, false)
+                applyPolledPlaying(false)
                 if currentTrack?.id != item.id { currentTrack = item }
                 updateSongClock(item: item, progressMs: state.progressMs, playing: false)
                 setIfChanged(\.pollStatus, "Paused")
@@ -646,7 +684,7 @@ final class SpotifyManager: ObservableObject {
 
             // Only write on change: every @Published write redraws every observing view, ~2x a second.
             setIfChanged(\.pollStatus, state.isPlaying ? "Playing: \(item.name)" : "Paused")
-            setIfChanged(\.isPlaying, state.isPlaying)
+            applyPolledPlaying(state.isPlaying)
             if currentTrack?.id != item.id { currentTrack = item }
             updateSongClock(item: item, progressMs: state.progressMs, playing: state.isPlaying)
 

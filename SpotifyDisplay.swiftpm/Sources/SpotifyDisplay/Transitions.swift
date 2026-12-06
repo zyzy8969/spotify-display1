@@ -658,6 +658,11 @@ final class TransitionPreviewStore: ObservableObject {
     static let shared = TransitionPreviewStore()
 
     @Published private(set) var previews: [Int: RenderedTransition] = [:]
+    /// Full-size (240 px) renders for the swipe deck's big card, at most two kept (~10 MB each).
+    @Published private(set) var hiRes: [Int: RenderedTransition] = [:]
+    private var hiResGen: [Int: UInt64] = [:]
+    private var hiResOrder: [Int] = []
+    private var hiResInFlight: [Int: UInt64] = [:]
     /// Cover A as a picture, shown by a tile whose preview isn't rendered yet (or was evicted while
     /// scrolling) instead of the "A" sample card (owner, 2026-12-04: "when i scroll it will just show
     /// A's and not the covers"). Nil = no real cover A, the sample is right.
@@ -753,10 +758,47 @@ final class TransitionPreviewStore: ObservableObject {
         for id in recent.suffix(capacity).reversed() {
             request(id, touch: false)
         }
+        for id in hiResOrder.reversed() { requestHiRes(id) }
     }
 
     func request(_ id: Int) {
         request(id, touch: true)
+    }
+
+    /// The full-size render of `id` (the swipe deck's live card). The small preview shows meanwhile.
+    func requestHiRes(_ id: Int) {
+        request(id, touch: true)
+        let gen = pairGen
+        if hiRes[id] != nil, hiResGen[id] == gen { return }
+        if hiResInFlight[id] == gen { return }
+        hiResInFlight[id] = gen
+        let a = coverA
+        let b = coverB
+        Task { @MainActor in
+            defer { if self.hiResInFlight[id] == gen { self.hiResInFlight[id] = nil } }
+            var old = a
+            var new = b
+            if old == nil || new == nil {
+                guard let samples = await self.sampleFrames(), samples.count == 2 else { return }
+                if old == nil { old = samples[0] }
+                if new == nil { new = samples[1] }
+            }
+            guard let oldFrame = old, let newFrame = new, gen == self.pairGen else { return }
+            let seed = UInt32(truncatingIfNeeded: (id + 1) &* 40_503)
+            let rendered = await TransitionRenderer.shared.render(
+                index: id, old: oldFrame, new: newFrame, seed: seed, options: .hiResPreview
+            )
+            guard !rendered.isEmpty, gen == self.pairGen else { return }
+            self.hiRes[id] = rendered
+            self.hiResGen[id] = gen
+            self.hiResOrder.removeAll { $0 == id }
+            self.hiResOrder.append(id)
+            while self.hiResOrder.count > 2 {
+                let oldest = self.hiResOrder.removeFirst()
+                self.hiRes[oldest] = nil
+                self.hiResGen[oldest] = nil
+            }
+        }
     }
 
     /// A 240x240 LE RGB565 frame as a picture.
@@ -850,12 +892,20 @@ struct LoopingTransitionPreview: View {
     var speeds: [Double] = []
     /// Show a small badge with the speed the current loop plays at (only when cycling speeds).
     var showsSpeed = false
+    /// Plays a full-size (240 px) render once it is ready (the swipe deck's big card).
+    var hiRes = false
     @ObservedObject private var store = TransitionPreviewStore.shared
     private let hold = 0.55
 
+    private var shown: RenderedTransition? {
+        if hiRes, let big = store.hiRes[id], !big.isEmpty { return big }
+        if let small = store.previews[id], !small.isEmpty { return small }
+        return nil
+    }
+
     var body: some View {
         Group {
-            if let rendered = store.previews[id], !rendered.isEmpty {
+            if let rendered = shown {
                 TimelineView(.animation) { timeline in
                     let rates = (speeds.isEmpty ? [speed] : speeds).map { max(0.25, $0) }
                     let p = Self.phase(at: timeline.date.timeIntervalSinceReferenceDate,
@@ -889,8 +939,8 @@ struct LoopingTransitionPreview: View {
                 SampleCover(variant: 0)
             }
         }
-        .onAppear { store.request(id) }
-        .onChange(of: id) { newID in store.request(newID) }
+        .onAppear { hiRes ? store.requestHiRes(id) : store.request(id) }
+        .onChange(of: id) { newID in hiRes ? store.requestHiRes(newID) : store.request(newID) }
     }
 
     /// Where time `t` falls in the cycle of loops (one per rate: hold A, effect, hold B):

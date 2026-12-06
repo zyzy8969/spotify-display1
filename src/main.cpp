@@ -1307,12 +1307,14 @@ class StatusLedCallbacks: public NimBLECharacteristicCallbacks {
                                  (uint8_t)value[8];
             if (mode != ledSongMode || rgb != ledSongRGB) {
                 // Album colour per cover: the board already uses its own (ledBoardAlbumRGB), so a new
-                // colour from the app must not restart the fade-in.
-                const bool onlyAlbumColour = mode == LED_SONG_ALBUM && ledSongMode == LED_SONG_ALBUM &&
-                                             ledBoardAlbumValid;
+                // colour from the app must not restart the fade-in. Nor must a new static colour (owner,
+                // 2026-12-06: sliding across the colour wheel restarted the light each step): the LED
+                // glides from the old colour to the new one (ledGlide in ledUpdate's LED_OFF).
+                const bool onlyColour = mode == ledSongMode &&
+                                        (mode == LED_SONG_COLOUR || (mode == LED_SONG_ALBUM && ledBoardAlbumValid));
                 ledSongMode = mode;
                 ledSongRGB = rgb;
-                if (!onlyAlbumColour) ledSongChanged = true;
+                if (!onlyColour) ledSongChanged = true;
             }
         }
         if (value.length() >= 12) {
@@ -1350,7 +1352,8 @@ class StatusLedCallbacks: public NimBLECharacteristicCallbacks {
                             ledSongFade[i] = rgb;
                         }
                         ledSongFadeCount = m;
-                        if (fadeChanged && ledSongMode == LED_SONG_FADE) ledSongChanged = true;
+                        // Changed fade colours glide in (ledGlide) without restarting the light.
+                        (void)fadeChanged;
                         const size_t r = g + 1 + 3u * m;
                         if (value.length() >= r + 2) {
                             const uint8_t lr = (uint8_t)value[r], sr = (uint8_t)value[r + 1];
@@ -2945,6 +2948,7 @@ static const uint32_t LED_LOAD_RGB[LED_LOAD_COLOURS] = {
 #define LED_SONG_LEVEL 200        // 1.23 song light brightness (out of 255, before the caps)
 #define LED_SONG_FADE_STEP_MS 3000  // 1.34 song light "fade": 3 s from one colour to the next
 #define LED_SONG_FADE_MS 400      // the song light fades in after the green pulse / a settings change
+#define LED_SONG_GLIDE_MS 300.0f  // a new song colour (wheel drag, swatch tap) fades into the next
 #define LED_RGB_WHITE  0xFFFFFF
 #define LED_SEARCH_BREATH_MS 2500   // searching for the phone: slow blue breathing (both styles)
 #define LED_CONNECTED_MS 1600       // phone connected: green rises, holds, fades (both styles)
@@ -3022,13 +3026,14 @@ static uint32_t ledSongFadeColour(unsigned long t) {
 static bool ledBatteryLow() { return false; }
 static bool ledCharging() { return false; }
 
-// Moves the shown colour toward `target` (~150 ms to settle), so a GIF's frame colours glide.
-static uint32_t ledGlide(uint32_t target, unsigned long now) {
+// Moves the shown colour toward `target` (~settleMs to settle), so a GIF's frame colours glide, and a new
+// song colour fades into the next instead of restarting. A first call after a pause snaps to the target.
+static uint32_t ledGlide(uint32_t target, unsigned long now, float settleMs = 150.0f) {
   static float gr = 0, gg = 0, gb = 0;
   static unsigned long last = 0;
   const float dt = last ? (float)(now - last) : 1000.0f;
   last = now;
-  const float k = dt >= 150.0f ? 1.0f : dt / 150.0f;
+  const float k = (dt >= 150.0f || dt >= settleMs) ? 1.0f : dt / settleMs;
   gr += (((target >> 16) & 0xFF) - gr) * k;
   gg += (((target >> 8) & 0xFF) - gg) * k;
   gb += ((target & 0xFF) - gb) * k;
@@ -3185,11 +3190,11 @@ static bool ledUpdateConsumer(unsigned long t) {
         if (ledSongMode == LED_SONG_RAINBOW) {
           ledShow(ledHue((now % ledSongRainbowMs) * 1536 / ledSongRainbowMs), level);
         } else if (ledSongMode == LED_SONG_FADE) {
-          ledShow(ledSongFadeColour(now), level);
+          ledShow(ledGlide(ledSongFadeColour(now), now, LED_SONG_GLIDE_MS), level);
         } else if (ledSongMode == LED_SONG_ALBUM && ledBoardAlbumValid) {
           ledShow(ledBoardAlbumRGB, level);
         } else {
-          ledShow(ledSongRGB, level);
+          ledShow(ledGlide(ledSongRGB, now, LED_SONG_GLIDE_MS), level);
         }
       } else if (ledCharging()) {
         ledShow(LED_RGB_GREEN, 120);

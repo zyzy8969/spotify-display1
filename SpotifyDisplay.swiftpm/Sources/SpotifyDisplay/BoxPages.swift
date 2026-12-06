@@ -61,21 +61,49 @@ struct BoxRow: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .themeText(.row)
-                .foregroundStyle(titleColor ?? theme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Spacer(minLength: 8)
-            if let value {
-                Text(value)
-                    .themeText(.rowValue)
-                    .monospacedDigit()
-                    .foregroundStyle(theme.inkSoft)
-                    .lineLimit(1)
+        // Title and value on one line; when both don't fit (setup's "While a song plays · Match the cover"
+        // was cut off, owner 2026-12-06) the value goes under the title instead of being truncated.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                titleText.fixedSize()
+                Spacer(minLength: 8)
+                if let value { valueText(value).fixedSize() }
+                trailingMark
             }
-            switch trailing {
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    titleText
+                    if let value { valueText(value) }
+                }
+                Spacer(minLength: 8)
+                trailingMark
+            }
+            .padding(.vertical, 8)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 14)
+        .frame(minHeight: 50 * ui)
+        .contentShape(Rectangle())
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .themeText(.row)
+            .foregroundStyle(titleColor ?? theme.ink)
+            .lineLimit(2)
+    }
+
+    private func valueText(_ value: String) -> some View {
+        Text(value)
+            .themeText(.rowValue)
+            .monospacedDigit()
+            .foregroundStyle(theme.inkSoft)
+            .lineLimit(2)
+    }
+
+    @ViewBuilder
+    private var trailingMark: some View {
+        switch trailing {
             case .none:
                 EmptyView()
             case .chevron:
@@ -95,11 +123,6 @@ struct BoxRow: View {
                     .foregroundStyle(theme.inkSoft)
                     .accessibilityHidden(true)
             }
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 14)
-        .frame(minHeight: 50 * ui)
-        .contentShape(Rectangle())
     }
 }
 

@@ -4,6 +4,30 @@ Last updated: 2026-12-05
 
 ## What was committed
 
+- **2026-12-06 (later), `feat/redesign`, owner's list (app + firmware, no BLE protocol change):**
+  - Rows (`BoxRow`) put the value under the title when both don't fit (setup's "While a song plays ·
+    Match the cover" was cut off).
+  - First launch: day or night follows the phone's appearance (`SpotifyDisplayApp.init`, only while
+    `uiDark.box` was never set).
+  - **Firmware:** a new song colour (wheel drag, swatch tap) or new fade colours no longer restart the
+    song light's fade-in; the LED glides to the new colour (`ledGlide(..., LED_SONG_GLIDE_MS)`, 300 ms).
+    Builds with PlatformIO; not flashed.
+  - Transition swipe deck: the live card plays a full 240 px render (`TransitionRenderOptions.hiResPreview`,
+    `TransitionPreviewStore.requestHiRes`, two kept); the card underneath shows the real cover A.
+  - "Back to the music" is gone: while a photo or GIF is up, play/pause shows a photo and takes the box back
+    to the song (`PlaybackControls.photoUp`).
+  - Text and QR colours: basic colours five to a row like the light palette (`ScreenPalette.basics`), then a
+    wheel square with your own colour (kept per grid, `screenCustomColour.<label>`; tap to use it, tap again
+    or hold to change it; the wheel gains a brightness slider for screen colours).
+  - Settings' small box plays the board's transition frames while a flip draws (`MirrorScreen`).
+  - Faster taps: play/pause flips at once and rapid taps send only the latest (`SpotifyManager.setPlaying`);
+    rapid skips share one catch-up poll; the press feel is a short spring and the glyph swap a light blur.
+  - Figma: Now photo/GIF frames show the photo button; Text and QR colour grids redrawn.
+  - Device checks: setup Done page readable; fresh install in light mode opens in day; drag the wheel in
+    One colour and watch the LED glide (no dark restart); swipe deck card sharp; photo button returns to
+    the song; Text custom colour saved and reused; Settings box flip plays the transition; spam play/pause
+    and skip on Now (no flicker, ends in the last state).
+
 - **2026-12-06, `feat/redesign` (after d3c085a, NOT committed yet, app only):**
   - Light colours: the inline colour wheel is now the last palette square (a small wheel; outlined with the
     picked colour in its middle when the colour is not a preset). Tapping it pops up the full wheel

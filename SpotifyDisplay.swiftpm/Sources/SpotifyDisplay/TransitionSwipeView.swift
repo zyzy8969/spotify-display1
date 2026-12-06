@@ -239,7 +239,10 @@ struct TransitionSwipeView: View {
             Group {
                 if live {
                     LoopingTransitionPreview(id: info.id, duration: info.duration,
-                                             speeds: previewSpeeds.map(\.value), showsSpeed: true)
+                                             speeds: previewSpeeds.map(\.value), showsSpeed: true, hiRes: true)
+                } else if let cover = TransitionPreviewStore.shared.placeholderA {
+                    // The card underneath: the real cover A, like the main screen's, not the sample.
+                    Image(decorative: cover, scale: 1).resizable().interpolation(.medium)
                 } else {
                     SampleCover(variant: 0)
                 }

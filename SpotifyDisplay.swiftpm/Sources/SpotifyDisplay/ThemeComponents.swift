@@ -131,12 +131,12 @@ struct ThemedChange<Content: View>: View {
                 removal: .opacity.animation(.easeOut(duration: 0.1))
             )
         case .soft:
+            // A light blur (owner, 2026-12-06: spamming buttons was choppy; a 12 pt blur on every swap
+            // cost too much), and a short exit so quick changes don't pile up.
             return .asymmetric(
-                insertion: .modifier(active: BlurFadeEffect(radius: 12, opacity: 0),
+                insertion: .modifier(active: BlurFadeEffect(radius: 4, opacity: 0),
                                      identity: BlurFadeEffect(radius: 0, opacity: 1)),
-                removal: .modifier(active: BlurFadeEffect(radius: 8, opacity: 0),
-                                   identity: BlurFadeEffect(radius: 0, opacity: 1))
-                    .animation(.easeOut(duration: 0.18))
+                removal: .opacity.animation(.easeOut(duration: 0.12))
             )
         case .ticker:
             return .asymmetric(
@@ -150,7 +150,7 @@ struct ThemedChange<Content: View>: View {
         if reduceMotion { return .easeInOut(duration: 0.2) }
         switch theme.motion {
         case .bouncy: return .spring(response: 0.42, dampingFraction: 0.58)
-        case .soft: return .easeOut(duration: 0.45)
+        case .soft: return .easeOut(duration: 0.25)
         case .ticker: return .timingCurve(0.16, 1, 0.3, 1, duration: 0.36)
         }
     }
@@ -200,7 +200,8 @@ struct ThemedPressStyle: ButtonStyle {
                 .scaleEffect(p ? (motion == .bouncy ? 0.84 : (motion == .ticker ? 0.96 : 1)) : 1)
                 .rotationEffect(.degrees(p && motion == .bouncy ? -5 : 0))
                 .offset(y: p && motion == .ticker ? 2 : 0)
-                .opacity(p && (motion == .soft || motion == nil) ? 0.42 : 1)
+                .scaleEffect(p && motion == .soft ? 0.97 : 1)
+                .opacity(p && (motion == .soft || motion == nil) ? 0.6 : 1)
                 .animation(animation(pressed: p, motion: motion), value: p)
         }
 
@@ -212,7 +213,8 @@ struct ThemedPressStyle: ButtonStyle {
             case .ticker:
                 return .easeOut(duration: pressed ? 0.05 : 0.12)
             case .soft, nil:
-                return .easeOut(duration: pressed ? 0.08 : 0.25)
+                // A spring picks up from wherever it is, so rapid taps never jump (was a 0.25 s ease).
+                return .spring(response: pressed ? 0.12 : 0.22, dampingFraction: 0.9)
             }
         }
     }

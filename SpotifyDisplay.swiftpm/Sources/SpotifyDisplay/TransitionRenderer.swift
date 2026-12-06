@@ -58,6 +58,8 @@ struct TransitionRenderOptions {
 
     static let mirror = TransitionRenderOptions()
     static let preview = TransitionRenderOptions(fps: 30, maxFrames: 30, outputSide: 120)
+    /// The swipe deck's big card (owner, 2026-12-06: covers as sharp as the main screen's): full size.
+    static let hiResPreview = TransitionRenderOptions(fps: 30, maxFrames: 45, outputSide: 240)
 }
 
 // MARK: - Renderer

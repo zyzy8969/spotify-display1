@@ -214,15 +214,9 @@ struct SettingsView: View {
         Group {
             if let housing = theme.housing {
                 BoxUnit(housing: housing, side: 64, linked: bleManager.isConnected, front: cardFront, back: nil,
-                        glow: coverFlight?.glow, glowRainbow: coverFlight?.glowRainbow ?? false)
+                        glow: coverFlight?.glow, glowRainbow: coverFlight?.glowRainbow ?? false, mirrors: true)
             } else {
-                Group {
-                    if let image = cardFront {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    } else {
-                        theme.background
-                    }
-                }
+                MirrorScreen(front: cardFront)
                 .frame(width: 60, height: 60)
                 .clipShape(RoundedRectangle(cornerRadius: 2))
             }

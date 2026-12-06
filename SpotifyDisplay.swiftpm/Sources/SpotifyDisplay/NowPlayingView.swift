@@ -835,8 +835,9 @@ struct NowPlayingScreen: View {
 
     /// Normal: status line, title, song bar and controls, left-aligned under the mini box (Figma).
     /// Nerd: title and controls beside the small cover (smaller text, the controls centred there).
-    /// While a photo or GIF is up the song bar and controls step aside for "Back to the music"
-    /// (Figma "GIF on cover"); with nothing playing the empty square says so instead of the title.
+    /// While a photo or GIF is up the song bar fades and play/pause becomes a photo button that goes back
+    /// to the music (owner, 2026-12-06: no "Back to the music" button); with nothing playing the empty
+    /// square says so instead of the title.
     private func trackBlock(column: CGFloat, nerdSide: CGFloat) -> some View {
         let nerd = layoutNerd
         let textScale = nerd ? ArtMetrics.compactTextScale : 1
@@ -870,15 +871,13 @@ struct NowPlayingScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, nerd ? 0 : 16)
             ZStack {
-                PlaybackControls(spotifyManager: spotifyManager, compact: nerd)
+                PlaybackControls(spotifyManager: spotifyManager, compact: nerd, photoUp: bleManager.photoHold,
+                                 onPhoto: backToSpotify)
                     .frame(maxWidth: .infinity, alignment: .center)
-                    .opacity(hidePlayer || openSpotify ? 0 : 1)
-                    .allowsHitTesting(!hidePlayer && !openSpotify)
-                    .accessibilityHidden(hidePlayer || openSpotify)
-                if hidePlayer {
-                    backToMusicButton
-                        .transition(.opacity)
-                } else if openSpotify {
+                    .opacity(openSpotify ? 0 : 1)
+                    .allowsHitTesting(!openSpotify)
+                    .accessibilityHidden(openSpotify)
+                if openSpotify {
                     OpenSpotifyButton()
                         .transition(.opacity)
                 }
@@ -930,20 +929,6 @@ struct NowPlayingScreen: View {
                 .presentationDetents([.height(220)])
                 .presentationDragIndicator(.visible)
         }
-    }
-
-    /// Full-width square button under a photo or GIF (Figma "Back to the music").
-    private var backToMusicButton: some View {
-        Button(action: backToSpotify) {
-            Text("Back to the music")
-                .themeText(.button)
-                .foregroundStyle(theme.ink)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(ThemedPressStyle())
-        .accessibilityHint("Shows the song that is playing on your box again")
     }
 
     /// The box's backlight as people think of it (the board takes 0...255).
@@ -1107,21 +1092,8 @@ struct NowPlayingScreen: View {
             }
         }
         // No text over the cover while a GIF sends (owner, 2026-12-03): the status line shows its progress.
-        // Once it plays (Figma "GIF on cover"): a small tag top-left and a replay square bottom-right.
-        .overlay(alignment: .topLeading) {
-            if gifIsUp, !layoutNerd, let tag = gifTag {
-                Text(tag)
-                    .themeText(.eyebrow)
-                    .foregroundStyle(Color.white)
-                    .lineLimit(1)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.72)))
-                    .padding(8)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-            }
-        }
+        // Once it plays: only a replay square bottom-right (the "GIF · 2.6 s" tag top-left was removed,
+        // owner 2026-12-06).
         .overlay(alignment: .bottomTrailing) {
             if gifIsUp, !layoutNerd, bleManager.canShowGIFAgain {
                 Button(action: showGIFAgain) {
@@ -1144,12 +1116,6 @@ struct NowPlayingScreen: View {
     /// A GIF the person chose is on the box right now (not a photo).
     private var gifIsUp: Bool {
         bleManager.photoHold && bleManager.lastPictureIsGIF && !bleManager.photoHoldIsStartup
-    }
-
-    /// "GIF · 4.2 S · 63 FRAMES", from the frames the cover plays (the board's own).
-    private var gifTag: String? {
-        guard let anim = bleManager.playingAnimation, let frames = anim.images?.count, frames > 0 else { return nil }
-        return String(format: "GIF · %.1f s · %d frames", anim.duration, frames)
     }
 
     /// Nothing is playing and no photo or GIF is up: the empty square (normal mode only).
@@ -1453,6 +1419,9 @@ struct BoxUnit: View {
     let back: UIImage?
     var glow: Color? = nil
     var glowRainbow = false
+    /// Plays the board's transition frames on the screen while one draws (the Settings card, owner
+    /// 2026-12-06: its flip "just flips"). The player's own box gets them from `ArtStage`.
+    var mirrors = false
 
     var body: some View {
         let caseWidth = KeychainMetrics.caseWidth(for: side)
@@ -1472,7 +1441,9 @@ struct BoxUnit: View {
             linked: linked
         ) {
             Group {
-                if let front {
+                if mirrors {
+                    MirrorScreen(front: front)
+                } else if let front {
                     Image(uiImage: front).resizable().scaledToFill()
                 } else {
                     Color(hex: 0x0E0E0C)
@@ -1480,6 +1451,48 @@ struct BoxUnit: View {
             }
             .frame(width: screen, height: screen)
             .clipped()
+        }
+    }
+}
+
+/// A small screen that shows `front`, or the board's transition frames while one is drawing
+/// (`TransitionMirror`), so a small copy of the box changes the way the box does.
+struct MirrorScreen: View {
+    let front: UIImage?
+    @ObservedObject private var mirror = TransitionMirror.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The playback that is over, so the clock stops ticking once it ends.
+    @State private var endedID: UUID?
+
+    var body: some View {
+        Group {
+            if !reduceMotion, let pb = mirror.playback, pb.rendered != nil, pb.id != endedID,
+               Date() < pb.end.addingTimeInterval(0.3) {
+                TimelineView(.animation) { timeline in
+                    if timeline.date < pb.end, let frame = pb.frame(at: timeline.date) {
+                        Image(decorative: frame, scale: 1).resizable().interpolation(.medium)
+                    } else {
+                        still
+                    }
+                }
+            } else {
+                still
+            }
+        }
+        .task(id: mirror.playback?.end) {
+            guard let pb = mirror.playback else { return }
+            let wait = pb.end.timeIntervalSinceNow + 0.3
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            if !Task.isCancelled { endedID = pb.id }
+        }
+    }
+
+    @ViewBuilder
+    private var still: some View {
+        if let front {
+            Image(uiImage: front).resizable().scaledToFill()
+        } else {
+            Color(hex: 0x0E0E0C)
         }
     }
 }
@@ -2416,6 +2429,9 @@ struct PlaybackControls: View {
     @ObservedObject var spotifyManager: SpotifyManager
     /// Nerd mode: smaller glyphs, every button still a 44pt target.
     var compact = false
+    /// A photo or GIF is on the box: play/pause shows a photo and takes the box back to the music.
+    var photoUp = false
+    var onPhoto: () -> Void = {}
     @Environment(\.theme) private var theme
     @ScaledMetric(relativeTo: .title3) private var skipSize: CGFloat = 22
     @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 30
@@ -2429,6 +2445,9 @@ struct PlaybackControls: View {
             control(.previous, size: skip, minFrame: compact ? 40 : 44 * k, color: theme.control, label: "Previous track") {
                 Task { await spotifyManager.skipToPrevious() }
             }
+            if photoUp {
+                photoButton(size: play, minFrame: compact ? 40 : 56 * k)
+            } else {
             control(
                 spotifyManager.isPlaying ? .pause : .play,
                 size: play,
@@ -2436,21 +2455,39 @@ struct PlaybackControls: View {
                 color: theme.controlStrong,
                 label: spotifyManager.isPlaying ? "Pause" : "Play"
             ) {
+                // Flips at once; rapid taps send only the latest (`SpotifyManager.setPlaying`).
+                let play = !spotifyManager.isPlaying
                 Task {
-                    if spotifyManager.isPlaying {
-                        await spotifyManager.pause()
-                    } else {
-                        // Nothing to resume, or Spotify isn't open anywhere (404): open it.
-                        var resumed = false
-                        if spotifyManager.currentTrack != nil { resumed = await spotifyManager.resume() }
-                        if !resumed { await MainActor.run { SpotifyApp.open() } }
+                    // Nothing to resume, or Spotify isn't open anywhere (404): open it.
+                    if play, spotifyManager.currentTrack == nil {
+                        await MainActor.run { SpotifyApp.open() }
+                    } else if !(await spotifyManager.setPlaying(play)), play {
+                        await MainActor.run { SpotifyApp.open() }
                     }
                 }
+            }
             }
             control(.next, size: skip, minFrame: compact ? 40 : 44 * k, color: theme.control, label: "Next track") {
                 Task { await spotifyManager.skipToNext() }
             }
         }
+    }
+
+    /// Play/pause's square while a photo or GIF is up: a photo; tapping it shows the song again.
+    private func photoButton(size: CGFloat, minFrame: CGFloat) -> some View {
+        Button(action: onPhoto) {
+            ThemedChange(key: "photo") {
+                Image(systemName: "photo")
+                    .font(.system(size: size * 0.62, weight: .semibold))
+                    .foregroundStyle(theme.onPrimary)
+            }
+            .frame(width: max(minFrame, size + 16), height: max(minFrame, size + 16))
+            .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ThemedPressStyle())
+        .accessibilityLabel("Photo on your box")
+        .accessibilityHint("Shows the song that is playing on your box again")
     }
 
     private func control(

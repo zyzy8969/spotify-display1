@@ -13,13 +13,17 @@ struct LEDColourWheelSheet: View {
     let initialHex: UInt32
     /// Called on every change while dragging (the BLE write is throttled) and on Done.
     let onChange: (UInt32) -> Void
+    /// Screen colours (Text, QR): the box's screen can show dark colours too, so a brightness slider shows
+    /// and the note talks about the screen, not the light.
+    var forScreen = false
 
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var hue: Double = 0
     @State private var saturation: Double = 1
+    @State private var value: Double = 1
 
-    private var hex: UInt32 { AlbumLightColour.hsvToHex(h: hue, s: saturation, v: 1) }
+    private var hex: UInt32 { AlbumLightColour.hsvToHex(h: hue, s: saturation, v: forScreen ? value : 1) }
 
     var body: some View {
         VStack(spacing: 20) {
@@ -41,13 +45,24 @@ struct LEDColourWheelSheet: View {
             }
             LEDColourWheel(hue: $hue, saturation: $saturation) { onChange(hex) }
                 .frame(width: 260, height: 260)
+            if forScreen {
+                HStack(spacing: 10) {
+                    Image(systemName: "sun.min").foregroundStyle(theme.inkSoft).accessibilityHidden(true)
+                    Slider(value: $value, in: 0...1)
+                        .tint(theme.ink)
+                        .accessibilityLabel("Brightness")
+                        .onChange(of: value) { _ in onChange(hex) }
+                    Image(systemName: "sun.max").foregroundStyle(theme.inkSoft).accessibilityHidden(true)
+                }
+            }
             HStack(spacing: 10) {
                 Circle()
                     .fill(Color(hex: hex))
                     .overlay(Circle().stroke(theme.ringOff, lineWidth: 1))
                     .frame(width: 28, height: 28)
                     .accessibilityHidden(true)
-                Text("Only colours the light can make. Set how bright with the status-light slider.")
+                Text(forScreen ? "Saved as your own colour, in the last square."
+                               : "Only colours the light can make. Set how bright with the status-light slider.")
                     .themeText(.footnote)
                     .foregroundStyle(theme.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -62,6 +77,10 @@ struct LEDColourWheelSheet: View {
             let (h, s) = Self.hueSaturation(initialHex)
             hue = h
             saturation = s
+            if forScreen {
+                let c = initialHex
+                value = Double(max(c >> 16 & 0xFF, c >> 8 & 0xFF, c & 0xFF)) / 255
+            }
         }
     }
 
