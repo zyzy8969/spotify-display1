@@ -386,6 +386,11 @@ struct CoverFlight {
     /// The status light's glow behind the box, so the card and the flying copy carry it too.
     var glow: Color? = nil
     var glowRainbow = false
+    /// The GIF on the box, when one is up (it keeps playing on the card and on the flying copy), with the loop
+    /// count and length `ArtStage` uses to keep it in step with the box.
+    var animation: UIImage? = nil
+    var animationLoop = 0
+    var animationLoopSeconds: Double? = nil
 }
 
 private struct CoverFlightKey: EnvironmentKey {

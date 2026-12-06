@@ -11,6 +11,10 @@ import UIKit
 /// and down, the art dimmed under them), the colours can be the owner's own, the board fades the words in, and
 /// the app sends them ahead with HOLD so they appear together with the cover. The words are never baked into
 /// a cover: the SD cache keeps only the artwork.
+///
+/// Owner, 2026-12-06 (later): fade in and out slower (Slow / Normal / Fast), the words aligned Left / Middle /
+/// Right / Justified (poster style: every line sized to the same width), and a colour taken from the album
+/// cover. The layout is all app-side: the board still only gets a mask, colours and a fade time.
 enum SongTextLook: String, CaseIterable {
     /// A plain band in the board's theme: black with white words (night), white with black words (day).
     case band
@@ -23,6 +27,41 @@ enum SongTextPlace: String, CaseIterable {
     case bottom, top, screen
 }
 
+/// How the words sit in the band / on the screen. `auto` (nothing picked yet) is right for a band, left for the
+/// whole screen, as the owner picked earlier.
+enum SongTextAlign: String, CaseIterable {
+    case auto, left, middle, right, justified
+
+    func resolved(screen: Bool) -> SongTextAlign {
+        self == .auto ? (screen ? .left : .right) : self
+    }
+}
+
+/// Where the words' colours come from. Stored under `songTextColors` ("custom" and "auto" were the first two).
+enum SongTextColourMode: String, CaseIterable {
+    case auto, cover, custom
+}
+
+/// How long the words fade in and out (owner: "fade in and out slower"). Sent as `fadeMs` in the 1.37 header and
+/// used for the app's copy too.
+enum SongTextFade: Int, CaseIterable {
+    case slow = 1500, normal = 1000, fast = 500
+
+    var title: String {
+        switch self {
+        case .slow: return "Slow"
+        case .normal: return "Normal"
+        case .fast: return "Fast"
+        }
+    }
+}
+
+/// A background / text colour pair taken from a cover.
+struct SongTextCoverColours: Equatable {
+    let bg: UInt32
+    let fg: UInt32
+}
+
 /// The colours, place and dim the words are drawn with, for the board message and the app's copy.
 struct SongTextStyle: Equatable {
     /// 0xRRGGBB, plain sRGB 8-bit (screen colours: no gamma).
@@ -31,9 +70,70 @@ struct SongTextStyle: Equatable {
     /// 0...100: how far the art under the band / screen is pulled toward `bg` (100 = solid).
     var dim: Int
     var place: SongTextPlace
+    /// Fade in / out, in milliseconds.
+    var fadeMs: Int = SongTextFade.normal.rawValue
 
-    static func automatic(dark: Bool, place: SongTextPlace, dim: Int) -> SongTextStyle {
-        SongTextStyle(bg: dark ? 0x000000 : 0xFFFFFF, fg: dark ? 0xFFFFFF : 0x000000, dim: dim, place: place)
+    static func automatic(dark: Bool, place: SongTextPlace, dim: Int, fadeMs: Int = SongTextFade.normal.rawValue) -> SongTextStyle {
+        SongTextStyle(bg: dark ? 0x000000 : 0xFFFFFF, fg: dark ? 0xFFFFFF : 0x000000, dim: dim, place: place, fadeMs: fadeMs)
+    }
+}
+
+/// A colour for the words' background taken from the cover, with a text colour that reads on it (contrast of at
+/// least 4.5 : 1): dark covers give a darkened background with white words, light ones a light background with
+/// black words.
+enum SongTextCoverColour {
+    static func colours(from image: UIImage) -> SongTextCoverColours? {
+        guard let cg = image.cgImage else { return nil }
+        let n = 16
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        let ok: Bool = px.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: n, height: n, bitsPerComponent: 8,
+                                      bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+            return true
+        }
+        guard ok else { return nil }
+        // Average, with the more colourful pixels counting for more (a grey sky should not wash out a red cover).
+        var sr = 0.0, sg = 0.0, sb = 0.0, sw = 0.0
+        for i in 0..<(n * n) {
+            let r = Double(px[i * 4]) / 255, g = Double(px[i * 4 + 1]) / 255, b = Double(px[i * 4 + 2]) / 255
+            let mx = max(r, max(g, b)), mn = min(r, min(g, b))
+            let w = 0.25 + (mx - mn)
+            sr += r * w; sg += g * w; sb += b * w; sw += w
+        }
+        guard sw > 0 else { return nil }
+        var r = sr / sw, g = sg / sw, b = sb / sw
+        let l = luminance(r, g, b)
+        let fg: UInt32
+        if l < 0.4 {
+            // White words: darken until the contrast is at least 4.5.
+            var k = 1.0
+            while k > 0.04 && contrast(1.0, luminance(r * k, g * k, b * k)) < 4.5 { k -= 0.04 }
+            r *= k; g *= k; b *= k
+            fg = 0xFFFFFF
+        } else {
+            // Black words: lighten toward white until the contrast is at least 4.5 (a light cover already is).
+            var t = 0.0
+            while t < 1.0 && contrast(luminance(r + (1 - r) * t, g + (1 - g) * t, b + (1 - b) * t), 0.0) < 4.5 { t += 0.04 }
+            r += (1 - r) * t; g += (1 - g) * t; b += (1 - b) * t
+            fg = 0x000000
+        }
+        func byte(_ v: Double) -> UInt32 { UInt32(max(0, min(255, (v * 255).rounded()))) }
+        return SongTextCoverColours(bg: (byte(r) << 16) | (byte(g) << 8) | byte(b), fg: fg)
+    }
+
+    private static func lin(_ c: Double) -> Double {
+        c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+
+    private static func luminance(_ r: Double, _ g: Double, _ b: Double) -> Double {
+        0.2126 * lin(max(0, min(1, r))) + 0.7152 * lin(max(0, min(1, g))) + 0.0722 * lin(max(0, min(1, b)))
+    }
+
+    private static func contrast(_ a: Double, _ b: Double) -> Double {
+        (max(a, b) + 0.05) / (min(a, b) + 0.05)
     }
 }
 
@@ -44,7 +144,7 @@ struct SongTextLayout: Equatable {
     let mask: Data
     /// The same words, white on clear, 240 x rows, for the app's copy over its cover.
     let image: UIImage
-    /// Whole-screen layout (left-aligned words, centred up and down) rather than a band.
+    /// Whole-screen layout (centred up and down) rather than a band.
     let screen: Bool
 
     static func == (a: SongTextLayout, b: SongTextLayout) -> Bool { a.mask == b.mask && a.rows == b.rows && a.screen == b.screen }
@@ -65,41 +165,50 @@ enum SongTextRenderer {
     private static let pad: CGFloat = 10
     private static let screenPad: CGFloat = 14
 
-    /// `screen`: the whole-screen layout (BLE 1.37), otherwise the band along an edge.
-    static func make(title: String, artist: String, screen: Bool = false) -> SongTextLayout? {
+    /// `screen`: the whole-screen layout (BLE 1.37), otherwise the band along an edge. `align` as picked
+    /// (`.auto` = right for a band, left for the whole screen).
+    static func make(title: String, artist: String, screen: Bool = false, align: SongTextAlign = .auto) -> SongTextLayout? {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty || !artist.isEmpty else { return nil }
+        let how = align.resolved(screen: screen)
+        if how == .justified {
+            return justified(title: title, artist: artist, screen: screen)
+        }
         // A comfortable reading size, not the biggest possible: the band grows with the lines, never the letters.
         // (Whole screen: the biggest title that keeps to 3 lines and the block to ~200 px.)
         let top = screen ? screenMaxSize : maxSize
         for size in stride(from: Double(top), through: Double(minSize), by: -1.0) {
-            if let l = attempt(title: title, artist: artist, size: CGFloat(size), strict: true, screen: screen) { return l }
+            if let l = attempt(title: title, artist: artist, size: CGFloat(size), strict: true, screen: screen, align: how) { return l }
         }
         // Still too long at the smallest size: drop whole words from the end of the title.
         var words = title.split(separator: " ").map(String.init)
         while words.count > 1 {
             words.removeLast()
             if let l = attempt(title: words.joined(separator: " ") + "\u{2026}", artist: artist, size: minSize,
-                               strict: true, screen: screen) {
+                               strict: true, screen: screen, align: how) {
                 return l
             }
         }
-        return attempt(title: title, artist: artist, size: minSize, strict: false, screen: screen)
+        return attempt(title: title, artist: artist, size: minSize, strict: false, screen: screen, align: how)
     }
 
     private static func fonts(_ size: CGFloat) -> (UIFont, UIFont) {
         (UIFont.systemFont(ofSize: size, weight: .bold), UIFont.systemFont(ofSize: max(13, (size * 0.72).rounded()), weight: .semibold))
     }
 
-    private static func attempt(title: String, artist: String, size: CGFloat, strict: Bool, screen: Bool) -> SongTextLayout? {
+    private static func attempt(title: String, artist: String, size: CGFloat, strict: Bool, screen: Bool,
+                                align: SongTextAlign) -> SongTextLayout? {
         let pad = screen ? screenPad : self.pad
         let maxW = CGFloat(width) - pad * 2
         let (tf, af) = fonts(size)
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byWordWrapping
-        // Bands keep the words on the right; the whole screen has them on the left.
-        para.alignment = screen ? .left : .right
+        switch align {
+        case .left: para.alignment = .left
+        case .middle: para.alignment = .center
+        default: para.alignment = .right
+        }
         let tAttr: [NSAttributedString.Key: Any] = [.font: tf, .foregroundColor: UIColor.white, .paragraphStyle: para]
         let aAttr: [NSAttributedString.Key: Any] = [.font: af, .foregroundColor: UIColor.white, .paragraphStyle: para]
         // Whole words only: every word must fit on a line by itself.
@@ -146,6 +255,152 @@ enum SongTextRenderer {
         }
         guard let mask = bits(of: image, rows: h) else { return nil }
         return SongTextLayout(rows: h, mask: mask, image: image, screen: screen)
+    }
+
+    // MARK: Justified (poster style)
+
+    private struct PosterLine {
+        let text: String
+        let bold: Bool
+        /// The font size at which the line spans the whole width (before any shrink).
+        var size: CGFloat
+    }
+
+    /// Every line is sized so all of them span the same width. Line breaks fall between words only; the title
+    /// takes up to 3 lines (more only if it would be tiny otherwise), the artist up to 2. If the block would be
+    /// taller than the room, every line shrinks by the same factor (and the block is centred sideways).
+    private static func justified(title: String, artist: String, screen: Bool) -> SongTextLayout? {
+        let pad = screen ? screenPad : self.pad
+        let maxW = CGFloat(width) - pad * 2
+        let availH: CGFloat = screen ? screenMaxBlock : CGFloat(maxRows) - pad * 1.6
+        let tWords = title.split(separator: " ").map(String.init)
+        let aWords = artist.split(separator: " ").map(String.init)
+        let titleCap: CGFloat = 64
+        let artistCap: CGFloat = 34
+        let gap: CGFloat = (tWords.isEmpty || aWords.isEmpty) ? 0 : 4
+
+        var best: [PosterLine]?
+        var bestScore: CGFloat = -1
+        var bestScale: CGFloat = 1
+        for pass in 0..<2 {
+            let maxT = pass == 0 ? 3 : 5
+            let maxA = pass == 0 ? 2 : 3
+            let tOpts = splits(tWords, maxLines: maxT, bold: true, maxW: maxW, cap: titleCap)
+            let aOpts = splits(aWords, maxLines: maxA, bold: false, maxW: maxW, cap: artistCap)
+            for t in tOpts {
+                for a in aOpts {
+                    let lines = t + a
+                    if lines.isEmpty { continue }
+                    var h: CGFloat = 0
+                    for l in lines {
+                        let f = UIFont.systemFont(ofSize: l.size, weight: l.bold ? .bold : .semibold)
+                        h += f.lineHeight
+                    }
+                    h += gap
+                    let scale = min(1, availH / max(1, h))
+                    let smallest = (lines.map { $0.size }.min() ?? 1) * scale
+                    // Biggest smallest-line wins; fewer lines on a tie (the options come fewest first).
+                    if smallest > bestScore + 0.01 {
+                        bestScore = smallest
+                        best = lines
+                        bestScale = scale
+                    }
+                }
+            }
+            if bestScore >= 11 { break }
+        }
+        guard let lines = best else { return nil }
+
+        // Final sizes and the block's height.
+        var sized: [(PosterLine, CGFloat, UIFont)] = []
+        var total: CGFloat = 0
+        var firstArtist = true
+        for l in lines {
+            let size = max(6, l.size * bestScale)
+            let f = UIFont.systemFont(ofSize: size, weight: l.bold ? .bold : .semibold)
+            if !l.bold && firstArtist { total += gap; firstArtist = false }
+            sized.append((l, size, f))
+            total += f.lineHeight
+        }
+        total = ceil(total)
+        let h: Int
+        var startY: CGFloat
+        if screen {
+            h = 240
+            startY = max(0, ((CGFloat(h) - total) / 2).rounded())
+        } else {
+            h = min(Int(ceil(pad * 1.6 + total)), maxRows)
+            startY = pad * 0.8
+        }
+
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        para.lineBreakMode = .byClipping
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: h), format: format).image { _ in
+            var y = startY
+            var artistStarted = false
+            for (l, _, f) in sized {
+                if !l.bold && !artistStarted { y += gap; artistStarted = true }
+                let attr: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: UIColor.white, .paragraphStyle: para]
+                (l.text as NSString).draw(in: CGRect(x: pad, y: y, width: maxW, height: f.lineHeight), withAttributes: attr)
+                y += f.lineHeight
+            }
+        }
+        guard let mask = bits(of: image, rows: h) else { return nil }
+        return SongTextLayout(rows: h, mask: mask, image: image, screen: screen)
+    }
+
+    /// For 1...maxLines lines (fewest first): the split of the words into that many runs whose natural widths are
+    /// as even as possible (smallest widest line), each line with the font size that spans `maxW`.
+    private static func splits(_ words: [String], maxLines: Int, bold: Bool, maxW: CGFloat, cap: CGFloat) -> [[PosterLine]] {
+        let m = words.count
+        guard m > 0 else { return [[]] }
+        let ref: CGFloat = 20
+        let font = UIFont.systemFont(ofSize: ref, weight: bold ? .bold : .semibold)
+        // w[j][i]: natural width of words j..<i at the reference size.
+        var w = [[CGFloat]](repeating: [CGFloat](repeating: 0, count: m + 1), count: m + 1)
+        for j in 0..<m {
+            for i in (j + 1)...m {
+                w[j][i] = (words[j..<i].joined(separator: " ") as NSString).size(withAttributes: [.font: font]).width
+            }
+        }
+        var out: [[PosterLine]] = []
+        for n in 1...min(maxLines, m) {
+            // best[k][i]: smallest widest line splitting the first i words into k lines.
+            let inf = CGFloat.greatestFiniteMagnitude
+            var best = [[CGFloat]](repeating: [CGFloat](repeating: inf, count: m + 1), count: n + 1)
+            var cut = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
+            best[0][0] = 0
+            for k in 1...n {
+                for i in k...m {
+                    for j in (k - 1)..<i where best[k - 1][j] < inf {
+                        let v = max(best[k - 1][j], w[j][i])
+                        if v < best[k][i] { best[k][i] = v; cut[k][i] = j }
+                    }
+                }
+            }
+            guard best[n][m] < inf else { continue }
+            var ranges: [(Int, Int)] = []
+            var i = m
+            var k = n
+            while k > 0 {
+                let j = cut[k][i]
+                ranges.insert((j, i), at: 0)
+                i = j
+                k -= 1
+            }
+            var lines: [PosterLine] = []
+            for (j, i2) in ranges {
+                let text = words[j..<i2].joined(separator: " ")
+                let size = min(cap, ref * maxW / max(1, w[j][i2]) * 0.99)
+                lines.append(PosterLine(text: text, bold: bold, size: size))
+            }
+            out.append(lines)
+        }
+        return out.isEmpty ? [[]] : out
     }
 
     private static func wordsFit(_ text: String, _ attr: [NSAttributedString.Key: Any], _ maxW: CGFloat) -> Bool {

@@ -392,6 +392,7 @@ static St2Hdr st2HeldHdr;
 static bool st2HeldValid = false;
 static uint16_t* st2Buf[2] = {nullptr, nullptr};  // PSRAM 240x240: composed words layer (current / next)
 static uint16_t* st2Frame = nullptr;              // PSRAM 240x240: fade frame
+static uint16_t* st2Full = nullptr;               // PSRAM 240x240: cover + held words (drawn by the cover's transition)
 static int st2Cur = 0;
 static bool st2Ready = false;
 volatile bool st2Pending = false;
@@ -2447,7 +2448,8 @@ void setup() {
     st2Buf[0] = (uint16_t*)ps_malloc(IMAGE_SIZE);
     st2Buf[1] = (uint16_t*)ps_malloc(IMAGE_SIZE);
     st2Frame = (uint16_t*)ps_malloc(IMAGE_SIZE);
-    st2Ready = st2RxMask && st2HeldMask && st2Buf[0] && st2Buf[1] && st2Frame;
+    st2Full = (uint16_t*)ps_malloc(IMAGE_SIZE);
+    st2Ready = st2RxMask && st2HeldMask && st2Buf[0] && st2Buf[1] && st2Frame && st2Full;
     Serial.printf("Song text 1.37 buffers: %s\n", st2Ready ? "ok" : "not allocated");
   }
   // Frame-composed transitions only; without them those transitions fall back to Wipe Up.
@@ -3778,7 +3780,9 @@ static void st2Build(const St2Hdr& h, const uint8_t* mask, uint16_t* out, int y0
   }
 }
 
-// Draws from -> to over the rows either layer covers, in up to 10 frames within fadeMs (or at once).
+// Draws from -> to over the rows either layer covers. Time-based (millis) with a smoothstep ease-in-out,
+// paced to about fadeMs/35 frames (8..40); only the affected rows go to the panel. Blocks for at most
+// fadeMs plus one frame; delay(1) between frames lets the BLE/idle tasks run. fade off = at once.
 static void st2Morph(const St2Layer& from, const St2Layer& to, uint16_t fadeMs, bool fade) {
   int ya = DISPLAY_HEIGHT, yb = 0;
   if (from.base && from.rows) { ya = min(ya, from.y0); yb = max(yb, from.y0 + from.rows); }
@@ -3786,13 +3790,21 @@ static void st2Morph(const St2Layer& from, const St2Layer& to, uint16_t fadeMs, 
   if (yb <= ya) return;
   const int rows = yb - ya;
   const bool anim = fade && fadeMs > 0;
+  int nFrames = fadeMs / 35;
+  if (nFrames < 8) nFrames = 8;
+  if (nFrames > 40) nFrames = 40;
+  const uint32_t slot = anim ? (uint32_t)fadeMs / (uint32_t)nFrames : 0;
   const uint32_t t0 = millis();
   int frames = 0;
   for (;;) {
     int t = 256;
     if (anim) {
       const uint32_t el = millis() - t0;
-      if (el < fadeMs && frames < 9) t = (int)(el * 256 / fadeMs);
+      if (el < fadeMs) {
+        const uint32_t x = el * 1024u / fadeMs;  // 0..1023
+        t = (int)((x * x * (3072u - 2u * x)) >> 22);  // smoothstep, 0..256
+        if (t > 255) t = 255;
+      }
     }
     for (int r = 0; r < rows; r++) {
       const uint16_t* a = st2Row(from, ya + r);
@@ -3805,7 +3817,38 @@ static void st2Morph(const St2Layer& from, const St2Layer& to, uint16_t fadeMs, 
     gfx->draw16bitRGBBitmap(0, ya, st2Frame, DISPLAY_WIDTH, rows);
     frames++;
     if (t >= 256) break;
+    // Pace: wait for this frame's slot (never past the end of the fade), yielding to other tasks.
+    const uint32_t next = t0 + (uint32_t)frames * slot;
+    while ((int32_t)(millis() - next) < 0 && millis() - t0 < fadeMs) delay(1);
+    yield();
   }
+}
+
+// Words that arrive WITH their cover (HOLD, BLE 1.37): composed into a full picture (clean art + words) so the
+// cover's own transition ends on it. imageBuffer stays the clean artwork (SD save, restore, cache).
+static uint16_t* st2ComposeHeld(const uint8_t* key) {
+  if (!st2Ready || !st2Full || !st2HeldValid) return nullptr;
+  if (memcmp(key, st2HeldHdr.tag, 4) != 0) return nullptr;  // other cover: st2CoverJustDrawn drops it
+  const int rows = st2HeldHdr.rows, y0 = st2PlaceY0(st2HeldHdr.place, rows);
+  if (rows <= 0 || rows > DISPLAY_HEIGHT || y0 < 0) return nullptr;
+  memcpy(st2Full, imageBuffer, IMAGE_SIZE);
+  st2Build(st2HeldHdr, st2HeldMask, st2Full + y0 * DISPLAY_WIDTH, y0);
+  return st2Full;
+}
+
+// After that picture was drawn: the words are up, record them so a later change fades from imageBuffer.
+static void st2CommitHeld() {
+  const St2Hdr& h = st2HeldHdr;
+  const int rows = h.rows, y0 = st2PlaceY0(h.place, rows);
+  memcpy(st2Buf[st2Cur ^ 1], st2Full + y0 * DISPLAY_WIDTH, (size_t)rows * DISPLAY_WIDTH * 2);
+  st2Cur ^= 1;
+  st2HeldValid = false;
+  st2Shown = true;
+  st2ShownY0 = y0;
+  st2ShownRows = rows;
+  st2ShownFadeMs = h.fadeMs;
+  st2ShownFade = (h.flags & 2) != 0;
+  Serial.printf("Song text 1.37: %d rows, place %u, dim %u, with the cover\n", rows, h.place, h.dim);
 }
 
 static void st2Remove(bool fade) {
@@ -4468,12 +4511,15 @@ void loop() {
         // Draw image with random transition
         unsigned long displayStart = millis();
         drawingNewSong = newSong;
-        String transitionName = drawImageWithTransitionChoice(imageBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT, pendingTransition);
+        uint16_t* withWords = st2ComposeHeld(currentCacheKey);  // 1.37 HOLD words arrive with the cover
+        String transitionName = drawImageWithTransitionChoice(withWords ? withWords : imageBuffer, DISPLAY_WIDTH,
+                                                              DISPLAY_HEIGHT, pendingTransition);
         drawingNewSong = false;
         memcpy(shownSongKey, currentCacheKey, 16);  // 1.36: the app may put this song's title over it
         shownSongKeyValid = true;
         st2Shown = false;       // 1.37: the panel was redrawn whole, any words are gone
-        st2CoverDrawn = true;   // and a held message may be waiting for this cover
+        if (withWords) st2CommitHeld();
+        else st2CoverDrawn = true;   // a held message may be waiting for this cover
         unsigned long displayTime = millis() - displayStart;
         // Green and DRAWN the moment the cover is on screen (the app turns its line green on DRAWN).
         ledTakeAlbumColourFromPanel();
@@ -4741,14 +4787,16 @@ void loop() {
     // they used to be limited to QUICK_TRANSITIONS). The app's Transitions page still has a
     // "Quick only" shortcut for anyone who wants new songs fast.
     drawingNewSong = !displayOnly;  // a fresh song cover is a new song; photos keep the usual speed
-    String transitionName = drawImageWithTransitionChoice(imageBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT,
-                                                          pendingTransition, /*quick=*/false);
+    uint16_t* withWords = displayOnly ? nullptr : st2ComposeHeld(transferCacheKey);  // 1.37 HOLD words with the cover
+    String transitionName = drawImageWithTransitionChoice(withWords ? withWords : imageBuffer, DISPLAY_WIDTH,
+                                                          DISPLAY_HEIGHT, pendingTransition, /*quick=*/false);
     drawingNewSong = false;
     if (!displayOnly) {  // 1.36: a song cover (not a photo) may get its title over it
       memcpy(shownSongKey, transferCacheKey, 16);
       shownSongKeyValid = true;
       st2Shown = false;
-      st2CoverDrawn = true;
+      if (withWords) st2CommitHeld();
+      else st2CoverDrawn = true;
     }
     unsigned long displayTime = millis() - displayStart;
     pendingTransition = 0xFF;  // a later cache hit must not inherit this frame's header byte

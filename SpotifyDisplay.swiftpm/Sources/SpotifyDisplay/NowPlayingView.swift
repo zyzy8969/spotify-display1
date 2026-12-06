@@ -287,7 +287,11 @@ struct NowPlayingScreen: View {
                                                                    front: (swapBack != nil ? swapFront : nil) ?? shownImage,
                                                                    back: backImage,
                                                                    onFlip: { coverTapped() }, turns: flipTurns,
-                                                                   glow: ledGlow.color, glowRainbow: ledGlow.rainbow))
+                                                                   glow: ledGlow.color, glowRainbow: ledGlow.rainbow,
+                                                                   // A GIF on the box keeps moving on the card.
+                                                                   animation: shownIsPhoto ? bleManager.playingAnimation : nil,
+                                                                   animationLoop: bleManager.animLoopCount,
+                                                                   animationLoopSeconds: bleManager.animLoopSeconds))
                             .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 24)))
                     }
                 }
@@ -300,16 +304,26 @@ struct NowPlayingScreen: View {
                     GeometryReader { g in
                         BoxUnit(housing: housing, side: Self.flyerSide, linked: bleManager.isConnected,
                                 front: swapFront ?? shownImage, back: nil,
-                                glow: ledGlow.color, glowRainbow: ledGlow.rainbow)
+                                glow: ledGlow.color, glowRainbow: ledGlow.rainbow,
+                                animation: shownIsPhoto ? bleManager.playingAnimation : nil,
+                                animationLoop: bleManager.animLoopCount,
+                                animationLoopSeconds: bleManager.animLoopSeconds)
                             .scaleEffect(g.size.width / Self.flyerSide, anchor: .topLeading)
                     }
                     .matchedGeometryEffect(id: "cover", in: coverNS, isSource: false)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 } else if coverFlying, let image = swapFront ?? shownImage {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
+                    Group {
+                        if let gif = bleManager.playingAnimation, shownIsPhoto, !reduceMotion {
+                            AnimatedImageView(image: gif, pixelated: true, restartKey: bleManager.animLoopCount,
+                                              loopSeconds: bleManager.animLoopSeconds)
+                        } else {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                        }
+                    }
                         .matchedGeometryEffect(id: "cover", in: coverNS, isSource: false)
                         .clipShape(RoundedRectangle(cornerRadius: coverAtCard ? 2 : theme.artCornerRadius))
                         .allowsHitTesting(false)
@@ -1159,12 +1173,14 @@ struct NowPlayingScreen: View {
                 // The same colours, place and dim the box gets (BLE 1.37, Settings > Song details).
                 SongTextMirror(layout: layout, look: bleManager.songTextLook,
                                style: bleManager.songTextStyle(dark: boxDark), side: side)
+                    .id(layout.mask.hashValue)  // a different song's words cross-fade instead of jumping
                     // Comes in and goes out with a fade and a short glide from the edge it sits on (a plain
                     // fade for the whole screen and for Reduce Motion).
                     .transition(songTextTransition)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: bleManager.songTextLayout)
+        // Fades in and out as slowly as the box does (Settings > Song details > Fade; owner: "fade in and out slower").
+        .animation(reduceMotion ? nil : .easeInOut(duration: Double(bleManager.songTextFadeMs) / 1000), value: bleManager.songTextLayout)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: shownIsPhoto)
         // While the box shows its own screen (looking for the phone, or nothing played yet) the cover spot
         // shows that screen too (Figma "0 · Intro"). The stage stays underneath, so transitions keep their view.
@@ -1543,6 +1559,12 @@ struct BoxUnit: View {
     /// Plays the board's transition frames on the screen while one draws (the Settings card, owner
     /// 2026-12-06: its flip "just flips"). The player's own box gets them from `ArtStage`.
     var mirrors = false
+    /// A GIF on the box plays on the screen (same parameters as `ArtStage`), so Settings' card and the flying
+    /// copy keep it moving (owner, 2026-12-06).
+    var animation: UIImage? = nil
+    var animationLoop = 0
+    var animationLoopSeconds: Double? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let caseWidth = KeychainMetrics.caseWidth(for: side)
@@ -1563,7 +1585,12 @@ struct BoxUnit: View {
         ) {
             Group {
                 if mirrors {
-                    MirrorScreen(front: front)
+                    MirrorScreen(front: front, animation: animation, animationLoop: animationLoop,
+                                 animationLoopSeconds: animationLoopSeconds)
+                } else if let animation, !reduceMotion {
+                    AnimatedImageView(image: animation, pixelated: true, restartKey: animationLoop,
+                                      loopSeconds: animationLoopSeconds)
+                        .allowsHitTesting(false)
                 } else if let front {
                     Image(uiImage: front).resizable().scaledToFill()
                 } else {
@@ -1580,6 +1607,10 @@ struct BoxUnit: View {
 /// (`TransitionMirror`), so a small copy of the box changes the way the box does.
 struct MirrorScreen: View {
     let front: UIImage?
+    /// A GIF on the box plays here frame for frame, in step with the box (same parameters as `ArtStage`).
+    var animation: UIImage? = nil
+    var animationLoop = 0
+    var animationLoopSeconds: Double? = nil
     @ObservedObject private var mirror = TransitionMirror.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The playback that is over, so the clock stops ticking once it ends.
@@ -1610,7 +1641,11 @@ struct MirrorScreen: View {
 
     @ViewBuilder
     private var still: some View {
-        if let front {
+        if let animation, !reduceMotion {
+            AnimatedImageView(image: animation, pixelated: true, restartKey: animationLoop,
+                              loopSeconds: animationLoopSeconds)
+                .allowsHitTesting(false)
+        } else if let front {
             Image(uiImage: front).resizable().scaledToFill()
         } else {
             Color(hex: 0x0E0E0C)

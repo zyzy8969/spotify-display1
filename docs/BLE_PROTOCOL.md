@@ -36,6 +36,15 @@ Changes in 1.37 (2026-12-06; owner-approved). Additive, no reply, one new `CAPS:
 - Total 0 removes the shown words (fading out if they were shown with FADE) and clears the held slot.
 - App side only (no wire change): Settings "Song name for 5 s only" sends the total-0 message after 5 s.
 
+Revision (2026-12-06, no wire change), 1.37 board behaviour:
+- HOLD words are part of the cover's own transition: when a held message's tag matches the cover being drawn (fresh
+  transfer or cache hit), the board composes cover + words into a spare buffer and the cover's transition ends on that
+  picture, so the words arrive with the cover (no separate fade-in). The SD copy and the board's clean artwork buffer
+  never contain the words. A later total-0 or replacing message still fades from the clean artwork.
+- Fades are eased: time-based smoothstep (ease-in-out), about `fadeMs`/35 frames (8..40), only the affected rows drawn.
+  Typical `fadeMs` from the app: 500 / 1000 / 1500 (Fast / Normal / Slow, default 1000). The old "up to 10 frames" text
+  above no longer applies.
+
 Changes in 1.36 (2026-12-06; owner-approved). Additive, no reply, one new `CAPS:`.
 - The board says **`CAPS:songtext`** in the stats reply when it can draw the song's title and artist over the cover.
 - Cache characteristic write, magic **`0xCAC4E1F2`** (LE), variable length: `magic (4) + tag (4) + offset u16 LE +

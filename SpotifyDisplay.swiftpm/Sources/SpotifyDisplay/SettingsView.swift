@@ -108,7 +108,7 @@ struct SettingsView: View {
                         StatsPanelRule()
                         toggleRow("Start-up picture", isOn: $startupPicture)
                         StatsPanelRule()
-                        // The 5 s option lives inside this page now (BLE 1.37): one place for the song words.
+                        // The flash option lives inside this page now (BLE 1.37): one place for the song words.
                         BoxButtonRow(row: BoxRow(title: "Song details", value: songDetailsValue)) { path.append(.songDetails) }
                             .zoomSource(BoxRoute.songDetails, in: zoomNS)
                     }
@@ -223,9 +223,13 @@ struct SettingsView: View {
         Group {
             if let housing = theme.housing {
                 BoxUnit(housing: housing, side: 64, linked: bleManager.isConnected, front: cardFront, back: nil,
-                        glow: coverFlight?.glow, glowRainbow: coverFlight?.glowRainbow ?? false, mirrors: true)
+                        glow: coverFlight?.glow, glowRainbow: coverFlight?.glowRainbow ?? false, mirrors: true,
+                        animation: coverFlight?.animation, animationLoop: coverFlight?.animationLoop ?? 0,
+                        animationLoopSeconds: coverFlight?.animationLoopSeconds)
             } else {
-                MirrorScreen(front: cardFront)
+                MirrorScreen(front: cardFront, animation: coverFlight?.animation,
+                             animationLoop: coverFlight?.animationLoop ?? 0,
+                             animationLoopSeconds: coverFlight?.animationLoopSeconds)
                 .frame(width: 60, height: 60)
                 .clipShape(RoundedRectangle(cornerRadius: 2))
             }
@@ -301,12 +305,17 @@ struct SettingsView: View {
         TransitionSpeeds.mode(speedsRaw: speedsRaw, random: randomSpeed)?.title ?? "Custom"
     }
 
-    /// "Automatic · Bottom", "Custom · Whole screen", with "5 s" when they only show at the start of a song.
+    /// "Automatic · Bottom", "Album cover · Whole screen", "Custom · Top".
     private var songDetailsValue: String {
         let place = bleManager.songTextEffectivePlace
         let placeName = place == .screen ? "Whole screen" : (place == .top ? "Top" : "Bottom")
-        let colours = bleManager.songTextCustomColours && bleManager.songText2Usable ? "Custom" : "Automatic"
-        return colours + " \u{00B7} " + placeName + (bleManager.songTextBrief ? " \u{00B7} 5 s" : "")
+        let colours: String
+        switch bleManager.songTextEffectiveColourMode {
+        case .auto: colours = "Automatic"
+        case .cover: colours = "Album cover"
+        case .custom: colours = "Custom"
+        }
+        return colours + " \u{00B7} " + placeName
     }
 
     private var statusLightValue: String {
