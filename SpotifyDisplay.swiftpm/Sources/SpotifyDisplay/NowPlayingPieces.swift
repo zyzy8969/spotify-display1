@@ -2,8 +2,7 @@ import SwiftUI
 
 // Small pieces of the Figma "Now" screen used by `NowPlayingScreen` (NowPlayingView.swift).
 
-/// The mono status line under the box: a small coloured square (status colour), the text, an optional
-/// figure on the right.
+/// The mono status line under the box: the text in its status colour, an optional figure on the right.
 struct NowStatusLine: View {
     let text: String
     let color: Color
@@ -11,14 +10,11 @@ struct NowStatusLine: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
+        // Owner's Figma (2026-12-05): no square in front; the words themselves take the status colour.
         HStack(spacing: 8) {
-            Rectangle()
-                .fill(color)
-                .frame(width: 7, height: 7)
-                .accessibilityHidden(true)
             Text(text.uppercased())
                 .themeText(.mono)
-                .foregroundStyle(theme.inkSoft)
+                .foregroundStyle(color)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 8)
@@ -125,7 +121,7 @@ enum BoxScreenKind: Equatable {
 }
 
 /// The box's waiting and ready screens, drawn the way the firmware draws them (main.cpp `boxStatusScreen`:
-/// a 42 px mark at y 61, the title's box at y 125, the mono line's at y 160, on a 240 x 240 panel), so the
+/// a 60 px mark at y 46, the title's box at y 122, the mono line's at y 168, on a 240 x 240 panel), so the
 /// cover spot shows exactly what the box shows. Day / night follows the app, like the box's screens.
 struct BoxScreenMirror: View {
     let kind: BoxScreenKind
@@ -147,18 +143,18 @@ struct BoxScreenMirror: View {
         ZStack(alignment: .top) {
             bg
             mark
-                .padding(.top, 61)
+                .padding(.top, 46)
             Text(title)
-                .font(.custom(BrandFonts.display, fixedSize: 18).weight(.bold))
+                .font(.custom(BrandFonts.display, fixedSize: 25).weight(.bold))
                 .foregroundStyle(fg)
                 .lineLimit(1)
-                .padding(.top, 125)
+                .padding(.top, 122)
             Text(line)
-                .font(.custom(BrandFonts.mono, fixedSize: 10))
-                .tracking(0.8)
+                .font(.custom(BrandFonts.mono, fixedSize: 12))
+                .tracking(1.0)
                 .foregroundStyle(sub)
                 .lineLimit(1)
-                .padding(.top, 160)
+                .padding(.top, 168)
         }
         .frame(width: 240, height: 240)
         .scaleEffect(side / 240, anchor: .topLeading)
@@ -172,7 +168,7 @@ struct BoxScreenMirror: View {
 
     /// The logo mark: a hollow square (9 % stroke) and a small square (24 %) low right inside it.
     private var mark: some View {
-        let s: CGFloat = 42
+        let s: CGFloat = 60
         let inner = (s * 0.24).rounded()
         let at = (s * 0.545).rounded()
         return ZStack(alignment: .topLeading) {
@@ -265,50 +261,139 @@ struct OpenSpotifyButton: View {
     }
 }
 
-/// Launch intro (Figma "00a Launch"): the box's logo with its inner square running through the rainbow,
-/// as the box does at power-on, then it fades into the app. Every launch, about 1.6 s; shorter once the
-/// box is already found. Reduce Motion: no colour cycle, just the fade.
+/// Where the header's logo mark and "the box" sit on screen (global coordinates), so the launch intro can fly
+/// its logo there (owner, 2026-12-05: "it will move to the top left corner like the home screen").
+struct IntroTarget: Equatable {
+    var mark: CGRect?
+    var word: CGRect?
+}
+
+struct IntroTargetKey: PreferenceKey {
+    static let defaultValue = IntroTarget()
+    static func reduce(value: inout IntroTarget, nextValue: () -> IntroTarget) {
+        let next = nextValue()
+        if value.mark == nil { value.mark = next.mark }
+        if value.word == nil { value.word = next.word }
+    }
+}
+
+private struct IntroCoveringKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// The launch intro is up: the header hides its logo, which the intro's logo is flying in to replace.
+    var introCovering: Bool {
+        get { self[IntroCoveringKey.self] }
+        set { self[IntroCoveringKey.self] = newValue }
+    }
+}
+
+/// Launch intro (Figma "00a Launch"): the box's logo with its inner square running through the rainbow, as
+/// the box does at power-on. It stops on white, then the logo and "the box" fly up into the header's top-left
+/// corner while the screen behind them fades in (owner, 2026-12-05), and the header's own logo takes over in
+/// the same place. With no header to land on (signed out) or Reduce Motion, it fades out instead.
 struct LaunchIntro: View {
+    let target: IntroTarget
+    /// Called when it is done; `fade` = take it away with a fade (it did not land in the header).
+    let onFinished: (_ fade: Bool) -> Void
+
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date()
+    /// The rainbow has stopped on white (the ink colour).
+    @State private var settled = false
+    @State private var flying = false
+    @State private var wordSize: CGSize = .zero
+
+    /// The logo is drawn at this side and scaled when it flies, so its stroke shrinks with it.
+    private static let side: CGFloat = 88
+    private static let wordGap: CGFloat = 26
 
     var body: some View {
-        ZStack {
-            theme.background.ignoresSafeArea()
-            TimelineView(.animation(paused: reduceMotion)) { context in
-                let hue = (context.date.timeIntervalSince(start) / 2.5).truncatingRemainder(dividingBy: 1)
-                let colour = reduceMotion ? theme.ink : Color(hue: hue, saturation: 0.85, brightness: 1)
-                VStack(spacing: 26) {
-                    ZStack(alignment: .topLeading) {
-                        Rectangle()
-                            .fill(colour)
-                            .frame(width: 60, height: 60)
-                            .blur(radius: 36)
-                            .opacity(reduceMotion ? 0 : 0.55)
-                            .offset(x: 14, y: 14)
-                        Rectangle().strokeBorder(theme.ink, lineWidth: 8)
-                            .frame(width: 88, height: 88)
-                        Rectangle().fill(colour)
-                            .frame(width: 21, height: 21)
-                            .offset(x: 48, y: 48)
-                    }
-                    .frame(width: 88, height: 88)
-                    Text("the box")
-                        .font(.custom(BrandFonts.display, fixedSize: 36).weight(.bold))
-                        .foregroundStyle(theme.ink)
-                }
-            }
-            VStack {
-                Spacer()
+        GeometryReader { geo in
+            let origin = geo.frame(in: .global).origin
+            let markTo = target.mark.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
+            let wordTo = target.word.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
+            let landing = flying && markTo != nil
+            let centre = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2 - 30)
+            ZStack {
+                theme.background
+                    .opacity(flying ? 0 : 1)
                 Text("LOOKING FOR YOUR BOX")
                     .font(.custom(BrandFonts.mono, fixedSize: 11))
                     .tracking(1.2)
                     .foregroundStyle(theme.inkSoft)
-                    .padding(.bottom, 28)
+                    .position(x: geo.size.width / 2, y: geo.size.height - geo.safeAreaInsets.bottom - 40)
+                    .opacity(flying || settled ? 0 : 1)
+                mark(landing: landing)
+                    .scaleEffect(landing ? (markTo?.width ?? Self.side) / Self.side : 1)
+                    .position(landing ? CGPoint(x: markTo!.midX, y: markTo!.midY) : centre)
+                Text("the box")
+                    .font(.custom(BrandFonts.display, fixedSize: 36).weight(.semibold))
+                    .foregroundStyle(theme.ink)
+                    .fixedSize()
+                    .background(GeometryReader { g in
+                        Color.clear.onAppear { wordSize = g.size }
+                    })
+                    .scaleEffect(landing && wordSize.width > 0 ? (wordTo?.width ?? wordSize.width) / wordSize.width : 1)
+                    .position(landing && wordTo != nil
+                              ? CGPoint(x: wordTo!.midX, y: wordTo!.midY)
+                              : CGPoint(x: centre.x, y: centre.y + Self.side / 2 + Self.wordGap + wordSize.height / 2))
             }
         }
+        .ignoresSafeArea()
+        .task { await run() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("the box. Looking for your box")
+    }
+
+    private func run() async {
+        if reduceMotion {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            onFinished(true)
+            return
+        }
+        // About one turn of the rainbow, then it eases onto white.
+        try? await Task.sleep(nanoseconds: 1_100_000_000)
+        withAnimation(.easeInOut(duration: 0.35)) { settled = true }
+        try? await Task.sleep(nanoseconds: 450_000_000)
+        guard target.mark != nil else {
+            onFinished(true)
+            return
+        }
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.86)) { flying = true }
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        onFinished(false)
+    }
+
+    /// Drawn at 88 pt. At rest: the box's own logo (square corners, a 24 % square at 54.5 %). Landing: the
+    /// header's (`BrandMark`: 3/19 corners, a 36 % square 35 % of its side past the centre), so it hands over
+    /// without a jump.
+    private func mark(landing: Bool) -> some View {
+        let s = Self.side
+        let inner = landing ? s * 0.36 : 21
+        let at = landing ? (s - inner) / 2 + inner * 0.35 : 48
+        return TimelineView(.animation(paused: settled || reduceMotion)) { context in
+            let hue = (context.date.timeIntervalSince(start) / 2.5).truncatingRemainder(dividingBy: 1)
+            let colour = settled || reduceMotion ? theme.ink : Color(hue: hue, saturation: 0.85, brightness: 1)
+            ZStack(alignment: .topLeading) {
+                Rectangle()
+                    .fill(colour)
+                    .frame(width: 60, height: 60)
+                    .blur(radius: 36)
+                    .opacity(settled || reduceMotion ? 0 : 0.55)
+                    .offset(x: 14, y: 14)
+                // Centred on the edge like the header's 2 pt stroke at 19 pt, so it lands to the pixel.
+                RoundedRectangle(cornerRadius: landing ? s * 3 / 19 : 0)
+                    .stroke(theme.ink, lineWidth: s * 2 / 19)
+                    .frame(width: s, height: s)
+                RoundedRectangle(cornerRadius: landing ? s / 19 : 0)
+                    .fill(colour)
+                    .frame(width: inner, height: inner)
+                    .offset(x: at, y: at)
+            }
+            .frame(width: s, height: s)
+        }
     }
 }

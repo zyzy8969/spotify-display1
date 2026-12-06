@@ -21,8 +21,43 @@ final class ShownCovers: ObservableObject {
         var artist: String
         var lastShown: Date
         var kind: Kind? = nil
+        // Details for its page in Saved on your box (owner, 2026-12-05). Optional: entries saved before
+        // then have none.
+        var firstShown: Date? = nil
+        var timesShown: Int? = nil
+        var album: String? = nil
+        /// The box's 16-byte cache key, upper-case hex (what its file on the card is named after).
+        var cacheKey: String? = nil
+        /// The last time it was shown: from the card (true) or sent over Bluetooth (false), how long it
+        /// took, the transition and the bytes sent.
+        var lastFromCard: Bool? = nil
+        var lastMs: Int? = nil
+        var lastTransition: String? = nil
+        var lastBytes: Int? = nil
 
         var resolvedKind: Kind { kind ?? .song }
+
+        /// Where the box keeps it (firmware `cacheFilePath` / `gifCachePath`).
+        var cardPath: String? {
+            guard let key = cacheKey, key.count == 32 else { return nil }
+            if resolvedKind == .gif { return "/gif/\(key.lowercased()).anm" }
+            return "/cache/\(key.prefix(2))/v1_\(key).bin"
+        }
+
+        /// Counts one more showing and keeps what the transfer log says about it.
+        mutating func noteShown(cacheKey key: Data?, log: TransferLogEntry?) {
+            let now = Date()
+            if firstShown == nil { firstShown = lastShown < now ? lastShown : now }
+            lastShown = now
+            timesShown = (timesShown ?? 0) + 1
+            if let key { cacheKey = key.map { String(format: "%02X", $0) }.joined() }
+            if let log {
+                lastFromCard = log.cacheHit
+                lastMs = log.totalMs
+                lastTransition = log.transitionName
+                lastBytes = log.bytes
+            }
+        }
     }
 
     @Published private(set) var entries: [Entry] = []
@@ -59,30 +94,34 @@ final class ShownCovers: ObservableObject {
         attached = true
         bleManager.$lastConfirmedTrackId
             .compactMap { $0 }
-            .sink { [weak self, weak spotifyManager] trackId in
+            .sink { [weak self, weak spotifyManager, unowned bleManager] trackId in
                 let store: ShownCovers? = self
                 let spotify: SpotifyManager? = spotifyManager
                 Task { @MainActor in
                     guard let store, let spotify, let track = spotify.currentTrack, track.id == trackId else { return }
-                    store.record(track)
+                    // The log entry for this showing is written in the same turn as the confirmation.
+                    let log = bleManager.transferLog.last.flatMap { $0.thumbID == trackId ? $0 : nil }
+                    store.record(track, cacheKey: bleManager.lastConfirmedCacheKey, log: log)
                 }
             }
             .store(in: &cancellables)
     }
 
     /// The cover of `track` is on the box now.
-    func record(_ track: Track) {
+    func record(_ track: Track, cacheKey: Data? = nil, log: TransferLogEntry? = nil) {
         let artist = track.artists.map(\.name).joined(separator: ", ")
         var list = entries
+        var entry: Entry
         if let i = list.firstIndex(where: { $0.id == track.id }) {
-            var entry = list.remove(at: i)
+            entry = list.remove(at: i)
             entry.title = track.name
             entry.artist = artist
-            entry.lastShown = Date()
-            list.insert(entry, at: 0)
         } else {
-            list.insert(Entry(id: track.id, title: track.name, artist: artist, lastShown: Date()), at: 0)
+            entry = Entry(id: track.id, title: track.name, artist: artist, lastShown: Date())
         }
+        entry.album = track.album?.name ?? entry.album
+        entry.noteShown(cacheKey: cacheKey, log: log)
+        list.insert(entry, at: 0)
         commit(list)
         if !hasThumb(track.id), let url = Self.thumbURL(track.album?.images ?? []) {
             let id = track.id
@@ -93,14 +132,14 @@ final class ShownCovers: ObservableObject {
     /// A photo or a GIF from the owner's video is saved on the box's card now. `cacheKey` is the box's own
     /// key for it, so showing the same picture again moves it to the top instead of adding it twice.
     /// `thumbJPEG`: the picture (a GIF's first frame).
-    func recordPicture(kind: Kind, cacheKey: Data, thumbJPEG: Data) {
+    func recordPicture(kind: Kind, cacheKey: Data, thumbJPEG: Data, log: TransferLogEntry? = nil) {
         let id = "\(kind.rawValue)-" + cacheKey.map { String(format: "%02x", $0) }.joined()
         var list = entries
         var entry = Entry(id: id, title: kind == .gif ? "GIF" : "Photo", artist: "", lastShown: Date(), kind: kind)
         if let i = list.firstIndex(where: { $0.id == id }) {
             entry = list.remove(at: i)
-            entry.lastShown = Date()
         }
+        entry.noteShown(cacheKey: cacheKey, log: log)
         list.insert(entry, at: 0)
         commit(list)
         if !hasThumb(id) {

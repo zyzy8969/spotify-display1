@@ -565,6 +565,7 @@ struct TransferHistoryRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
+            TransferThumb(entry: entry, side: 44)
             VStack(alignment: .leading, spacing: 3) {
                 Text(TransferText.title(entry))
                     .themeText(.rowValue)

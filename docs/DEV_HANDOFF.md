@@ -4,6 +4,17 @@ Last updated: 2026-12-05
 
 ## What was committed
 
+- **2026-12-05, `feat/redesign` (after 54adbc7, NOT committed yet, awaiting CI and device test):** board waiting /
+  connected screens larger (60 px mark, 25 px title, 12 px mono) and the searching flash resyncs the panel window
+  first (a stray blue line); song bar takes the status light colour; Settings opens with the Live layout move;
+  Live's "All" expands in place; transfers show thumbnails (`TransferLogEntry.thumbID/thumbJPEG`); session log
+  built only while Live shows; glow drawn once and scaled (smoother Live switch); Saved on your box tiles open a
+  details sheet (first/last shown, times, last transfer, cache key, card path; `ShownCovers.Entry` new optional
+  fields, recorded from the next showing). Launch intro: the rainbow stops on white, then the logo and "the box"
+  fly into the header's top-left (`IntroTargetKey` reports the header logo's frame; `introCovering` hides it
+  until the hand-off); fades instead when signed out or with Reduce Motion. Library GIFs tab laid out like Photos (add rows for video and
+  GIPHY search, saved GIFs in a 3-column grid with Select; search opens in place). Now screen order from the owner's Figma: status line (text in its status
+  colour, no square), the bar with white times right under it, then title and artist. No BLE change.
 - **2026-12-05, `feat/redesign` (NOT committed yet, app only, awaiting CI and device test):** app intro from Figma
   "0 · Intro". Every launch shows ~1.6 s of the box's logo with a rainbow inner square (`LaunchIntro`). While the
   box isn't connected the cover spot shows the box's own waiting screen ("open the app", square flashing blue,

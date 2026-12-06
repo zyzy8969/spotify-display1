@@ -1852,22 +1852,22 @@ static void boxLogoMark(int16_t x, int16_t y, int16_t side, uint16_t ink, uint16
     gfx->fillRect(ix, iy, is, is, innerColor);
 }
 
-// Figma frames 2, 3 and 5 at 240 x 240: a 42 px mark at y 61, the title's box at y 125, the grey mono line's
-// at y 160, all centred.
-#define STATUS_MARK_SIDE 42
-#define STATUS_MARK_Y    61
-#define STATUS_TITLE_Y   125
-#define STATUS_SUB_Y     160
+// Figma frames 2, 3 and 5 at 240 x 240, enlarged (owner, 2026-12-05: "the text and logo need to be larger"):
+// a 60 px mark at y 46, the title's box at y 122, the grey mono line's at y 168, all centred.
+#define STATUS_MARK_SIDE 60
+#define STATUS_MARK_Y    46
+#define STATUS_TITLE_Y   122
+#define STATUS_SUB_Y     168
 
 // Logo (or the red "!" square when `error`), a title and a grey mono line ('\x7F' = the middle dot).
 static void boxStatusScreen(const char* title, const char* sub, uint16_t inner, bool error) {
     panelShowsImage = false;
     fillScreenResynced(boxBg());
     if (error) {
-        const int16_t side = 44, x = (DISPLAY_WIDTH - side) / 2, y = STATUS_MARK_Y - 1;
-        boxOutline(x, y, side, 4, BOX_RED);
-        gfx->fillRect(x + side / 2 - 2, y + 10, 4, 16, BOX_RED);  // "!" bar
-        gfx->fillRect(x + side / 2 - 2, y + 30, 4, 4, BOX_RED);   // "!" dot
+        const int16_t side = STATUS_MARK_SIDE, x = (DISPLAY_WIDTH - side) / 2, y = STATUS_MARK_Y;
+        boxOutline(x, y, side, 5, BOX_RED);
+        gfx->fillRect(x + side / 2 - 3, y + 13, 6, 22, BOX_RED);  // "!" bar
+        gfx->fillRect(x + side / 2 - 3, y + 40, 6, 6, BOX_RED);   // "!" dot
     } else {
         boxLogoMark((DISPLAY_WIDTH - STATUS_MARK_SIDE) / 2, STATUS_MARK_Y, STATUS_MARK_SIDE, boxFg(), inner);
     }
@@ -1908,6 +1908,10 @@ static bool searchFlashOn(unsigned long now) {
 static void waitingScreenSquares(uint16_t color) {
     int16_t ix, iy, is;
     boxLogoInner((DISPLAY_WIDTH - STATUS_MARK_SIDE) / 2, STATUS_MARK_Y, STATUS_MARK_SIDE, &ix, &iy, &is);
+    // Resync the panel's window first (a 1x1 write on a background pixel, as fillScreenResynced does):
+    // this small fill repeats every half second with the same window, which Arduino_ST7789 caches, so one
+    // garbled window command used to make the flash draw as a stray blue line (owner, 2026-12-05).
+    gfx->drawPixel(0, 0, boxBg());
     gfx->fillRect(ix, iy, is, is, color);
 }
 

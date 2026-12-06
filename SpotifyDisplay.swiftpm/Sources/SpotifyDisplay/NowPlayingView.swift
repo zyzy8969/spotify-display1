@@ -123,6 +123,12 @@ struct NowPlayingScreen: View {
     @State private var showPhotos = false
     /// Which tab shows (Figma: Now / Library / Box).
     @State private var tab: AppTab = .now
+    /// Settings is open in the compact layout's lower area (owner, 2026-12-05: the gear should move the
+    /// elements like Live does, not slide a page over).
+    @State private var settingsOpen = false
+    /// What the compact layout's lower area shows right now: Settings or the Live column. Changes with the
+    /// layout, so Live's column doesn't flash in while Settings closes.
+    @State private var lowerIsSettings = false
     /// When the running send started moving bytes, for the live KB/s on the status line.
     @State private var transferStartedAt: Date?
     /// What the keychain shows right now, decoded once per change instead of on every render.
@@ -178,11 +184,6 @@ struct NowPlayingScreen: View {
                 .accessibilityHidden(tab != .now)
             if tab == .library {
                 libraryPage
-                    .background(theme.background.ignoresSafeArea())
-                    .transition(pageTransition)
-            }
-            if tab == .box {
-                SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
                     .background(theme.background.ignoresSafeArea())
                     .transition(pageTransition)
             }
@@ -274,12 +275,27 @@ struct NowPlayingScreen: View {
             shownIsPhoto = bleManager.photoHold
             if !shownIsPhoto { songImage = shownImage }
             photoImage = Self.decode(backPictureJPEG)
-            if layoutNerd != nerdOn {
-                layoutNerd = nerdOn
+            if layoutNerd != compactOn {
+                layoutNerd = compactOn
             }
         }
-        .onChange(of: nerdOn) { on in
-            applyMode(on)
+        .onChange(of: nerdOn) { _ in
+            applyMode(compactOn)
+        }
+        .onChange(of: settingsOpen) { open in
+            if open {
+                withAnimation(reduceMotion ? nil : ModeMotion.spring) { lowerIsSettings = true }
+                applyMode(true)
+            } else if nerdOn {
+                // Back to Live: the lower area swaps with the same spring, the cover stays put.
+                withAnimation(reduceMotion ? nil : ModeMotion.spring) { lowerIsSettings = false }
+            } else {
+                applyMode(false)
+                // Settings stays under the shrinking layout until it is folded away.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    if !settingsOpen { lowerIsSettings = false }
+                }
+            }
         }
         .onChange(of: bleManager.currentAlbumArt) { newData in
             // During a fresh send this is the picture being sent: hold it until the board confirms.
@@ -347,6 +363,9 @@ struct NowPlayingScreen: View {
 
     /// The nerd layout shows only while the feature is on in Settings and the icon is toggled on.
     private var nerdOn: Bool { nerdEnabled && nerdMode }
+
+    /// The compact layout (small cover top left, lower area below): Live, or Settings open.
+    private var compactOn: Bool { nerdOn || settingsOpen }
 
     /// Moves the layout to `on`: one layout whose pieces move and resize (the cover shrinks into the
     /// corner, title and controls slide beside it, the live details fade in under them), not two
@@ -450,12 +469,15 @@ struct NowPlayingScreen: View {
             extras: HeaderExtras(
                 nerdEnabled: nerdEnabled,
                 nerdMode: nerdMode,
-                onToggleNerdMode: { nerdMode.toggle() }
+                onToggleNerdMode: {
+                    // From Settings, Live takes the lower area (and stays on).
+                    if settingsOpen { nerdMode = true; settingsOpen = false } else { nerdMode.toggle() }
+                }
             ),
             problem: bleManager.isConnected && stripFailed,
             onLibrary: { go(.library) },
             // Transitions and brightness live in Settings (owner, 2026-12-05).
-            onOpen: { panel in if panel == .settings { go(.box) } else { onOpen(panel) } }
+            onOpen: { panel in if panel == .settings { settingsOpen.toggle() } else { onOpen(panel) } }
         )
     }
 
@@ -724,19 +746,20 @@ struct NowPlayingScreen: View {
             // still "funky"). Resizing the font instead re-wrapped and redrew the words at every step of
             // the switch; a scale keeps them identical, only smaller or bigger. `ScaleLayout` reports the
             // scaled size so the column around it stays exact.
+            // Owner's Figma (2026-12-05): the status line, the bar right under it with the times, then the
+            // title. While a photo or GIF is up the bar keeps its space (only fades), so nothing moves.
+            strip(nerd: false)
+                .padding(.top, 10)
+                .opacity(nerd || hidePlayer ? 0 : 1)
+                .frame(height: nerd ? 0 : nil, alignment: .top)
+                .clipped()
+                .accessibilityHidden(nerd || hidePlayer)
             ScaleLayout(scale: textScale) {
                 TrackInfo(title: trackTitle, subtitle: trackSubtitle, compact: nerd, leading: true)
                     .scaleEffect(textScale, anchor: .topLeading)
             }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, nerd ? 0 : 8)
-            // While a photo or GIF is up these keep their space (only fade), so nothing above moves.
-            strip(nerd: false)
-                .padding(.top, 14)
-                .opacity(nerd || hidePlayer ? 0 : 1)
-                .frame(height: nerd ? 0 : nil, alignment: .top)
-                .clipped()
-                .accessibilityHidden(nerd || hidePlayer)
+                .padding(.top, nerd ? 0 : 26)
             ZStack {
                 PlaybackControls(spotifyManager: spotifyManager, compact: nerd)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -832,10 +855,22 @@ struct NowPlayingScreen: View {
     /// Nerd mode under the progress line: the live details (first, right under the song and its
     /// controls) + cache history + session log.
     private func nerdLowerBlock(size: CGSize, scrolls: Bool) -> some View {
-        NerdLogView(bleManager: bleManager, spotifyManager: spotifyManager, active: layoutNerd)
-            .frame(height: scrolls ? max(300, size.height * 0.6) : nil)
-            .frame(maxHeight: scrolls ? nil : CGFloat.infinity, alignment: .top)
-            .environment(\.themeTextScale, ArtMetrics.compactTextScale)
+        ZStack(alignment: .top) {
+            NerdLogView(bleManager: bleManager, spotifyManager: spotifyManager, active: layoutNerd && !lowerIsSettings)
+                .environment(\.themeTextScale, ArtMetrics.compactTextScale)
+                .opacity(lowerIsSettings ? 0 : 1)
+                .allowsHitTesting(!lowerIsSettings)
+                .accessibilityHidden(lowerIsSettings)
+            if lowerIsSettings {
+                // Its "‹ Now" closes it (the same as the gear).
+                SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
+                    .environment(\.tabPage, { settingsOpen = false })
+                    .padding(.horizontal, -theme.margin)
+                    .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : ModeMotion.lowerRise)))
+            }
+        }
+        .frame(height: scrolls ? max(300, size.height * 0.6) : nil)
+        .frame(maxHeight: scrolls ? nil : CGFloat.infinity, alignment: .top)
     }
 
     /// The cover, with the other picture (song cover or last photo) peeking out behind it.
@@ -1091,7 +1126,9 @@ struct NowPlayingScreen: View {
             connectedAt: bleManager.connectedAt,
             loadingSince: bleManager.loadingSince,
             thickness: nerd ? ArtMetrics.nerdStripThickness : nil,
-            song: spotifyManager.currentTrack == nil ? nil : spotifyManager.songClock
+            song: spotifyManager.currentTrack == nil ? nil : spotifyManager.songClock,
+            songColor: ledGlow.color,
+            songRainbow: ledGlow.rainbow
         )
     }
 
@@ -1467,6 +1504,7 @@ struct BrandMark: View {
     var onTap: (() -> Void)? = nil
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.introCovering) private var introCovering
     @ScaledMetric(relativeTo: .headline) private var mark: CGFloat = 19
 
     var body: some View {
@@ -1490,11 +1528,22 @@ struct BrandMark: View {
                 inner
             }
             .frame(width: mark, height: mark)
+            .background(Self.reportFrame { IntroTarget(mark: $0) })
             Text("the box")
                 .themeText(.sheetTitle)
                 .foregroundStyle(theme.ink)
                 .lineLimit(1)
                 .fixedSize()
+                .background(Self.reportFrame { IntroTarget(word: $0) })
+        }
+        // The launch intro's logo flies in to this spot; this one shows once it has landed.
+        .opacity(introCovering ? 0 : 1)
+    }
+
+    /// Tells the launch intro where this piece sits on screen.
+    private static func reportFrame(_ make: @escaping (CGRect) -> IntroTarget) -> some View {
+        GeometryReader { g in
+            Color.clear.preference(key: IntroTargetKey.self, value: make(g.frame(in: .global)))
         }
     }
 
@@ -1843,6 +1892,11 @@ struct LiveStrip: View {
     /// The song's position. One bar, one place (owner, 2026-12-04): it shows how far into the song
     /// you are, and the loading colour takes it over only while a cover is being sent.
     var song: SongClock? = nil
+    /// The song part of the bar takes the box's status light colour (owner, 2026-12-05: "show the status
+    /// led color as the color of the ... length line"): its colour, or a slow rainbow; nil = the light is
+    /// dark, the bar stays ink.
+    var songColor: Color? = nil
+    var songRainbow = false
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1864,7 +1918,7 @@ struct LiveStrip: View {
     var body: some View {
         // Ticks only while something moves; Reduce Motion steps 4x a second with no creep.
         // The song alone only needs a slow tick.
-        TimelineView(.animation(minimumInterval: isAnimating ? (reduceMotion ? 0.25 : nil) : 0.5,
+        TimelineView(.animation(minimumInterval: isAnimating || (songRainbow && !reduceMotion) ? (reduceMotion ? 0.25 : nil) : 0.5,
                                 paused: !isAnimating && !(song?.playing ?? false))) { context in
             let look = withSong(appearance(at: context.date), at: context.date)
             VStack(spacing: 6) {
@@ -1890,7 +1944,15 @@ struct LiveStrip: View {
     /// While nothing is loading (the send look is dark or faded out), the line shows the song.
     private func withSong(_ look: Look, at now: Date) -> Look {
         guard let song, look.opacity < 0.05 || look.fill < 0.001, look.marker != .failed else { return look }
-        return Look(fill: song.fraction(at: now), color: theme.ink, opacity: 0.9, dashedTrack: false, marker: .none)
+        let color: Color
+        if songRainbow {
+            // Same slow turn as the box's rainbow song light; Reduce Motion holds one hue.
+            let turn = reduceMotion ? 0.6 : (now.timeIntervalSince1970 / 6).truncatingRemainder(dividingBy: 1)
+            color = Color(hue: turn, saturation: 0.85, brightness: 1)
+        } else {
+            color = songColor ?? theme.ink
+        }
+        return Look(fill: song.fraction(at: now), color: color, opacity: 0.95, dashedTrack: false, marker: .none)
     }
 
     /// Elapsed and remaining time. Always takes its height, so nothing below moves when a song starts.
@@ -1904,7 +1966,7 @@ struct LiveStrip: View {
         }
         .themeText(.footer)
         .monospacedDigit()
-        .foregroundStyle(theme.inkFaint)
+        .foregroundStyle(theme.ink)
         .opacity(song == nil ? 0 : 1)
     }
 
@@ -2286,8 +2348,17 @@ struct SideGlow: View {
     let side: CGFloat
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The last real colour, so the glow fades out in it (not to clear) when the light goes dark or Live
+    /// opens.
+    @State private var lastColor: Color = .clear
+
+    /// The glow is drawn and blurred once at this size and scaled to `side` (owner, 2026-12-05: the Live
+    /// switch "looks a little choppy"): a scale is a cheap transform, while a blur re-drawn at every step
+    /// of the resize was not.
+    private static let drawSide: CGFloat = 300
 
     var body: some View {
+        let fill = color ?? lastColor
         Group {
             if rainbow {
                 TimelineView(.periodic(from: .now, by: reduceMotion ? 1 : 1.0 / 20)) { context in
@@ -2297,24 +2368,30 @@ struct SideGlow: View {
             } else if flashes && !reduceMotion {
                 TimelineView(.periodic(from: .now, by: 0.5)) { context in
                     let on = Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
-                    bars((color ?? .clear).opacity(on ? 1 : 0))
+                    bars(fill.opacity(on ? 1 : 0))
                 }
             } else {
-                bars(color ?? .clear)
+                bars(fill)
             }
         }
+        .frame(width: Self.drawSide * 0.95, height: Self.drawSide * 0.8)
+        .blur(radius: Self.drawSide * 0.09)
+        .drawingGroup()
+        .scaleEffect(side / Self.drawSide)
         .frame(width: side * 0.95, height: side * 0.8)
-        .blur(radius: side * 0.09)
         // A little stronger than before (owner, 2026-12-05: was 0.35 / 0.22), as in Figma.
         .opacity(color == nil && !rainbow ? 0 : (theme.colorScheme == .dark ? 0.45 : 0.28))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: color == nil)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: color)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: rainbow)
+        .onAppear { if let color { lastColor = color } }
+        .onChange(of: color) { new in if let new { lastColor = new } }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
     private func bars(_ c: Color) -> some View {
-        HStack(spacing: side * 0.7) {
+        HStack(spacing: Self.drawSide * 0.7) {
             Rectangle().fill(c)
             Rectangle().fill(c)
         }

@@ -16,6 +16,8 @@ struct ContentView: View {
     @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
     /// The launch intro (Figma "00a Launch") is up. Every launch.
     @State private var showIntro = true
+    /// Where the header's logo is, for the intro to land on.
+    @State private var introTarget = IntroTarget()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -26,18 +28,22 @@ struct ContentView: View {
                 .ignoresSafeArea()
             screen
             if showIntro {
-                LaunchIntro()
-                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 1.06)))
-                    .zIndex(1)
+                // About 2.3 s: the rainbow stops on white and the logo flies into the header. The app keeps
+                // looking for the box underneath the whole time, so this costs no connection time.
+                LaunchIntro(target: introTarget) { fade in
+                    if fade {
+                        withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.4)) { showIntro = false }
+                    } else {
+                        showIntro = false  // landed: the header's own logo is in the same place
+                    }
+                }
+                .transition(.opacity)
+                .zIndex(1)
             }
         }
         .environment(\.theme, theme)
-        .task {
-            // About 1.6 s, like a short version of the box's power-on rainbow; the app keeps looking for
-            // the box underneath the whole time, so this costs no connection time.
-            try? await Task.sleep(nanoseconds: 1_600_000_000)
-            withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.5)) { showIntro = false }
-        }
+        .environment(\.introCovering, showIntro)
+        .onPreferenceChange(IntroTargetKey.self) { introTarget = $0 }
         .sheet(item: $panel) { panel in
             sheetContent(panel)
                 .environment(\.theme, theme)

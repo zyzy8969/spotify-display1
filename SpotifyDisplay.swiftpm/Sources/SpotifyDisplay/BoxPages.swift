@@ -600,6 +600,8 @@ struct SavedOnBoxPage: View {
     @Environment(\.theme) private var theme
     @State private var query = ""
     @State private var show: Filter = .all
+    /// The tile tapped: its details sheet (owner, 2026-12-05).
+    @State private var selected: ShownCovers.Entry?
 
     private enum Filter: String, CaseIterable, Identifiable {
         case all = "All", songs = "Songs", photos = "Photos", gifs = "GIFs"
@@ -637,13 +639,20 @@ struct SavedOnBoxPage: View {
             } else {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
                     ForEach(filtered) { entry in
-                        cell(entry)
+                        Button { selected = entry } label: { cell(entry) }
+                            .buttonStyle(ThemedPressStyle())
+                            .accessibilityHint("Shows when it was on your box and its file on the card")
                     }
                 }
                 .padding(.top, 14)
                 // Redraw cells when a thumbnail lands.
                 .id(store.thumbsVersion)
             }
+        }
+        .sheet(item: $selected) { entry in
+            SavedItemSheet(entry: entry, image: store.thumbnail(for: entry.id))
+                .environment(\.theme, theme)
+                .preferredColorScheme(theme.colorScheme)
         }
     }
 
@@ -763,6 +772,155 @@ struct SavedOnBoxPage: View {
         if days < 14 { return "\(days) D AGO" }
         if days < 60 { return "\(days / 7) W AGO" }
         return "\(days / 30) MO AGO"
+    }
+}
+
+// MARK: - One saved item
+
+/// What the box knows about one saved cover, photo or GIF: the picture, when it was on the box, how
+/// it got there the last time and its file on the card (owner, 2026-12-05: "see what time and cache
+/// name and details"). Things recorded before this page existed show a dash.
+struct SavedItemSheet: View {
+    let entry: ShownCovers.Entry
+    let image: UIImage?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text(kindLabel)
+                        .themeText(.eyebrow)
+                        .foregroundStyle(theme.inkFaint)
+                    Spacer()
+                    Button("Done") { dismiss() }
+                        .themeText(.button)
+                        .foregroundStyle(theme.headerLink)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                }
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay {
+                        if let image {
+                            Image(uiImage: image).resizable().scaledToFill()
+                        } else {
+                            theme.artSurface
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: theme.artCornerRadius))
+                    .frame(maxWidth: 220)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 6)
+                    .accessibilityHidden(true)
+                Text(entry.title)
+                    .themeText(.sheetTitle)
+                    .foregroundStyle(theme.ink)
+                    .padding(.top, 18)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .themeText(.row)
+                        .foregroundStyle(theme.inkSoft)
+                        .padding(.top, 2)
+                }
+                StatsPanel {
+                    row("Last on your box", Self.when(entry.lastShown))
+                    StatsPanelRule()
+                    row("First on your box", entry.firstShown.map(Self.when) ?? "\u{2014}")
+                    StatsPanelRule()
+                    row("Times shown", entry.timesShown.map { $0.formatted() } ?? "\u{2014}")
+                    StatsPanelRule()
+                    row("Last time", lastTime)
+                    StatsPanelRule()
+                    row("Transition", entry.lastTransition ?? "\u{2014}")
+                }
+                .padding(.top, 18)
+                StatsEyebrow(text: "On the memory card")
+                    .padding(.top, 20)
+                    .padding(.bottom, 6)
+                StatsPanel {
+                    monoRow("Cache key", entry.cacheKey ?? "\u{2014}")
+                    StatsPanelRule()
+                    monoRow("File", entry.cardPath ?? "\u{2014}")
+                }
+                if entry.cacheKey == nil {
+                    Text("The key and file are recorded from the next time it shows on your box.")
+                        .themeText(.footnote)
+                        .foregroundStyle(theme.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 8)
+                }
+            }
+            .padding(.horizontal, theme.margin)
+            .padding(.top, 12)
+            .padding(.bottom, 32)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+    }
+
+    private var kindLabel: String {
+        switch entry.resolvedKind {
+        case .song: return "SONG COVER"
+        case .photo: return "PHOTO"
+        case .gif: return "GIF"
+        }
+    }
+
+    private var subtitle: String {
+        [entry.artist, entry.album ?? ""].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+    }
+
+    /// "From the card · 0.3 s" or "Sent new · 1.8 s · 62 KB".
+    private var lastTime: String {
+        guard let fromCard = entry.lastFromCard else { return "\u{2014}" }
+        var parts = [fromCard ? "From the card" : "Sent new"]
+        if let ms = entry.lastMs { parts.append(String(format: "%.1f s", Double(ms) / 1000)) }
+        if !fromCard, let bytes = entry.lastBytes, bytes > 0 { parts.append("\(max(1, bytes / 1024)) KB") }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// "Today 14:32", "Yesterday 09:05", "3 Dec 2026, 18:20".
+    static func when(_ date: Date) -> String {
+        let cal = Calendar.current
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if cal.isDateInToday(date) { return "Today \(time)" }
+        if cal.isDateInYesterday(date) { return "Yesterday \(time)" }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(label)
+                .themeText(.rowValue)
+                .foregroundStyle(theme.inkSoft)
+            Spacer(minLength: 8)
+            Text(value)
+                .themeText(.rowValue)
+                .foregroundStyle(theme.ink)
+                .multilineTextAlignment(.trailing)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Long hex and paths: label above, the value in mono on its own line, selectable to copy.
+    private func monoRow(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .themeText(.rowValue)
+                .foregroundStyle(theme.inkSoft)
+            Text(value)
+                .themeText(.mono)
+                .foregroundStyle(theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
     }
 }
 

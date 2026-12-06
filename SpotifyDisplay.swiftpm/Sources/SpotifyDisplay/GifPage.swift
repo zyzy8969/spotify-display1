@@ -3,10 +3,10 @@ import PhotosUI
 import UIKit
 import ImageIO
 
-/// The GIFs tab of the Library page (Figma "Library · GIFs"): "Make a GIF from a video" with the app's own
-/// trimmer (`GifTrimmerView`, up to 15 s), GIFs you showed lately (star the ones you like: a starred GIF can
-/// be the start-up picture), and a GIPHY search. Whatever you tap is shown on the keychain (BLE_PROTOCOL
-/// 1.25) and on the app's cover.
+/// The GIFs tab of the Library page, laid out like the Photos tab (owner, 2026-12-05): "Make one from a video"
+/// with the app's own trimmer (`GifTrimmerView`, up to 15 s) and "Search GIPHY" at the top, then the saved
+/// GIFs in a three-column grid with Select (star one for the start-up picture). Search opens in place of the
+/// grid. Whatever you tap is shown on the keychain (BLE_PROTOCOL 1.25) and on the app's cover.
 @MainActor
 struct GifPageContent: View {
     let onSend: (GifChoice) -> Void
@@ -29,30 +29,34 @@ struct GifPageContent: View {
     @State private var videoTask: Task<Void, Never>?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
-    /// Select mode on the Recent row: tap GIFs to pick them, then delete them together.
+    /// Select mode on the saved grid: tap GIFs to pick them, then delete them together.
     @State private var selecting = false
     @State private var selected = Set<GifLibrary.Item.ID>()
     @State private var confirmDelete = false
+    /// GIPHY search is open in place of the saved grid (its row at the top opens it, Cancel closes it).
+    @State private var showingSearch = false
+    @FocusState private var searchFocused: Bool
 
+    /// Laid out like the Photos tab (owner, 2026-12-05): add rows at the top (from a video, or GIPHY search),
+    /// then the saved GIFs in the same three-column grid, with Select.
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             videoRow
-
-            if !library.items.isEmpty { recentRow }
-
+            if GiphyClient.apiKey != nil && !showingSearch {
+                searchRow
+            }
+            if showingSearch {
+                searchSection
+                    .transition(.opacity)
+            } else {
+                savedSection
+                    .transition(.opacity)
+            }
             if GiphyClient.apiKey == nil {
                 keyEntry
-            } else {
-                searchField
-                if let error = search.error {
-                    Text(error)
-                        .themeText(.footnote)
-                        .foregroundStyle(theme.destructive)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                results
             }
         }
+        .animation(.easeOut(duration: 0.2), value: showingSearch)
         .task { await search.loadIfNeeded() }
         .onChange(of: pickedVideo) { item in
             guard let item else { return }
@@ -79,45 +83,38 @@ struct GifPageContent: View {
         }
     }
 
-    // MARK: Video row
+    // MARK: Add rows
 
-    /// Figma: one flat panel row with a video icon, title, "Up to 15 s · can be saved on your box", chevron.
+    /// The same panel row as Photos' "+ Add from your photos".
+    private func addRow(_ title: String, detail: String, busy: Bool = false) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .themeText(.row)
+                .foregroundStyle(theme.ink)
+            Spacer(minLength: 8)
+            if busy {
+                ProgressView().controlSize(.small)
+            } else {
+                Text(detail)
+                    .themeText(.eyebrow)
+                    .foregroundStyle(theme.inkFaint)
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.inkFaint)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 54)
+        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+        .contentShape(Rectangle())
+    }
+
     private var videoRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             PhotosPicker(selection: $pickedVideo, matching: .videos, preferredItemEncoding: .current) {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(theme.background)
-                        if loadingVideo {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "video.fill")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(theme.ink)
-                        }
-                    }
-                    .frame(width: 34, height: 34)
-                    .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Make a GIF from a video")
-                            .themeText(.row)
-                            .foregroundStyle(theme.ink)
-                        Text("Up to \(Int(AnimationPrep.videoMaxSeconds)) s \u{00B7} can be saved on your box")
-                            .themeText(.footnote)
-                            .foregroundStyle(theme.inkSoft)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(theme.inkFaint)
-                        .accessibilityHidden(true)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
-                .contentShape(Rectangle())
+                addRow("+  Make one from a video",
+                       detail: "Up to \(Int(AnimationPrep.videoMaxSeconds)) s",
+                       busy: loadingVideo)
             }
             .buttonStyle(.plain)
             .disabled(loadingVideo || videoProgress != nil)
@@ -133,69 +130,47 @@ struct GifPageContent: View {
         }
     }
 
-    // MARK: Recent and favourites
+    private var searchRow: some View {
+        Button {
+            showingSearch = true
+            searchFocused = true
+        } label: {
+            addRow("\u{2315}  Search GIPHY", detail: "Trending")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Search GIPHY")
+        .accessibilityHint("Find a GIF to show on the display")
+    }
 
-    /// GIFs shown lately, starred ones marked. One row that scrolls sideways, so search results stay high.
-    private var recentRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    // MARK: Saved
+
+    /// Saved GIFs (made from your videos, and GIPHY ones you showed or starred), newest first: the Photos tab's
+    /// "Saved · N" line with Select, then the grid.
+    private var savedSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(selecting ? "\(selected.count) selected" : "Recent \u{00B7} hold to star")
+                Text(selecting ? "\(selected.count) selected"
+                     : library.items.isEmpty ? "Saved" : "Saved \u{00B7} \(library.items.count)")
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                if !selecting {
-                    Text("\(library.items.count)")
-                        .accessibilityLabel("\(library.items.count) GIFs, \(library.favorites.count) starred")
-                }
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        selecting.toggle()
-                        selected.removeAll()
+                if !library.items.isEmpty {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            selecting.toggle()
+                            selected.removeAll()
+                        }
+                    } label: {
+                        Text(selecting ? "Done" : "Select")
+                            .foregroundStyle(theme.ink)
+                            .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                            .contentShape(Rectangle())
                     }
-                } label: {
-                    Text(selecting ? "Done" : "Select")
-                        .foregroundStyle(theme.ink)
-                        .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
-                        .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityHint(selecting ? "Leaves select mode" : "Pick GIFs to delete")
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint(selecting ? "Leaves select mode" : "Pick GIFs to delete")
             }
             .themeText(.eyebrow)
             .foregroundStyle(theme.inkFaint)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 6) {
-                    ForEach(library.items) { item in
-                        Button {
-                            if selecting {
-                                if selected.contains(item.id) { selected.remove(item.id) } else { selected.insert(item.id) }
-                            } else {
-                                send(.saved(item))
-                            }
-                        } label: {
-                            RecentGifTile(item: item)
-                                .frame(width: 108, height: 108)
-                                .overlay { if selecting { SelectMark(on: selected.contains(item.id)) } }
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button {
-                                library.toggleFavorite(item)
-                            } label: {
-                                Label(item.isFavorite ? "Unstar" : "Star for start-up",
-                                      systemImage: item.isFavorite ? "star.slash" : "star")
-                            }
-                            Button(role: .destructive) {
-                                library.remove(item)
-                            } label: {
-                                Label("Remove", systemImage: "trash")
-                            }
-                        }
-                        .accessibilityLabel((item.giphy.map { $0.title.isEmpty ? "GIF" : $0.title } ?? "Your GIF")
-                                            + (item.isFavorite ? ", starred" : ""))
-                        .accessibilityHint("Shows it on the display. Touch and hold to star or remove it.")
-                    }
-                }
-            }
             if selecting {
                 Button {
                     confirmDelete = true
@@ -209,8 +184,44 @@ struct GifPageContent: View {
                 .buttonStyle(ThemedPressStyle())
                 .disabled(selected.isEmpty)
                 .opacity(selected.isEmpty ? 0.4 : 1)
+                .padding(.vertical, 6)
                 .transition(.opacity)
             }
+            BoxFootnote(text: library.items.isEmpty
+                 ? "GIFs you show on your box are saved here, so you can show them again."
+                 : "Tap one to show it again. Touch and hold to star it for start-up or remove it.")
+            LazyVGrid(columns: columns, spacing: 4) {
+                ForEach(library.items) { item in
+                    Button {
+                        if selecting {
+                            if selected.contains(item.id) { selected.remove(item.id) } else { selected.insert(item.id) }
+                        } else {
+                            send(.saved(item))
+                        }
+                    } label: {
+                        RecentGifTile(item: item)
+                            .overlay { if selecting { SelectMark(on: selected.contains(item.id)) } }
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button {
+                            library.toggleFavorite(item)
+                        } label: {
+                            Label(item.isFavorite ? "Unstar" : "Star for start-up",
+                                  systemImage: item.isFavorite ? "star.slash" : "star")
+                        }
+                        Button(role: .destructive) {
+                            library.remove(item)
+                        } label: {
+                            Label("Remove from saved", systemImage: "trash")
+                        }
+                    }
+                    .accessibilityLabel((item.giphy.map { $0.title.isEmpty ? "GIF" : $0.title } ?? "Your GIF")
+                                        + (item.isFavorite ? ", starred" : ""))
+                    .accessibilityHint(selecting ? "Selects it" : "Shows it on the display. Touch and hold to star or remove it.")
+                }
+            }
+            .padding(.top, 10)
         }
         .alert("Delete \(selected.count) GIF\(selected.count == 1 ? "" : "s")?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
@@ -221,6 +232,32 @@ struct GifPageContent: View {
             }
         } message: {
             Text("They're removed from this phone. A GIF already saved on your box stays there until you clear its covers.")
+        }
+    }
+
+    // MARK: Search section
+
+    /// The search field with Cancel (back to the saved grid), then trending or search results.
+    private var searchSection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 10) {
+                searchField
+                Button("Cancel") {
+                    searchFocused = false
+                    search.clearSearch()
+                    showingSearch = false
+                }
+                .themeText(.rowValue)
+                .foregroundStyle(theme.ink)
+                .frame(minHeight: 44)
+            }
+            if let error = search.error {
+                Text(error)
+                    .themeText(.footnote)
+                    .foregroundStyle(theme.destructive)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            results
         }
     }
 
@@ -238,6 +275,7 @@ struct GifPageContent: View {
                 .foregroundStyle(theme.ink)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
+                .focused($searchFocused)
                 .onSubmit { Task { await search.load(reset: true) } }
                 .accessibilityLabel("Search GIPHY")
             if !search.query.isEmpty || search.shownQuery?.isEmpty == false {

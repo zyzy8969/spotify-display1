@@ -93,6 +93,8 @@ final class BLEManager: NSObject, ObservableObject {
     private var lastTransferAirMs: Int?
     /// Track id most recently confirmed on-board (cache hit draw or BLE SUCCESS).
     @Published private(set) var lastConfirmedTrackId: String?
+    /// The cache key of that song's cover (for Saved on your box's details). Set just before it.
+    private(set) var lastConfirmedCacheKey: Data?
     private let maxLogEntries = 30
 
     /// Called on MainActor when GATT is fully ready after (re)connect. SpotifyManager registers this for instant resync.
@@ -653,6 +655,18 @@ final class BLEManager: NSObject, ObservableObject {
         }
     }
 
+    /// A 96 px JPEG of a sent picture, for its transfer-log row.
+    static func logThumb(_ jpeg: Data) -> Data? {
+        guard let image = UIImage(data: jpeg) else { return nil }
+        let side: CGFloat = 96
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        return small.jpegData(compressionQuality: 0.75)
+    }
+
     private func setLivePhase(_ text: String?) {
         if let text, text != currentLivePhase { log("phase   \(text)", kind: .info) }
         currentLivePhase = text
@@ -866,9 +880,9 @@ final class BLEManager: NSObject, ObservableObject {
                     appendLog(TransferLogEntry(
                         cacheHit: true, transitionName: lastTransitionName, cacheCheckMs: checkMs,
                         downloadMs: nil, convertMs: nil, uploadMs: 0,
-                        totalMs: totalMs, outcome: "photo"
+                        totalMs: totalMs, outcome: "photo", thumbJPEG: Self.logThumb(jpeg)
                     ))
-                    ShownCovers.shared.recordPicture(kind: .photo, cacheKey: cacheKey, thumbJPEG: jpeg)
+                    ShownCovers.shared.recordPicture(kind: .photo, cacheKey: cacheKey, thumbJPEG: jpeg, log: transferLog.last)
                     setLivePhase("last: photo from cache \(secondsLabel(fromMs: totalMs))")
                     return
                 } catch {
@@ -900,10 +914,10 @@ final class BLEManager: NSObject, ObservableObject {
             appendLog(TransferLogEntry(
                 cacheHit: false, transitionName: lastTransitionName, cacheCheckMs: checkMs,
                 downloadMs: nil, convertMs: convertMs, uploadMs: uploadMs,
-                totalMs: totalMs, outcome: "photo"
+                totalMs: totalMs, outcome: "photo", thumbJPEG: Self.logThumb(jpeg)
             ))
             // The board saves every photo on its card (under `cacheKey`) before it ACKs.
-            ShownCovers.shared.recordPicture(kind: .photo, cacheKey: cacheKey, thumbJPEG: jpeg)
+            ShownCovers.shared.recordPicture(kind: .photo, cacheKey: cacheKey, thumbJPEG: jpeg, log: transferLog.last)
             setLivePhase("last: photo \(secondsLabel(fromMs: totalMs))")
         } catch {
             if !hadHold {
@@ -1049,6 +1063,7 @@ final class BLEManager: NSObject, ObservableObject {
                 setLivePhase("cache hit \(secondsLabel(fromMs: totalMs))")
                 lastTransferResult = "Cache hit  \(secondsLabel(fromMs: totalMs))"
                 boardAckStatus = "Board ACK: cache hit"
+                lastConfirmedCacheKey = cacheKey
                 lastConfirmedTrackId = trackId
                 let wasPrefetched = prefetchedKeySources.remove(cacheKeySource) != nil
                 // First song from this album: "new", although its cover came off the card.
@@ -1058,7 +1073,8 @@ final class BLEManager: NSObject, ObservableObject {
                     downloadMs: nil, convertMs: nil, uploadMs: 0,
                     totalMs: totalMs, outcome: "cache hit",
                     prefetched: wasPrefetched ? true : nil,
-                    firstShow: firstShow ? true : nil
+                    firstShow: firstShow ? true : nil,
+                    thumbID: trackId
                 ))
                 setLivePhase("last: cache hit \(secondsLabel(fromMs: totalMs))")
                 return
@@ -1117,12 +1133,13 @@ final class BLEManager: NSObject, ObservableObject {
         setLivePhase("done \(secondsLabel(fromMs: totalMs))")
         lastTransferResult = "Sent new  \(secondsLabel(fromMs: totalMs)) (dl \(secondsLabel(fromMs: downloadMs)), \(wireLabel))"
         boardAckStatus = "Board ACK: image sent"
+        lastConfirmedCacheKey = cacheKey
         lastConfirmedTrackId = trackId
         markTrackPlayed(trackId)
         appendLog(TransferLogEntry(
             cacheHit: false, transitionName: lastTransitionName, cacheCheckMs: cacheCheckMs,
             downloadMs: downloadMs, convertMs: convertMs, uploadMs: uploadMs,
-            totalMs: totalMs, outcome: "ok"
+            totalMs: totalMs, outcome: "ok", thumbID: trackId
         ))
         setLivePhase("last: done \(secondsLabel(fromMs: totalMs))")
     }
@@ -1540,11 +1557,11 @@ final class BLEManager: NSObject, ObservableObject {
                     appendLog(TransferLogEntry(
                         cacheHit: true, transitionName: lastTransitionName, cacheCheckMs: ms(since: checkStart),
                         downloadMs: nil, convertMs: nil, uploadMs: 0,
-                        totalMs: totalMs, outcome: "gif"
+                        totalMs: totalMs, outcome: "gif", thumbJPEG: Self.logThumb(animation.posterJPEG)
                     ))
                     if let cardKey {
                         ShownCovers.shared.recordPicture(kind: .gif, cacheKey: cardKey,
-                                                         thumbJPEG: animation.posterJPEG)
+                                                         thumbJPEG: animation.posterJPEG, log: transferLog.last)
                     }
                     setLivePhase("last: GIF from memory \(secondsLabel(fromMs: totalMs))")
                     return
@@ -1602,11 +1619,11 @@ final class BLEManager: NSObject, ObservableObject {
             appendLog(TransferLogEntry(
                 cacheHit: false, transitionName: lastTransitionName, cacheCheckMs: 0,
                 downloadMs: nil, convertMs: convertMs, uploadMs: uploadMs,
-                totalMs: totalMs, outcome: "gif"
+                totalMs: totalMs, outcome: "gif", thumbJPEG: Self.logThumb(animation.posterJPEG)
             ))
             // Only GIFs from the owner's videos are kept on the card (1.28); GIPHY ones never are.
             if let cardKey {
-                ShownCovers.shared.recordPicture(kind: .gif, cacheKey: cardKey, thumbJPEG: animation.posterJPEG)
+                ShownCovers.shared.recordPicture(kind: .gif, cacheKey: cardKey, thumbJPEG: animation.posterJPEG, log: transferLog.last)
             }
             setLivePhase("last: GIF \(secondsLabel(fromMs: totalMs))")
         } catch {

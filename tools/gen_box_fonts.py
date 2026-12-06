@@ -23,8 +23,8 @@ SPECIAL = {0x7F: "·"}
 # (Figma draws the box screens at 2x: 44 / 36 / 20 there).
 SPECS = [
     ("BoxFontWordmark", "SpaceGrotesk.ttf", b"Bold", 22, 0.0),   # "the box" on the boot screen
-    ("BoxFontTitle", "SpaceGrotesk.ttf", b"Bold", 18, 0.0),      # "open the app", "play something"
-    ("BoxFontMono", "GeistMono.ttf", b"Regular", 10, 0.8),       # "BLUETOOTH · SEARCHING" (+8 % tracking)
+    ("BoxFontTitle", "SpaceGrotesk.ttf", b"Bold", 25, 0.0),      # "open the app", "play something" (owner 2026-12-05: larger)
+    ("BoxFontMono", "GeistMono.ttf", b"Regular", 12, 1.0),       # "BLUETOOTH · SEARCHING" (+8 % tracking)
 ]
 
 

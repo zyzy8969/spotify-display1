@@ -22,13 +22,16 @@ struct NerdLogView: View {
     @State private var following = true
     /// The bottom row is on screen.
     @State private var bottomVisible = true
-    /// The Transfers page (from "All" beside "Last transfers").
-    @State private var showFullHistory = false
-    /// The whole session log on its own page (owner, 2026-12-04: "a way to expand session log like
-    /// how u can for last transfers").
-    @State private var showFullLog = false
+    /// "All" beside Last transfers or Session log: that part grows to fill the Live column while the rest
+    /// folds away, one spring (owner, 2026-12-05: "another transition how everything re arranges not
+    /// just a swipe up"). nil = the normal Live column.
+    @State private var expanded: Expanded?
+
+    private enum Expanded { case transfers, log }
 
     private static let bottomID = "nerd-log-bottom"
+    /// Lines kept in the Live panel; the expanded log shows every line.
+    private static let inlineLines = 200
 
     var body: some View {
         let lines = bleManager.eventLog
@@ -49,56 +52,104 @@ struct NerdLogView: View {
                     caption: "On SD"
                 )
             ])
+            .folded(expanded != nil)
             LiveDetails(bleManager: bleManager, spotifyManager: spotifyManager)
                 .padding(.top, 12)
-            CacheHistory(entries: entries) {
-                showFullHistory = true
-            }
-            .padding(.top, 12)
-            HStack(alignment: .center, spacing: 8) {
-                StatsEyebrow(text: theme.id.text(.sessionLog))
-                Spacer(minLength: 8)
-                if !lines.isEmpty {
-                    Button { showFullLog = true } label: {
-                        Text("All \u{203A}")
-                            .themeText(.eyebrow)
-                            .foregroundStyle(theme.headerLink)
-                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                            .padding(.vertical, -14)
-                            .contentShape(Rectangle())
+                .folded(expanded != nil)
+            transfers(entries)
+                .padding(.top, expanded == .transfers ? 0 : 12)
+                .frame(maxHeight: expanded == .transfers ? .infinity : nil, alignment: .top)
+                .folded(expanded == .log)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .center, spacing: 8) {
+                    StatsEyebrow(text: expanded == .log
+                                 ? "\(theme.id.text(.sessionLog)) \u{00B7} \(lines.count) lines"
+                                 : theme.id.text(.sessionLog))
+                    Spacer(minLength: 8)
+                    if !lines.isEmpty {
+                        expandButton(open: expanded == .log, label: "the whole session log") { toggle(.log) }
                     }
-                    .buttonStyle(ThemedPressStyle())
-                    .accessibilityLabel("See the whole session log")
+                }
+                .padding(.top, expanded == .log ? 0 : 12)
+                .padding(.bottom, 6)
+                log(lines)
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .folded(expanded == .transfers)
+        }
+        .onChange(of: active) { on in
+            if !on { expanded = nil }
+        }
+    }
+
+    /// Last transfers: the newest three, or (expanded) every kept one, newest first, with its details.
+    @ViewBuilder
+    private func transfers(_ entries: [TransferLogEntry]) -> some View {
+        if expanded == .transfers {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 8) {
+                    StatsEyebrow(text: "Transfers \u{00B7} \(entries.count) kept")
+                    Spacer(minLength: 8)
+                    expandButton(open: true, label: "all transfers") { toggle(.transfers) }
+                }
+                ScrollView(.vertical, showsIndicators: true) {
+                    StatsPanel {
+                        let newestFirst = Array(entries.reversed())
+                        ForEach(Array(newestFirst.enumerated()), id: \.element.id) { item in
+                            if item.offset > 0 { StatsPanelRule() }
+                            TransferHistoryRow(entry: item.element)
+                        }
+                    }
                 }
             }
-            .padding(.top, 12)
-            .padding(.bottom, 6)
-            log(lines)
+            .transition(.opacity)
+        } else {
+            CacheHistory(entries: entries) { toggle(.transfers) }
+                .transition(.opacity)
         }
-        .sheet(isPresented: $showFullHistory) {
-            FullCacheHistoryView(bleManager: bleManager)
-                .environment(\.theme, theme)
-                .preferredColorScheme(theme.colorScheme)
+    }
+
+    private func toggle(_ part: Expanded) {
+        let target: Expanded? = expanded == part ? nil : part
+        if reduceMotion {
+            expanded = target
+        } else {
+            withAnimation(ModeMotion.spring) { expanded = target }
         }
-        .sheet(isPresented: $showFullLog) {
-            FullSessionLogView(bleManager: bleManager)
-                .environment(\.theme, theme)
-                .preferredColorScheme(theme.colorScheme)
+    }
+
+    /// "All ›" to open a part, "Less ‹" to fold it back; a full 44 pt target on the eyebrow line.
+    private func expandButton(open: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(open ? "\u{2039} Less" : "All \u{203A}")
+                .themeText(.eyebrow)
+                .foregroundStyle(theme.headerLink)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .padding(.vertical, -14)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(ThemedPressStyle())
+        .accessibilityLabel(open ? "Show less" : "See \(label)")
     }
 
     private func log(_ lines: [LogLine]) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: true) {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                // A plain stack of the newest lines, built only while Live shows (owner, 2026-12-05: it "takes
+                // a couple secs to load or i have to touch it"). The lazy stack used to sit collapsed to
+                // zero height in normal mode and laid no rows out until the log was scrolled. "All" has
+                // every line.
+                VStack(alignment: .leading, spacing: 0) {
                     if lines.isEmpty {
                         Text(theme.id.text(.waitingForActivity))
                             .themeText(.mono)
                             .foregroundStyle(theme.inkFaint)
                     }
-                    ForEach(lines) { line in
-                        SessionLogRow(line: line)
-                            .id(line.id)
+                    if active {
+                        ForEach(expanded == .log ? lines[...] : lines.suffix(Self.inlineLines)) { line in
+                            SessionLogRow(line: line)
+                                .id(line.id)
+                        }
                     }
                     Color.clear
                         .frame(height: 16)
@@ -111,7 +162,6 @@ struct NerdLogView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
-                .textSelection(.enabled)
             }
             // Finger moving down = scrolling up to older lines: stop following. A drag that ends with
             // the bottom row still in view keeps following.
@@ -156,6 +206,10 @@ struct NerdLogView: View {
                 guard on else { return }
                 following = true
                 DispatchQueue.main.async {
+                    proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                }
+                // Again once the layout has finished moving (the log grows from nothing as Live opens).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                     proxy.scrollTo(Self.bottomID, anchor: .bottom)
                 }
             }
@@ -365,6 +419,7 @@ struct CompactTransferRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
+            TransferThumb(entry: entry, side: 26)
             TransferBadge(entry: entry)
             Text(TransferText.title(entry))
                 .themeText(.rowValue)
@@ -456,5 +511,48 @@ struct FullSessionLogView: View {
             }
         }
         .background(theme.background.ignoresSafeArea())
+    }
+}
+
+/// The small picture of what a transfer showed (owner, 2026-12-05): the song's cover from Saved on your box,
+/// or the photo / GIF itself. A plain square when there is none (older entries, a cover not downloaded yet).
+struct TransferThumb: View {
+    let entry: TransferLogEntry
+    let side: CGFloat
+    @ObservedObject private var covers = ShownCovers.shared
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let _ = covers.thumbsVersion  // redraw when a song's thumbnail lands
+        ZStack {
+            Rectangle().fill(theme.artSurface)
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.medium)
+                    .scaledToFill()
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: 2))
+        .accessibilityHidden(true)
+    }
+
+    private var image: UIImage? {
+        if let data = entry.thumbJPEG { return UIImage(data: data) }
+        if let id = entry.thumbID { return covers.thumbnail(for: id) }
+        return nil
+    }
+}
+
+private extension View {
+    /// Folds a part of the Live column away (no height, invisible, not tappable) when `folded`.
+    func folded(_ folded: Bool) -> some View {
+        self
+            .opacity(folded ? 0 : 1)
+            .frame(height: folded ? 0 : nil, alignment: .top)
+            .clipped()
+            .allowsHitTesting(!folded)
+            .accessibilityHidden(folded)
     }
 }

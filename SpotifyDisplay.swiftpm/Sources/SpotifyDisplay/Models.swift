@@ -86,6 +86,11 @@ struct TransferLogEntry: Identifiable, Codable, Equatable {
     /// Milliseconds the bytes took on air: header write to the last chunk handed to Bluetooth. `uploadMs`
     /// also covers the board drawing its transition and saving to SD before it ACKs.
     var airMs: Int? = nil
+    /// What was shown, for the small picture in Live > Last transfers and the Transfers page (owner,
+    /// 2026-12-05). Songs: the Spotify track id (its "Saved on your box" thumbnail). Photos and GIFs: a
+    /// small JPEG of the picture (GIPHY GIFs are never in Saved on your box). Nil on older entries.
+    var thumbID: String? = nil
+    var thumbJPEG: Data? = nil
 
     /// BLE speed, KB/s, over `airMs` only. Nil without bytes or air time.
     var kbPerSecond: Double? {
