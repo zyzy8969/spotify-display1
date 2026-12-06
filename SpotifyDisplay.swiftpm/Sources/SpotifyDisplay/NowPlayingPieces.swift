@@ -133,6 +133,9 @@ enum BoxScreenKind: Equatable {
     case searching
     /// Connected, nothing played yet: "play something", the logo square green.
     case ready
+    /// Power-on and connecting: the logo and "the box" (main.cpp `showBootScreen`), until the board draws
+    /// the first cover of this connection.
+    case boot
 }
 
 /// The box's waiting and ready screens, drawn the way the firmware draws them (main.cpp `boxStatusScreen`:
@@ -155,6 +158,45 @@ struct BoxScreenMirror: View {
     private var line: String { kind == .searching ? "BLUETOOTH · SEARCHING" : "CONNECTED · ON SPOTIFY" }
 
     var body: some View {
+        Group {
+            if kind == .boot { bootScreen } else { statusScreen }
+        }
+        .frame(width: 240, height: 240)
+        .scaleEffect(side / 240, anchor: .topLeading)
+        .frame(width: side, height: side, alignment: .topLeading)
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(kind == .searching
+            ? "Your box's screen: open the app, Bluetooth searching"
+            : kind == .ready ? "Your box's screen: play something, connected" : "Your box's screen: the box, connecting")
+    }
+
+    /// main.cpp: a 54 px mark at y 76 (inner square in the ink colour) and "the box" (22 px) at y 145.
+    private var bootScreen: some View {
+        ZStack(alignment: .top) {
+            bg
+            logo(54, inner: fg)
+                .padding(.top, 76)
+            Text("the box")
+                .font(.custom(BrandFonts.display, fixedSize: 22).weight(.bold))
+                .foregroundStyle(fg)
+                .lineLimit(1)
+                .padding(.top, 145)
+        }
+    }
+
+    private func logo(_ s: CGFloat, inner: Color) -> some View {
+        let i = (s * 0.24).rounded()
+        let at = (s * 0.545).rounded()
+        return ZStack(alignment: .topLeading) {
+            Rectangle().strokeBorder(fg, lineWidth: (s * 0.09).rounded())
+            Rectangle().fill(inner).frame(width: i, height: i)
+                .offset(x: at, y: at)
+        }
+        .frame(width: s, height: s)
+    }
+
+    private var statusScreen: some View {
         ZStack(alignment: .top) {
             bg
             mark
@@ -171,14 +213,6 @@ struct BoxScreenMirror: View {
                 .lineLimit(1)
                 .padding(.top, 168)
         }
-        .frame(width: 240, height: 240)
-        .scaleEffect(side / 240, anchor: .topLeading)
-        .frame(width: side, height: side, alignment: .topLeading)
-        .clipped()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(kind == .searching
-            ? "Your box's screen: open the app, Bluetooth searching"
-            : "Your box's screen: play something, connected")
     }
 
     /// The logo mark: a hollow square (9 % stroke) and a small square (24 %) low right inside it.
@@ -303,6 +337,12 @@ struct CoverFlight {
     let atCard: Bool
     /// The copy is up: the card hides its own picture meanwhile.
     let flying: Bool
+    /// What the player's box shows in front and tucked behind, so the card is the same box (owner,
+    /// 2026-12-06: the box and the photo behind it move as one piece).
+    var front: UIImage? = nil
+    var back: UIImage? = nil
+    /// Tapping the card's box flips it like tapping the cover on Now (photo / song swap).
+    var onFlip: (() -> Void)? = nil
 }
 
 private struct CoverFlightKey: EnvironmentKey {

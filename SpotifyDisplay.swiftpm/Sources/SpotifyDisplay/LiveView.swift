@@ -29,6 +29,9 @@ struct NerdLogView: View {
     /// Each transfer's picture moves between the short list and the full one (owner, 2026-12-05: like the
     /// normal-to-Live switch).
     @Namespace private var thumbs
+    /// Transfers opened in the full list to show everything about them (owner, 2026-12-06: "press expand on
+    /// each individual one to see the full scope of info").
+    @State private var openRows: Set<UUID> = []
 
     private enum Expanded { case transfers, log }
 
@@ -81,7 +84,7 @@ struct NerdLogView: View {
             .folded(expanded == .transfers)
         }
         .onChange(of: active) { on in
-            if !on { expanded = nil }
+            if !on { expanded = nil; openRows = [] }
         }
     }
 
@@ -101,7 +104,12 @@ struct NerdLogView: View {
                         let newestFirst = Array(entries.reversed())
                         ForEach(Array(newestFirst.enumerated()), id: \.element.id) { item in
                             if item.offset > 0 { StatsPanelRule() }
-                            DenseTransferRow(entry: item.element, thumbs: thumbs)
+                            let id = item.element.id
+                            DenseTransferRow(entry: item.element, thumbs: thumbs, open: openRows.contains(id)) {
+                                withAnimation(reduceMotion ? nil : ModeMotion.spring) {
+                                    if openRows.contains(id) { openRows.remove(id) } else { openRows.insert(id) }
+                                }
+                            }
                         }
                     }
                 }
@@ -570,9 +578,77 @@ private extension View {
 struct DenseTransferRow: View {
     let entry: TransferLogEntry
     var thumbs: Namespace.ID? = nil
+    /// Showing every detail under the row.
+    var open = false
+    var onToggle: (() -> Void)? = nil
     @Environment(\.theme) private var theme
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { onToggle?() } label: { summaryRow }
+                .buttonStyle(.plain)
+                .disabled(onToggle == nil)
+                .accessibilityHint(open ? "Hides the details" : "Shows every detail")
+            if open {
+                details
+                    .padding(.leading, 54)
+                    .padding(.trailing, 10)
+                    .padding(.bottom, 8)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .clipped()
+    }
+
+    /// Everything the log knows about this transfer, nothing cut short.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(detailRows, id: \.0) { row in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(row.0.uppercased())
+                        .themeText(.eyebrow)
+                        .foregroundStyle(theme.inkFaint)
+                        .frame(width: 84, alignment: .leading)
+                    Text(row.1)
+                        .themeText(.statCaption)
+                        .monospacedDigit()
+                        .foregroundStyle(theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detailRows: [(String, String)] {
+        var rows: [(String, String)] = [
+            ("Result", TransferBadge.spoken(entry)),
+            ("Total", StatsFormat.seconds(entry.totalMs)),
+        ]
+        if entry.cacheHit {
+            rows.append(("Card lookup", StatsFormat.seconds(entry.cacheCheckMs)))
+        } else {
+            if entry.cacheCheckMs > 0 { rows.append(("Card check", StatsFormat.seconds(entry.cacheCheckMs))) }
+            if let ms = entry.downloadMs { rows.append(("Download", StatsFormat.seconds(ms))) }
+            if let ms = entry.convertMs { rows.append(("Convert", StatsFormat.seconds(ms))) }
+            if let ms = entry.airMs { rows.append(("On air", StatsFormat.seconds(ms))) }
+            if let ms = entry.uploadMs { rows.append(("Send + draw", StatsFormat.seconds(ms))) }
+        }
+        if let bytes = entry.bytes, bytes > 0 {
+            rows.append(("Size", "\(bytes.formatted()) bytes (\(Int((Double(bytes) / 1024).rounded())) KB)"))
+        }
+        if let rate = entry.kbPerSecond { rows.append(("Speed", String(format: "%.1f KB/s", rate))) }
+        if let name = entry.transitionName, !name.isEmpty { rows.append(("Transition", name)) }
+        rows.append(("App", entry.background == true ? "In the background" : "Open"))
+        if entry.prefetched == true { rows.append(("Saved ahead", entry.firstShow == true ? "Yes, first show" : "Yes")) }
+        if TransferBadge.kind(entry) == .fail { rows.append(("Error", entry.outcome)) }
+        rows.append(("When", entry.timestamp.formatted(date: .abbreviated, time: .standard)))
+        return rows
+    }
+
+    private var summaryRow: some View {
         HStack(alignment: .center, spacing: 10) {
             TransferThumb(entry: entry, side: 34)
                 .matched(entry.id, in: thumbs)
@@ -590,15 +666,6 @@ struct DenseTransferRow: View {
                     .monospacedDigit()
                     .foregroundStyle(theme.inkSoft)
                     .lineLimit(1)
-                // Phases, background, transition (owner, 2026-12-05: "some more info").
-                if !detail.isEmpty {
-                    Text(detail)
-                        .themeText(.statCaption)
-                        .monospacedDigit()
-                        .foregroundStyle(theme.inkFaint)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
             }
             Spacer(minLength: 6)
             // Speed on air, big enough to compare down the list; "card" under a dash for a cache hit.
@@ -612,17 +679,23 @@ struct DenseTransferRow: View {
                     .foregroundStyle(theme.inkFaint)
             }
             .frame(minWidth: 44, alignment: .trailing)
+            if onToggle != nil {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.inkFaint)
+                    .rotationEffect(.degrees(open ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(TransferBadge.spoken(entry)) at \(TransferText.title(entry)), \(StatsFormat.spoken(entry.totalMs)) seconds"
                 + (entry.kbPerSecond.map { ", \(Int($0.rounded())) kilobytes a second" } ?? "")
         )
     }
-
-    private var detail: String { TransferText.detail(entry) }
 
     private var rateValue: String {
         if let rate = entry.kbPerSecond { return "\(Int(rate.rounded()))" }

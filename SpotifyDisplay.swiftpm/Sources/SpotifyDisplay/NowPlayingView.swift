@@ -244,14 +244,27 @@ struct NowPlayingScreen: View {
                         // Its "‹ Now" closes it, the same as the gear.
                         SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
                             .environment(\.tabPage, { setSettings(false) })
-                            .environment(\.coverFlight, CoverFlight(namespace: coverNS, atCard: coverAtCard, flying: coverFlying))
+                            .environment(\.coverFlight, CoverFlight(namespace: coverNS, atCard: coverAtCard, flying: coverFlying,
+                                                                   front: swapFront ?? shownImage, back: backImage,
+                                                                   onFlip: { coverTapped() }))
                             .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 24)))
                     }
                 }
             }
             // The cover's copy while it flies between the player and Settings' box card.
             .overlay(alignment: .topLeading) {
-                if coverFlying, let image = swapFront ?? shownImage {
+                if coverFlying, let housing = theme.housing {
+                    // The whole box (case, cover, the picture behind) drawn once at a fixed size and scaled to
+                    // wherever it is between the player and the card, so it moves as one piece.
+                    GeometryReader { g in
+                        BoxUnit(housing: housing, side: Self.flyerSide, linked: bleManager.isConnected,
+                                front: swapFront ?? shownImage, back: backImage)
+                            .scaleEffect(g.size.width / Self.flyerSide, anchor: .topLeading)
+                    }
+                    .matchedGeometryEffect(id: "cover", in: coverNS, isSource: false)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                } else if coverFlying, let image = swapFront ?? shownImage {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
@@ -382,6 +395,9 @@ struct NowPlayingScreen: View {
     /// The compact layout (small cover top left, the Live column below).
     private var compactOn: Bool { nerdOn }
 
+    /// The flying box's drawing size (it is scaled from this; the case is proportional, so it looks the same).
+    static let flyerSide: CGFloat = 300
+
     // MARK: Settings
 
     private func setSettings(_ open: Bool) {
@@ -402,6 +418,9 @@ struct NowPlayingScreen: View {
                 // Closing: Settings goes as the cover leaves its card.
                 if !open { settingsOpen = false }
             }
+            // Settings closes back to the main screen, not Live (owner, 2026-12-06). Switched while the player
+            // is hidden; Live from the header (which closes Settings) turns it back on.
+            if open && nerdMode { nerdMode = false }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                 if coverAtCard == open { coverFlying = false }
             }
@@ -935,7 +954,8 @@ struct NowPlayingScreen: View {
                     housing: housing,
                     side: side,
                     linked: bleManager.isConnected,
-                    chrome: !layoutNerd,
+                    // The case shows in Live too (owner, 2026-12-06: "in live mode include the box outline").
+                    chrome: true,
                     behindCase: back.map { image in
                         AnyView(
                             PeekCard(image: image, side: caseWidth * 0.92)
@@ -945,8 +965,11 @@ struct NowPlayingScreen: View {
                         )
                     }
                 ) {
-                    stage(side: layoutNerd ? side : KeychainMetrics.screenSide(for: side))
+                    stage(side: KeychainMetrics.screenSide(for: side))
                 }
+                // The whole box is what flies to Settings' card (the cover alone did before).
+                .background(Color.clear.matchedGeometryEffect(id: "cover", in: coverNS, isSource: !coverAtCard))
+                .opacity(coverFlying ? 0 : 1)
                 .background(alignment: .center) {
                     SideGlow(color: layoutNerd ? nil : ledGlow.color, rainbow: !layoutNerd && ledGlow.rainbow, flashes: glowFlashes,
                              side: KeychainMetrics.caseWidth(for: side))
@@ -1051,9 +1074,13 @@ struct NowPlayingScreen: View {
             // A GIF on the keychain plays here too, frame for frame (only while it is the front card).
             animation: shownIsPhoto ? bleManager.playingAnimation : nil
         )
-        // Where the cover flies from / back to when Settings opens and closes.
-        .background(Color.clear.matchedGeometryEffect(id: "cover", in: coverNS, isSource: !coverAtCard))
-        .opacity(coverFlying ? 0 : 1)
+        // Where the cover flies from / back to when Settings opens and closes (no case: the cover alone).
+        .background {
+            if theme.housing == nil {
+                Color.clear.matchedGeometryEffect(id: "cover", in: coverNS, isSource: !coverAtCard)
+            }
+        }
+        .opacity(coverFlying && theme.housing == nil ? 0 : 1)
         // While the box shows its own screen (looking for the phone, or nothing played yet) the cover spot
         // shows that screen too (Figma "0 · Intro"). The stage stays underneath, so transitions keep their view.
         .overlay {
@@ -1117,6 +1144,9 @@ struct NowPlayingScreen: View {
     /// connected with nothing playing and no photo up = its "play something" screen.
     private var boxScreen: BoxScreenKind? {
         if !bleManager.isConnected { return .searching }
+        // Just connected (or the box just powered on): it shows its logo until it draws this connection's
+        // first cover (owner, 2026-12-06: "app should always reflect what's on board").
+        if !bleManager.boardShowsPicture { return coverIsEmpty ? .ready : .boot }
         return coverIsEmpty ? .ready : nil
     }
 
@@ -1395,7 +1425,45 @@ private struct ResultPopups: View {
 /// does): it always draws the picture it is given, so after a swap it shows the other picture at once.
 /// (It used to keep its own copy, refreshed from an `onChange`; on iOS that closure could still see the
 /// previous picture, so the back card lagged one swap behind and showed the same picture as the front.)
-private struct PeekCard: View {
+/// The keychain as one piece: the case, the picture on its screen and the picture tucked behind it. The
+/// Settings card draws it small, and the copy that flies between Now and Settings draws it at a fixed size
+/// and scales, so case, cover and photo move together instead of each on its own (owner, 2026-12-06).
+struct BoxUnit: View {
+    let housing: Housing
+    let side: CGFloat
+    let linked: Bool
+    let front: UIImage?
+    let back: UIImage?
+
+    var body: some View {
+        let caseWidth = KeychainMetrics.caseWidth(for: side)
+        let screen = KeychainMetrics.screenSide(for: side)
+        KeychainHousing(
+            housing: housing,
+            side: side,
+            linked: linked,
+            behindCase: back.map { image in
+                AnyView(
+                    PeekCard(image: image, side: caseWidth * 0.92)
+                        .rotationEffect(.degrees(5))
+                        .offset(x: PeekCard.peek(for: caseWidth), y: caseWidth * 0.04)
+                )
+            }
+        ) {
+            Group {
+                if let front {
+                    Image(uiImage: front).resizable().scaledToFill()
+                } else {
+                    Color(hex: 0x0E0E0C)
+                }
+            }
+            .frame(width: screen, height: screen)
+            .clipped()
+        }
+    }
+}
+
+struct PeekCard: View {
     let image: UIImage
     let side: CGFloat
 

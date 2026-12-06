@@ -35,6 +35,10 @@ struct SettingsView: View {
     @State private var showBrightness = false
     @State private var brightnessValue: Double = 200
     @State private var confirmClear = false
+    /// Each page grows out of the row (or the box card) that opened it (iOS 18 zoom; a push before that).
+    @Namespace private var zoomNS
+    /// The card's box spins once when tapped, as its picture flips.
+    @State private var flipTurns: Double = 0
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -44,6 +48,7 @@ struct SettingsView: View {
                     destination(route)
                         .environment(\.theme, theme)
                         .toolbar(.hidden, for: .navigationBar)
+                        .zoomDestination(route, in: zoomNS)
                 }
         }
         .sheet(isPresented: $showTransitions) {
@@ -97,6 +102,7 @@ struct SettingsView: View {
                         StatsPanelRule()
                         // The status light and loading colour are one page.
                         BoxButtonRow(row: BoxRow(title: "Light", value: statusLightValue)) { path.append(.statusLight) }
+                            .zoomSource(BoxRoute.statusLight, in: zoomNS)
                         StatsPanelRule()
                         toggleRow("Start-up picture", isOn: $startupPicture)
                     }
@@ -121,6 +127,7 @@ struct SettingsView: View {
                                                  value: spotifyManager.isAuthenticated ? "Signed in" : "Signed out")) {
                             path.append(.spotify)
                         }
+                        .zoomSource(BoxRoute.spotify, in: zoomNS)
                         StatsPanelRule()
                         toggleRow("Live mode", isOn: $nerdEnabled)
                             .onChange(of: nerdEnabled) { on in
@@ -128,13 +135,16 @@ struct SettingsView: View {
                             }
                         StatsPanelRule()
                         BoxButtonRow(row: BoxRow(title: "Advanced")) { path.append(.advanced) }
+                            .zoomSource(BoxRoute.advanced, in: zoomNS)
                     }
                 }
 
                 BoxSection(label: "Storage", top: 16) {
                     StatsPanel {
                         BoxButtonRow(row: BoxRow(title: "Stats")) { path.append(.stats) }
+                            .zoomSource(BoxRoute.stats, in: zoomNS)
                         StatsPanelRule()
+                        // Saved grows out of the box card above (its source), not this row.
                         BoxButtonRow(row: BoxRow(title: "Saved on your box", value: savedValue)) { path.append(.saved) }
                         StatsPanelRule()
                         BoxButtonRow(row: BoxRow(title: "Clear saved covers", trailing: .none,
@@ -162,27 +172,7 @@ struct SettingsView: View {
     private var boxCard: some View {
         Button { path.append(.saved) } label: {
             HStack(spacing: 16) {
-                // The keychain's own case around the cover, like on Now (owner, 2026-12-05: not a grey border).
-                cardCase {
-                    Group {
-                        if let data = bleManager.currentAlbumArt, let image = UIImage(data: data) {
-                            Image(uiImage: image).resizable().scaledToFill()
-                        } else {
-                            theme.background
-                        }
-                    }
-                    .frame(width: KeychainMetrics.screenSide(for: 64), height: KeychainMetrics.screenSide(for: 64))
-                    .clipShape(RoundedRectangle(cornerRadius: 2))
-                    // The player's cover flies in here when Settings opens (and back out when it closes).
-                    .background {
-                        if let flight = coverFlight {
-                            Color.clear.matchedGeometryEffect(id: "cover", in: flight.namespace, isSource: flight.atCard)
-                        }
-                    }
-                    .opacity(coverFlight?.flying == true ? 0 : 1)
-                }
-                .frame(width: 64)
-                .accessibilityHidden(true)
+                cardBox
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         RoundedRectangle(cornerRadius: 1)
@@ -208,17 +198,55 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())
+        .zoomSource(BoxRoute.saved, in: zoomNS)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens what is saved on your box")
+        .accessibilityAction(named: "Flip the box") { flipBox() }
     }
 
+    private var cardFront: UIImage? {
+        coverFlight?.front ?? bleManager.currentAlbumArt.flatMap { UIImage(data: $0) }
+    }
+
+    /// The same box as on Now, small: case, cover and the picture tucked behind (owner, 2026-12-06: they move
+    /// as one, and the box can be flipped here too). Tap it to flip; tap the rest of the card for Saved.
     @ViewBuilder
-    private func cardCase<Screen: View>(@ViewBuilder _ screen: @escaping () -> Screen) -> some View {
-        if let housing = theme.housing {
-            KeychainHousing(housing: housing, side: 64, linked: bleManager.isConnected, screen: screen)
-        } else {
-            screen()
+    private var cardBox: some View {
+        Group {
+            if let housing = theme.housing {
+                BoxUnit(housing: housing, side: 64, linked: bleManager.isConnected, front: cardFront, back: coverFlight?.back)
+            } else {
+                Group {
+                    if let image = cardFront {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        theme.background
+                    }
+                }
+                .frame(width: 60, height: 60)
+                .clipShape(RoundedRectangle(cornerRadius: 2))
+            }
         }
+        // The player's box flies in here when Settings opens (and back out when it closes).
+        .background {
+            if let flight = coverFlight {
+                Color.clear.matchedGeometryEffect(id: "cover", in: flight.namespace, isSource: flight.atCard)
+            }
+        }
+        .opacity(coverFlight?.flying == true ? 0 : 1)
+        .rotation3DEffect(.degrees(flipTurns), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+        .frame(width: 64)
+        .contentShape(Rectangle())
+        .highPriorityGesture(TapGesture().onEnded { flipBox() })
+        .accessibilityHidden(true)
+    }
+
+    private func flipBox() {
+        guard let flip = coverFlight?.onFlip else { return }
+        if !reduceMotion {
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) { flipTurns += 360 }
+        }
+        flip()
     }
 
     private var cardDetail: String {

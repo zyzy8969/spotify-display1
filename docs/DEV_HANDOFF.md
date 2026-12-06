@@ -4,6 +4,20 @@ Last updated: 2026-12-05
 
 ## What was committed
 
+- **2026-12-06, `feat/redesign` (after b93ae74, NOT committed yet):**
+  - Board: after the boot rainbow the waiting ("searching") screen is drawn only if no phone connected; on a
+    connect with no cover up the logo (boot screen) shows, and "play something" only after 1.5 s with no cache
+    check or transfer under way (`readyScreenStep`, `READY_SCREEN_DELAY_MS`). No BLE change.
+  - App mirrors the board: `BLEManager.boardShowsPicture` (cleared on connect/disconnect, set by DRAWN /
+    CACHE_RENDERED / SUCCESS, 10 s fallback); until then the cover spot shows the boot screen (`BoxScreenKind.boot`).
+  - The whole box (case, cover, picture behind) flies to Settings as one piece (`BoxUnit`, drawn at 300 and
+    scaled); the Settings card shows the same box with the picture behind; tapping its box flips it (same as
+    tapping the cover on Now); the rest of the card opens Saved on your box. Settings pages use the iOS 18 zoom
+    transition from their row / the box card (`zoomSource` / `zoomDestination`; plain push on iOS 16-17).
+  - Live keeps the case around the small cover. Opening Settings turns Live off, so closing it lands on the main
+    screen.
+  - Live's full transfer list: rows are short (time, badge, size, KB/s); tap one for every detail (phases, bytes,
+    speed, transition, background, error, date).
 - **2026-12-05, `feat/redesign` (after 91501e6, NOT committed yet):** Settings move on one soft spring (player
   scales to 0.96 and fades, Settings rises, cover glides); the box card shows the cover inside the keychain case
   (`KeychainHousing`, 64 pt) instead of a grey frame; header: while Settings is open the gear is selected and Live

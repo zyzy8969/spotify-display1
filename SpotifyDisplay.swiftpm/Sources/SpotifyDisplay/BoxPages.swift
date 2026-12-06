@@ -115,6 +115,28 @@ struct BoxButtonRow: View {
     }
 }
 
+extension View {
+    /// The pushed page grows out of this view (iOS 18 zoom transition; a plain push before).
+    @ViewBuilder
+    func zoomSource<ID: Hashable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) {
+            matchedTransitionSource(id: id, in: namespace)
+        } else {
+            self
+        }
+    }
+
+    /// Pair of `zoomSource`: put on the pushed page.
+    @ViewBuilder
+    func zoomDestination<ID: Hashable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) {
+            navigationTransition(.zoom(sourceID: id, in: namespace))
+        } else {
+            self
+        }
+    }
+}
+
 /// A text field on a flat panel with a 1 pt outline (Figma: GIPHY key, Client ID).
 struct BoxField: View {
     let prompt: String

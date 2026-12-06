@@ -2285,9 +2285,10 @@ void setup() {
   showBootScreen();
   bootRainbow();
 
-  // If the phone already connected during the boot screen, loop() draws the connected UI;
-  // otherwise show the waiting screen.
-  showWaitingScreen();
+  // If the phone already connected during the boot screen, the logo stays up while it sends its cover
+  // (loop() draws "play something" only if nothing comes); otherwise show the waiting screen. Owner,
+  // 2026-12-06: never show "searching" when already connected.
+  if (!deviceConnected) showWaitingScreen();
 
 
   Serial.println("SETUP COMPLETE - BLE MODE ACTIVE.");
@@ -3578,9 +3579,30 @@ static bool animLoadFromSD(const uint8_t* key, AnimHeader& a, size_t* bodyBytes)
   return true;
 }
 
+// Connected with no cover up: the logo (boot screen) stays while the phone sends the song, and "play
+// something" shows only if nothing has come after READY_SCREEN_DELAY_MS (owner, 2026-12-06: show a screen
+// "only if it's actually in that state"). The app mirrors the logo until the board draws.
+#define READY_SCREEN_DELAY_MS 1500
+static bool readyScreenDue = false;
+static unsigned long readyScreenAt = 0;
+
+static void readyScreenStep() {
+  if (!readyScreenDue) return;
+  if (!deviceConnected || panelShowsImage) { readyScreenDue = false; return; }
+  if ((long)(millis() - readyScreenAt) < 0) return;
+  // A cover on its way: wait for it (it draws itself); check again shortly in case it is abandoned.
+  if (imageState != WAITING_FOR_SIZE || cacheCheckPending || imageTransferComplete) {
+    readyScreenAt = millis() + 1000;
+    return;
+  }
+  readyScreenDue = false;
+  showReadyScreen();
+}
+
 void loop() {
   ledPoll();
   waitingScreenFlashStep();  // searching: the screen's blue squares flash with the LED
+  readyScreenStep();
 
   // BLE_PROTOCOL 1.29: "RX:<bytes>" on Message every RX_CREDIT_STEP bytes of a transfer. A notify wakes an iOS
   // app in the background, and only then can it queue more writes without response; without these it fell
@@ -4270,7 +4292,9 @@ void loop() {
     // "Play some music" screen then would cover the song, and the app (which got its ACK) would not
     // resend until the next skip. Only show the connected/ready screens when no cover is up.
     if (!panelShowsImage) {
-      showReadyScreen();
+      if (boardScreen != BOARD_SCREEN_BOOT) showBootScreen();  // "connecting": the logo, not "searching"
+      readyScreenDue = true;
+      readyScreenAt = millis() + READY_SCREEN_DELAY_MS;
     } else {
       Serial.println("BLE: Connected with a cover already drawn — keeping it");
     }

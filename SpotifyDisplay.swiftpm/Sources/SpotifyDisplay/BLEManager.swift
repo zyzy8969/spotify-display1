@@ -273,6 +273,24 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var boardLight: BoardLight = .off
     /// When the board last said `DRAWN` (its LED turns green at that moment).
     @Published private(set) var drawnAt: Date?
+    /// The board has drawn a picture since this connection began (owner, 2026-12-06: "app should always
+    /// reflect what's on board"). Until then the box shows its own screen (boot logo, then searching or
+    /// ready), so the app's cover spot shows that screen too instead of the cover. Cleared on every connect
+    /// and disconnect; set by DRAWN / CACHE_RENDERED / SUCCESS, or after `boardScreenGrace` as a fallback
+    /// so a lost reply can't leave the mirror up.
+    @Published private(set) var boardShowsPicture = false
+    private var boardScreenGen = 0
+    static let boardScreenGrace: TimeInterval = 10
+
+    private func boardScreenUp() {
+        boardShowsPicture = false
+        boardScreenGen &+= 1
+        let gen = boardScreenGen
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.boardScreenGrace) { [weak self] in
+            guard let self, gen == self.boardScreenGen, self.isConnected else { return }
+            self.boardShowsPicture = true
+        }
+    }
     /// When the board's consumer loading pulse started for the current cover: its miss reply, or (a cache
     /// hit) its `TRANSITION_START`. Reset with each new cache check. The app line pulses in the same phase.
     @Published private(set) var loadingSince: Date?
@@ -518,7 +536,10 @@ final class BLEManager: NSObject, ObservableObject {
     private func enterConnectedStateAndDiscover(_ peripheral: CBPeripheral) {
         self.peripheral = peripheral
         peripheral.delegate = self
-        if !isConnected { connectedAt = Date() }
+        if !isConnected {
+            connectedAt = Date()
+            boardScreenUp()
+        }
         isConnected = true
         everConnected = true
         sdCacheEntryCount = nil
@@ -2052,6 +2073,7 @@ final class BLEManager: NSObject, ObservableObject {
         if text == "DRAWN" {
             // The board's LED turned green as it sent this: the line does the same now.
             drawnAt = Date()
+            boardShowsPicture = true
             boardLight = .off
             // Song covers only: photos and anything not started by processTrack pop nothing.
             if let kind = popupForNextDraw, !photoHold {
@@ -2089,6 +2111,10 @@ final class BLEManager: NSObject, ObservableObject {
                 cancelImageSuccessTimeoutTask()
                 c.resume()
             }
+        }
+
+        if (text == "DRAWN" || text == "CACHE_RENDERED" || text == "SUCCESS"), !boardShowsPicture {
+            boardShowsPicture = true
         }
 
         if (text == "CACHE_RENDERED" || text == "SUCCESS"), awaitingCacheRenderConfirm {
@@ -2344,6 +2370,8 @@ extension BLEManager: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         Task { @MainActor in
             self.isConnected = false
+            self.boardScreenGen &+= 1
+            self.boardShowsPicture = false
             self.readyEpochCommittedForConnection = false
             self.sdCacheEntryCount = nil
             self.sdCacheCountLoading = false
