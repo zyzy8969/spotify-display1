@@ -2722,18 +2722,26 @@ extension BLEManager {
         // 1.35 (a background relaunch by state restoration is never "on screen").
         let onScreen: UInt8 = appOnScreen && UIApplication.shared.applicationState != .background ? 1 : 0
         func rgb(_ hex: UInt32) -> [UInt8] { [UInt8((hex >> 16) & 0xFF), UInt8((hex >> 8) & 0xFF), UInt8(hex & 0xFF)] }
-        let bytes: [UInt8] = boardSupportsLights
-            ? [statusLedLevel, UInt8(lightStyle.rawValue), UInt8(loadingColour.rawValue), lightPreviewHold ? 1 : 0,
-               nothingPlaying ? 1 : 0, UInt8(songLight.rawValue)] + rgb(song) + rgb(LightPalette.ledHex(customLoadingHex))
-              // 1.24: gradient colour count, then the colours
-              + [UInt8(gradientHexes.count)] + gradientHexes.map(LightPalette.ledHex).flatMap(rgb)
-              // 1.34: song fade colour count, then the colours (older boards ignore the extra bytes)
-              + [UInt8(songFadeHexes.count)] + songFadeHexes.map(LightPalette.ledHex).flatMap(rgb)
-              // 1.34: rainbow speeds
-              + [UInt8(loadingRainbowSpeed.loadingSeconds * 10), UInt8(songRainbowSpeed.songSeconds)]
-              // 1.35: the app is on screen (the board sends ANIM_LOOP only then)
-              + [onScreen]
-            : [statusLedLevel]
+        // Built step by step: as one expression it was too much for the type checker (CI, 2026-12-06).
+        var bytes: [UInt8] = [statusLedLevel]
+        if boardSupportsLights {
+            let hold: UInt8 = lightPreviewHold ? 1 : 0
+            let idle: UInt8 = nothingPlaying ? 1 : 0
+            bytes += [UInt8(lightStyle.rawValue), UInt8(loadingColour.rawValue), hold, idle, UInt8(songLight.rawValue)]
+            bytes += rgb(song)
+            bytes += rgb(LightPalette.ledHex(customLoadingHex))
+            // 1.24: gradient colour count, then the colours
+            bytes.append(UInt8(gradientHexes.count))
+            for hex in gradientHexes { bytes += rgb(LightPalette.ledHex(hex)) }
+            // 1.34: song fade colour count, then the colours (older boards ignore the extra bytes)
+            bytes.append(UInt8(songFadeHexes.count))
+            for hex in songFadeHexes { bytes += rgb(LightPalette.ledHex(hex)) }
+            // 1.34: rainbow speeds
+            bytes.append(UInt8(loadingRainbowSpeed.loadingSeconds * 10))
+            bytes.append(UInt8(songRainbowSpeed.songSeconds))
+            // 1.35: the app is on screen (the board sends ANIM_LOOP only then)
+            bytes.append(onScreen)
+        }
         p.writeValue(Data(bytes), for: c, type: .withResponse)
     }
 
