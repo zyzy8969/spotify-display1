@@ -13,10 +13,14 @@ final class BLEManager: NSObject, ObservableObject {
     }
     @Published var isTransferring = false
     @Published var transferProgress: Double = 0
+    /// Bytes in the send `transferProgress` is counting (header + payload), for the live KB/s on Now Playing.
+    @Published private(set) var transferTotalBytes = 0
     /// Total `.bin` files in `/cache` on the display (from stats / `CACHE_COUNT:`). `nil` until first successful read this connection.
     @Published private(set) var sdCacheEntryCount: Int?
     /// True after connect until the first post-`READY` cache stats request finishes (success or failure).
     @Published private(set) var sdCacheCountLoading = false
+    /// Pending debounced re-read of the board's cover count (see `scheduleSDCacheCountRefresh`).
+    private var countRefreshTask: Task<Void, Never>?
     /// Increments whenever GATT is fully ready after (re)connect; consumers can use this as a sync session token.
     @Published private(set) var readyEpoch: UInt64 = 0
     /// Backlight level used when the user has never moved the slider.
@@ -864,6 +868,7 @@ final class BLEManager: NSObject, ObservableObject {
                         downloadMs: nil, convertMs: nil, uploadMs: 0,
                         totalMs: totalMs, outcome: "photo"
                     ))
+                    ShownCovers.shared.recordPicture(kind: .photo, cacheKey: cacheKey, thumbJPEG: jpeg)
                     setLivePhase("last: photo from cache \(secondsLabel(fromMs: totalMs))")
                     return
                 } catch {
@@ -897,6 +902,8 @@ final class BLEManager: NSObject, ObservableObject {
                 downloadMs: nil, convertMs: convertMs, uploadMs: uploadMs,
                 totalMs: totalMs, outcome: "photo"
             ))
+            // The board saves every photo on its card (under `cacheKey`) before it ACKs.
+            ShownCovers.shared.recordPicture(kind: .photo, cacheKey: cacheKey, thumbJPEG: jpeg)
             setLivePhase("last: photo \(secondsLabel(fromMs: totalMs))")
         } catch {
             if !hadHold {
@@ -1233,13 +1240,10 @@ final class BLEManager: NSObject, ObservableObject {
 
         try ensureTransferEpoch(epochAtStart)
 
-        // The board ACKs only after its SD save, so a saved frame (everything but a photo) is one more
-        // cover on the card right now: bump the count at once, prefetches included (they otherwise
-        // never refreshed it). The board's own count, read after every drawn frame and on reconnect,
-        // corrects it if a save didn't add a file.
-        if !displayOnly, let n = sdCacheEntryCount {
-            sdCacheEntryCount = n + 1
-        }
+        // The board ACKs only after its SD save. Re-read its count after every save (prefetches too) rather
+        // than guessing +1 here: a guess drifted, since prefetches never re-read the board and a save can
+        // overwrite a file the count already had. Photos (display-only) are not saved, so no re-read.
+        if !displayOnly { scheduleSDCacheCountRefresh() }
         if storeOnly { return total }
         log("rx      image ACK", kind: .rx)
         if drawRequestGen == myDrawGen { boardFrame = rgb565 }
@@ -1248,11 +1252,19 @@ final class BLEManager: NSObject, ObservableObject {
         transferProgress = 0
         statusMessage = "Sent to display"
         setLivePhase("idle")
-
-        Task { @MainActor in
-            try? await self.refreshSDCacheCount()
-        }
         return total
+    }
+
+    /// Re-reads the board's cover count shortly after a save. Calls in a burst (a prefetch run stores several
+    /// frames in a row) share one read; a save that lands during the read schedules the next one.
+    private func scheduleSDCacheCountRefresh() {
+        guard countRefreshTask == nil else { return }
+        countRefreshTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            countRefreshTask = nil
+            guard isConnected else { return }
+            try? await refreshSDCacheCount()
+        }
     }
 
     /// Writes `header` (with response), then `payload` in MTU-sized chunks, then waits for the board's ACK
@@ -1303,6 +1315,7 @@ final class BLEManager: NSObject, ObservableObject {
             log("info    BLE writes of \(writeChunkSize) B (max without response \(mtuWR) B)", kind: .info)
         }
         lastTransferBytes = header.count + total
+        if !storeOnly { transferTotalBytes = header.count + total }
 
         while offset < total {
             try ensureTransferEpoch(epochAtStart)
@@ -1507,6 +1520,8 @@ final class BLEManager: NSObject, ObservableObject {
             // 1.28: a GIF from the owner's video may be in the board's memory or on its SD card: show it from
             // there. On a miss the board saves the transfer that follows. GIPHY GIFs are never stored.
             let fromCard = boardSupportsAnimCache && animation.keepOnKeychain && prep.isJPEG
+            // MD5 of the whole transfer: worked out once, for the query and for Saved on your box.
+            let cardKey: Data? = fromCard ? prep.cacheKey : nil
             // 1.26: the board may still hold this GIF in memory: show it from there (about a second).
             if fromCard || (replay && boardSupportsAnimReplay) {
                 setLivePhase(fromCard ? "gif: looking on the keychain…" : "gif: replay from the keychain's memory…")
@@ -1514,7 +1529,7 @@ final class BLEManager: NSObject, ObservableObject {
                 let replayDrawGen = drawRequestGen
                 let checkStart = CFAbsoluteTimeGetCurrent()
                 let shown = try await sendCacheQuery(magic: fromCard ? animCacheMagic : animReplayMagic,
-                                                     cacheKey: fromCard ? prep.cacheKey : prep.replayKey)
+                                                     cacheKey: cardKey ?? prep.replayKey)
                 try ensureTransferEpoch(epochAtStart)
                 if shown {
                     if drawRequestGen == replayDrawGen { boardFrame = firstFrame }
@@ -1527,6 +1542,10 @@ final class BLEManager: NSObject, ObservableObject {
                         downloadMs: nil, convertMs: nil, uploadMs: 0,
                         totalMs: totalMs, outcome: "gif"
                     ))
+                    if let cardKey {
+                        ShownCovers.shared.recordPicture(kind: .gif, cacheKey: cardKey,
+                                                         thumbJPEG: animation.posterJPEG)
+                    }
                     setLivePhase("last: GIF from memory \(secondsLabel(fromMs: totalMs))")
                     return
                 }
@@ -1585,6 +1604,10 @@ final class BLEManager: NSObject, ObservableObject {
                 downloadMs: nil, convertMs: convertMs, uploadMs: uploadMs,
                 totalMs: totalMs, outcome: "gif"
             ))
+            // Only GIFs from the owner's videos are kept on the card (1.28); GIPHY ones never are.
+            if let cardKey {
+                ShownCovers.shared.recordPicture(kind: .gif, cacheKey: cardKey, thumbJPEG: animation.posterJPEG)
+            }
             setLivePhase("last: GIF \(secondsLabel(fromMs: totalMs))")
         } catch {
             if !hadHold {
@@ -1830,6 +1853,7 @@ final class BLEManager: NSObject, ObservableObject {
             transferProgress = 0
         }
         lastTransferBytes = header.count + payload.count
+        if !storeOnly { transferTotalBytes = header.count + payload.count }
         l2capSending = true
         defer { l2capSending = false }
         var sent = 0

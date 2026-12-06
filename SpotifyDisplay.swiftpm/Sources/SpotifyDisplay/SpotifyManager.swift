@@ -273,20 +273,26 @@ final class SpotifyManager: ObservableObject {
         await playerCommand(endpoint: "pause", method: "PUT")
     }
 
-    /// Resume playback.
-    func resume() async {
-        await playerCommand(endpoint: "play", method: "PUT")
+    /// Resume playback. Returns false when Spotify has no device to play on (HTTP 404, nothing open):
+    /// the caller then opens the Spotify app.
+    @discardableResult
+    func resume() async -> Bool {
+        await playerCommand(endpoint: "play", method: "PUT") != 404
     }
 
-    private func playerCommand(endpoint: String, method: String) async {
-        guard isAuthenticated else { return }
+    /// Sends a player command; returns the HTTP status (nil when it never got an answer).
+    @discardableResult
+    private func playerCommand(endpoint: String, method: String) async -> Int? {
+        guard isAuthenticated else { return nil }
+        var status: Int?
         do {
             try await ensureAccessTokenFresh()
-            guard let token = accessToken else { return }
+            guard let token = accessToken else { return nil }
             var req = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player/\(endpoint)")!)
             req.httpMethod = method
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             let (_, response) = try await URLSession.shared.data(for: req)
+            status = (response as? HTTPURLResponse)?.statusCode
             if let http = response as? HTTPURLResponse, http.statusCode == 403 {
                 lastError = "Requires premium or re-sign-in for new permissions"
             }
@@ -314,6 +320,7 @@ final class SpotifyManager: ObservableObject {
         } catch {
             lastError = error.localizedDescription
         }
+        return status
     }
 
     /// Use saved refresh token if present.

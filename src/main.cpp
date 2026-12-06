@@ -21,6 +21,7 @@
 // shared core's tx_dither_atkinson, the same code the app runs for its cover mirror.
 #include "esp32s3/rom/tjpgd.h"
 #include "transitions_core.h"
+#include "box_fonts.h"        // the board screens' fonts (tools/gen_box_fonts.py)
 
 // Pin definitions for Waveshare ESP32-S3 1.3" LCD
 #define TFT_BL 20
@@ -1735,16 +1736,20 @@ static void fillScreenResynced(uint16_t color) {
 // BOARD SCREENS ("the box" brand, 2026-12-04)
 // ==================================================
 // Black and white only; colour only for status (blue = Bluetooth / searching, green = connected, red = error).
-// Square corners. The logo is a hollow square with a small filled square centred in it, pure white on night /
-// pure black on day, never grey. No progress bar and no drawn "light" (the back LED shows loading).
+// Square corners. The logo is a hollow square with a small square low right inside it (the app's logo), white
+// on night / #111111 on day. No progress bar and no drawn "light" (the back LED shows loading).
 // Day / night comes from the app (BLE_PROTOCOL 1.33), kept in NVS, default night.
-#define BOX_NIGHT_BG 0x0861   // #0E0E0C
-#define BOX_NIGHT_FG 0xFFFF   // white
-#define BOX_DAY_BG   0xFFFF   // white
-#define BOX_DAY_FG   0x1082   // #111111
-#define BOX_BLUE     0x0C3F   // #0A84FF  Bluetooth / searching
-#define BOX_RED      0xF9C6   // #FF3B30  error
-#define BOX_GREEN    0x1DCA   // #1DB954  on / connected (Spotify green, owner 2026-12-04)
+// Figma "the box" device screens (owner, 2026-12-05: "same as figma"): the app's fonts (Space Grotesk Bold,
+// Geist Mono) rendered anti-aliased from src/box_fonts.h, and Figma's colours.
+#define BOX_NIGHT_BG  0x0861   // #0E0E0C
+#define BOX_NIGHT_FG  0xFFFF   // white
+#define BOX_NIGHT_SUB 0x8C4F   // #8C897F  the grey mono line
+#define BOX_DAY_BG    0xFFFF   // white
+#define BOX_DAY_FG    0x1082   // #111111
+#define BOX_DAY_SUB   0x6B4D   // #6B6B6B
+#define BOX_BLUE      0x0C3F   // #0A84FF  Bluetooth / searching
+#define BOX_RED       0xF9C6   // #FF3B30  error
+#define BOX_GREEN     0x3EF0   // #3DDC84  connected (Figma; the app's night green)
 
 static bool screenDay = false;  // false = night (default)
 
@@ -1753,7 +1758,7 @@ static BoardScreen boardScreen = BOARD_SCREEN_NONE;  // the board screen last dr
 
 static inline uint16_t boxBg() { return screenDay ? BOX_DAY_BG : BOX_NIGHT_BG; }
 static inline uint16_t boxFg() { return screenDay ? BOX_DAY_FG : BOX_NIGHT_FG; }
-static inline uint16_t boxLogo() { return screenDay ? 0x0000 : 0xFFFF; }  // pure black / pure white
+static inline uint16_t boxSub() { return screenDay ? BOX_DAY_SUB : BOX_NIGHT_SUB; }
 
 static void loadScreenTheme() {
     Preferences prefs;
@@ -1763,26 +1768,62 @@ static void loadScreenTheme() {
     }
 }
 
-// Built-in 5x7 font: each glyph is 6 * size px wide including its 1-column gap. `tracking` adds px between
-// letters. Returns the drawn width.
-static int16_t boxTextWidth(const char* text, uint8_t size, uint8_t tracking) {
-    const int16_t n = (int16_t)strlen(text);
-    if (n == 0) return 0;
-    return n * 6 * size - size + (n - 1) * tracking;
+static const BoxGlyph* boxGlyph(const BoxFont& f, char c) {
+    uint8_t code = (uint8_t)c;
+    if (code < f.first || code > f.last) code = '?';
+    return &f.glyphs[code - f.first];
 }
 
-static void boxText(const char* text, int16_t x, int16_t y, uint8_t size, uint8_t tracking, uint16_t color) {
-    gfx->setTextSize(size);
-    gfx->setTextColor(color);
+// Width of `text` in px (advances are in quarter pixels).
+static int16_t boxTextWidth(const BoxFont& f, const char* text) {
+    int32_t q = 0;
+    for (const char* c = text; *c; c++) q += boxGlyph(f, *c)->advQ;
+    return (int16_t)((q + 2) / 4);
+}
+
+static inline uint16_t box565Blend(uint16_t bg, uint16_t fg, uint8_t a /* 0..15 */) {
+    const int32_t br = bg >> 11, bgG = (bg >> 5) & 0x3F, bb = bg & 0x1F;
+    const int32_t fr = fg >> 11, fgG = (fg >> 5) & 0x3F, fb = fg & 0x1F;
+    const int32_t r = br + (fr - br) * a / 15, g = bgG + (fgG - bgG) * a / 15, b = bb + (fb - bb) * a / 15;
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
+// One line of text, its box's top edge at `top` (as Figma places it), left edge at `x`. The whole line is
+// composed into one buffer over the solid background `bg` and sent in one write, so it never flickers and
+// overlapping glyph boxes can't erase each other.
+static void boxDrawText(const BoxFont& f, const char* text, int16_t x, int16_t top, uint16_t fg, uint16_t bg) {
+    const int16_t w = boxTextWidth(f, text) + 4;  // + a little for glyphs that overhang their advance
+    const int16_t h = f.ascent + f.descent;
+    if (w <= 4 || h <= 0) return;
+    uint8_t* cov = (uint8_t*)calloc((size_t)w * h, 1);
+    uint16_t* px = (uint16_t*)malloc((size_t)w * h * 2);
+    if (!cov || !px) { free(cov); free(px); return; }
+    int32_t penQ = 0;
     for (const char* c = text; *c; c++) {
-        gfx->setCursor(x, y);
-        gfx->print(*c);
-        x += 6 * size + tracking;
+        const BoxGlyph* g = boxGlyph(f, *c);
+        const int16_t gx = (int16_t)((penQ + 2) / 4) + g->x;
+        const int16_t gy = f.ascent + g->y;
+        for (int16_t yy = 0; yy < g->h; yy++) {
+            for (int16_t xx = 0; xx < g->w; xx++) {
+                const int16_t X = gx + xx, Y = gy + yy;
+                if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
+                const uint32_t i = (uint32_t)yy * g->w + xx;
+                const uint8_t byte = pgm_read_byte(&f.bits[g->offset + i / 2]);
+                const uint8_t a = (i & 1) ? (byte & 0x0F) : (byte >> 4);
+                uint8_t& dst = cov[Y * w + X];
+                if (a > dst) dst = a;
+            }
+        }
+        penQ += g->advQ;
     }
+    for (int32_t i = 0; i < (int32_t)w * h; i++) px[i] = box565Blend(bg, fg, cov[i]);
+    gfx->draw16bitRGBBitmap(x, top, px, w, h);
+    free(cov);
+    free(px);
 }
 
-static void boxTextCentred(const char* text, int16_t y, uint8_t size, uint8_t tracking, uint16_t color) {
-    boxText(text, (DISPLAY_WIDTH - boxTextWidth(text, size, tracking)) / 2, y, size, tracking, color);
+static void boxTextCentred(const BoxFont& f, const char* text, int16_t top, uint16_t fg) {
+    boxDrawText(f, text, (DISPLAY_WIDTH - boxTextWidth(f, text)) / 2, top, fg, boxBg());
 }
 
 // Hollow square of side `side` and stroke `stroke`, hard corners.
@@ -1793,112 +1834,84 @@ static void boxOutline(int16_t x, int16_t y, int16_t side, int16_t stroke, uint1
     gfx->fillRect(x + side - stroke, y, stroke, side, color);
 }
 
-// The logo mark's small inner square for a mark of side `side` at (x, y): its top-left and side.
+// The logo mark (Figma, same as the app's): a hollow square, ~9 % stroke, and a small square (~24 %) low and
+// to the right inside it. Its top-left and side for a mark of side `side` at (x, y).
+static inline int16_t boxLogoStroke(int16_t side) { return (side * 9 + 50) / 100; }
 static void boxLogoInner(int16_t x, int16_t y, int16_t side, int16_t* ix, int16_t* iy, int16_t* is) {
-    *is = side / 4;
-    *ix = x + (side - *is) / 2;
-    *iy = y + (side - *is) / 2;
+    *is = (side * 24 + 50) / 100;
+    const int16_t at = (side * 545 + 500) / 1000;
+    *ix = x + at;
+    *iy = y + at;
 }
 
-// The logo mark, top-left at (x, y). The inner square is `innerColor` (owner, 2026-12-04: blue while
-// searching, green once connected; the logo colour on the boot screen, where it sweeps a rainbow).
-static void boxLogoMark(int16_t x, int16_t y, int16_t side, uint16_t innerColor) {
-    const int16_t stroke = side >= 56 ? 6 : 4;
+// The inner square is `innerColor`: blue while searching, green once connected, the ink colour at boot.
+static void boxLogoMark(int16_t x, int16_t y, int16_t side, uint16_t ink, uint16_t innerColor) {
     int16_t ix, iy, is;
     boxLogoInner(x, y, side, &ix, &iy, &is);
-    boxOutline(x, y, side, stroke, boxLogo());
+    boxOutline(x, y, side, boxLogoStroke(side), ink);
     gfx->fillRect(ix, iy, is, is, innerColor);
 }
 
-// Status line in spaced capitals with a coloured square marker in front, centred.
-static void boxStatus(const char* caps, int16_t y, uint16_t marker) {
-    const uint8_t size = 2, tracking = 2;
-    const int16_t m = 10, gap = 8;  // marker side, marker-to-text gap
-    const int16_t w = m + gap + boxTextWidth(caps, size, tracking);
-    const int16_t x = (DISPLAY_WIDTH - w) / 2;
-    gfx->fillRect(x, y + (7 * size - m) / 2, m, m, marker);
-    boxText(caps, x + m + gap, y, size, tracking, boxFg());
-}
+// Figma frames 2, 3 and 5 at 240 x 240: a 42 px mark at y 61, the title's box at y 125, the grey mono line's
+// at y 160, all centred.
+#define STATUS_MARK_SIDE 42
+#define STATUS_MARK_Y    61
+#define STATUS_TITLE_Y   125
+#define STATUS_SUB_Y     160
 
-// Logo (or a red "!" box when `error`), a title and a status line, stacked and centred.
-static void boxStatusScreen(const char* title, const char* caps, uint16_t marker, bool error) {
+// Logo (or the red "!" square when `error`), a title and a grey mono line ('\x7F' = the middle dot).
+static void boxStatusScreen(const char* title, const char* sub, uint16_t inner, bool error) {
     panelShowsImage = false;
     fillScreenResynced(boxBg());
-    const int16_t side = 44, titleSize = 3, gap1 = 22, gap2 = 18;
-    const int16_t total = side + gap1 + 8 * titleSize + gap2 + 14;
-    const int16_t top = (DISPLAY_HEIGHT - total) / 2;
-    const int16_t lx = (DISPLAY_WIDTH - side) / 2;
     if (error) {
-        boxOutline(lx, top, side, 4, BOX_RED);
-        gfx->fillRect(lx + side / 2 - 2, top + 10, 4, 15, BOX_RED);  // "!" bar
-        gfx->fillRect(lx + side / 2 - 2, top + 29, 4, 4, BOX_RED);   // "!" dot
+        const int16_t side = 44, x = (DISPLAY_WIDTH - side) / 2, y = STATUS_MARK_Y - 1;
+        boxOutline(x, y, side, 4, BOX_RED);
+        gfx->fillRect(x + side / 2 - 2, y + 10, 4, 16, BOX_RED);  // "!" bar
+        gfx->fillRect(x + side / 2 - 2, y + 30, 4, 4, BOX_RED);   // "!" dot
     } else {
-        boxLogoMark(lx, top, side, marker);  // inner square in the status colour
+        boxLogoMark((DISPLAY_WIDTH - STATUS_MARK_SIDE) / 2, STATUS_MARK_Y, STATUS_MARK_SIDE, boxFg(), inner);
     }
-    const int16_t ty = top + side + gap1;
-    boxTextCentred(title, ty, titleSize, 0, boxFg());
-    boxStatus(caps, ty + 8 * titleSize + gap2, marker);
+    boxTextCentred(BoxFontTitle, title, STATUS_TITLE_Y, boxFg());
+    boxTextCentred(BoxFontMono, sub, STATUS_SUB_Y, boxSub());
 }
 
-// Power-on: the logo and the wordmark.
-#define BOOT_LOGO_SIDE 64
-static int16_t bootLogoTop() {
-    const int16_t gap = 22, textSize = 3;
-    const int16_t total = BOOT_LOGO_SIDE + gap + 7 * textSize;
-    return (DISPLAY_HEIGHT - total) / 2;
-}
+// Power-on (Figma frame 1): a 54 px mark at y 76 and "the box" at y 145.
+#define BOOT_LOGO_SIDE 54
+#define BOOT_LOGO_Y    76
+#define BOOT_WORD_Y    145
 
 void showBootScreen() {
     panelShowsImage = false;
     boardScreen = BOARD_SCREEN_BOOT;
     fillScreenResynced(boxBg());
-    const int16_t top = bootLogoTop();
-    boxLogoMark((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, top, BOOT_LOGO_SIDE, boxLogo());
-    boxTextCentred("the box", top + BOOT_LOGO_SIDE + 22, 3, 0, boxLogo());
-}
-
-// Boot screen only: repaint just the logo's inner square (16x16), for the power-on rainbow.
-static void bootLogoInnerFill(uint16_t color) {
-    int16_t ix, iy, is;
-    boxLogoInner((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, bootLogoTop(), BOOT_LOGO_SIDE, &ix, &iy, &is);
-    gfx->fillRect(ix, iy, is, is, color);
+    boxLogoMark((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, BOOT_LOGO_Y, BOOT_LOGO_SIDE, boxFg(), boxFg());
+    boxTextCentred(BoxFontWordmark, "the box", BOOT_WORD_Y, boxFg());
 }
 
 // Boot screen only: the logo's outline, its inner square and "the box" redrawn in one colour, over the
-// same pixels (no clear, so no flicker).
+// same pixels (no clear, so no flicker). For the power-on rainbow.
 static void bootScreenTint(uint16_t color) {
-    const int16_t top = bootLogoTop();
-    boxOutline((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, top, BOOT_LOGO_SIDE, BOOT_LOGO_SIDE >= 56 ? 6 : 4, color);
-    bootLogoInnerFill(color);
-    boxTextCentred("the box", top + BOOT_LOGO_SIDE + 22, 3, 0, color);
+    boxLogoMark((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, BOOT_LOGO_Y, BOOT_LOGO_SIDE, color, color);
+    boxTextCentred(BoxFontWordmark, "the box", BOOT_WORD_Y, color);
 }
 
-// Searching flash (owner, 2026-12-04: "for bluetooth searching should flash blue everything"): the status
-// LED and the waiting screen's two blue squares (the logo's inner square and the SEARCHING marker) go on
-// and off together, half a period each.
+// Searching flash (owner, 2026-12-04): the status LED and the waiting screen's logo square go on and off
+// together, half a period each.
 #define SEARCH_FLASH_MS 1000
-static unsigned long searchFlashStart = 0;  // set when the waiting screen is drawn: its squares start "on"
-static int8_t searchFlashShown = -1;        // what the squares show now: 1 blue, 0 background, -1 unknown
+static unsigned long searchFlashStart = 0;  // set when the waiting screen is drawn: its square starts "on"
+static int8_t searchFlashShown = -1;        // what the square shows now: 1 blue, 0 background, -1 unknown
 static bool searchFlashOn(unsigned long now) {
     return ((now - searchFlashStart) % SEARCH_FLASH_MS) < SEARCH_FLASH_MS / 2;
 }
 
-// Same layout as boxStatusScreen(): repaint only the logo's inner square and the status marker.
+// Same layout as boxStatusScreen(): repaint only the logo's inner square.
 static void waitingScreenSquares(uint16_t color) {
-    const int16_t side = 44, titleSize = 3, gap1 = 22, gap2 = 18;
-    const int16_t total = side + gap1 + 8 * titleSize + gap2 + 14;
-    const int16_t top = (DISPLAY_HEIGHT - total) / 2;
     int16_t ix, iy, is;
-    boxLogoInner((DISPLAY_WIDTH - side) / 2, top, side, &ix, &iy, &is);
+    boxLogoInner((DISPLAY_WIDTH - STATUS_MARK_SIDE) / 2, STATUS_MARK_Y, STATUS_MARK_SIDE, &ix, &iy, &is);
     gfx->fillRect(ix, iy, is, is, color);
-    const uint8_t size = 2, tracking = 2;
-    const int16_t m = 10, gap = 8;
-    const int16_t w = m + gap + boxTextWidth("SEARCHING", size, tracking);
-    const int16_t sy = top + side + gap1 + 8 * titleSize + gap2;
-    gfx->fillRect((DISPLAY_WIDTH - w) / 2, sy + (7 * size - m) / 2, m, m, color);
 }
 
-// Called from loop(): flashes the squares while the waiting screen is up (only on a change of phase).
+// Called from loop(): flashes the square while the waiting screen is up (only on a change of phase).
 static void waitingScreenFlashStep() {
     if (boardScreen != BOARD_SCREEN_WAITING || panelShowsImage) { searchFlashShown = -1; return; }
     const bool on = searchFlashOn(millis());
@@ -1907,25 +1920,25 @@ static void waitingScreenFlashStep() {
     waitingScreenSquares(on ? BOX_BLUE : boxBg());
 }
 
-// Not connected: waiting for the phone.
+// Not connected: waiting for the phone (Figma frame 2).
 void showWaitingScreen() {
     boardScreen = BOARD_SCREEN_WAITING;
-    boxStatusScreen("open the app", "SEARCHING", BOX_BLUE, false);
-    // Both squares were just drawn blue: the flash (and the LED's, which reads the same clock) starts "on".
+    boxStatusScreen("open the app", "BLUETOOTH \x7F SEARCHING", BOX_BLUE, false);
+    // The square was just drawn blue: the flash (and the LED's, which reads the same clock) starts "on".
     searchFlashStart = millis();
     searchFlashShown = 1;
 }
 
-// Connected, nothing played yet.
+// Connected, nothing played yet (Figma frame 3).
 void showReadyScreen() {
     boardScreen = BOARD_SCREEN_READY;
-    boxStatusScreen("play music", "CONNECTED", BOX_GREEN, false);
+    boxStatusScreen("play something", "CONNECTED \x7F ON SPOTIFY", BOX_GREEN, false);
 }
 
-// Fatal: no usable SD card (setup() halts after this).
+// Fatal: no usable SD card (Figma frame 5; setup() halts after this).
 void showNoCardScreen() {
     boardScreen = BOARD_SCREEN_NONE;
-    boxStatusScreen("no sd card", "INSERT CARD", BOX_RED, true);
+    boxStatusScreen("no memory card", "INSERT CARD \x7F RESTART", BOX_RED, true);
 }
 
 static void redrawBoardScreen() {
@@ -2930,7 +2943,7 @@ static void ledSearching(unsigned long now) {
 }
 
 // Power-on (setup(), before loop() runs): one rainbow on the status LED and the boot logo's inner square,
-// in step, over BOOT_RAINBOW_MS. Only the 16x16 square is redrawn each step. BLE is already advertising.
+// in step, over BOOT_RAINBOW_MS. Each step redraws the logo and the wordmark in place. BLE is already advertising.
 static void bootRainbow() {
   const unsigned long start = millis();
   for (;;) {

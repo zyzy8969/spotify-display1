@@ -1,9 +1,16 @@
 # Dev handoff — iOS BLE / background work
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 ## What was committed
 
+- **2026-12-05, `feat/redesign` (NOT committed yet, app only, awaiting CI and device test):** app intro from Figma
+  "0 · Intro". Every launch shows ~1.6 s of the box's logo with a rainbow inner square (`LaunchIntro`). While the
+  box isn't connected the cover spot shows the box's own waiting screen ("open the app", square flashing blue,
+  `BoxScreenMirror`), with blue rings going out (`PulseRings`) and the title "Looking for your box"; connected
+  with nothing playing shows its "play something" screen and "Found your box!". While nothing plays an "Open
+  Spotify" button takes the controls' place, and Play opens Spotify when Spotify answers 404 (no device). The old
+  `LookingBanner` and dashed `EmptyCover` are gone. No BLE change.
 - **2026-12-04, `feat/l2cap` (BLE 1.32, awaiting CI and device test):** the app sends its clock on every
   connect (Cache characteristic, magic `0xCAC4E1F0`, Unix seconds + UTC offset); the board sets its time and
   TZ in `loop()`, so SD files stop being dated 1980 (owner). Old firmware ignores it. Script: checklist
@@ -16,7 +23,7 @@ Last updated: 2026-12-04
   App: `KeychainAnimation.side` is per GIF (old saved 120 px GIFs still work), 240 GIFs only to `anim240` boards,
   saved 240 video GIFs keep only the delta JPEGs (`KeychainAnimation(deltaPayload:)` rebuilds the frames).
   Covers' JPEG quality 0.88 → 0.95 (owner: ".90 or .95"). Script: checklist "Full-size GIFs + JPEG quality".
-- **2026-12-04, `feat/l2cap` (BLE 1.30, L2CAP Phase 2, awaiting CI and device test):** images over an L2CAP
+- **2026-12-04, `feat/l2cap` (BLE 1.30, L2CAP Phase 2, device-confirmed by the owner: transfers at 60 KB/s and up):** images over an L2CAP
   channel. Board: `CAPS:l2cap:129`, server on PSM 0x0081 (SDU 5000), records `[kind][len u16][bytes]` put back
   together on the host task and fed to `imageWrite()` (the old ffe3 callback body, shared with GATT); a bad
   record sends `L2CAP:error`. App: `L2CAPLink` (streams), `BLEManager.sendOverL2CAP` (whole records only; a skip

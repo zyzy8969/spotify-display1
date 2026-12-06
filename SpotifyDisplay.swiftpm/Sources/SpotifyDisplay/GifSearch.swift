@@ -276,7 +276,7 @@ struct GifThumb: View {
                     theme.artSurface
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 3))
             .contentShape(Rectangle())
             .task(id: url) {
                 let key = (url.absoluteString + (reduceMotion ? "|still" : "")) as NSString

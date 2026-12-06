@@ -14,6 +14,9 @@ struct ContentView: View {
     @AppStorage(ThemeID.storageKey) private var themeRaw = ThemeID.fallback.rawValue
     /// Night switch per theme (Settings > Theme). Keys and defaults match `ThemeID.darkKey/defaultDark`.
     @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
+    /// The launch intro (Figma "00a Launch") is up. Every launch.
+    @State private var showIntro = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let id = ThemeID.from(themeRaw)
@@ -22,8 +25,19 @@ struct ContentView: View {
             theme.background
                 .ignoresSafeArea()
             screen
+            if showIntro {
+                LaunchIntro()
+                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 1.06)))
+                    .zIndex(1)
+            }
         }
         .environment(\.theme, theme)
+        .task {
+            // About 1.6 s, like a short version of the box's power-on rainbow; the app keeps looking for
+            // the box underneath the whole time, so this costs no connection time.
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.5)) { showIntro = false }
+        }
         .sheet(item: $panel) { panel in
             sheetContent(panel)
                 .environment(\.theme, theme)

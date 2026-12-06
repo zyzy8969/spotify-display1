@@ -13,7 +13,7 @@ struct LifetimeStatsView: View {
         let s = bleManager.lifetime
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                StatsSubpageHeader(backTitle: "Box", title: theme.id.text(.stats)) { dismiss() }
+                StatsSubpageHeader(backTitle: "Settings", title: theme.id.text(.stats)) { dismiss() }
                 StatsTileRow(items: [
                     StatsTileItem(value: s.averageCachedMs.map(StatsFormat.seconds) ?? StatsFormat.none,
                                   caption: "Avg saved"),

@@ -66,14 +66,10 @@ struct SheetHeader: View {
     @Environment(\.tabPage) private var tabPage
 
     var body: some View {
-        if tabPage != nil {
-            // A tab of its own (Library, Your box): big title, nothing to close.
-            Text(title)
-                .themeText(.heading)
-                .foregroundStyle(theme.ink)
-                .accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 12)
+        if let tabPage {
+            // A page opened from Now's header (Library, Settings): "‹ Now" and a big title (Figma).
+            StatsSubpageHeader(backTitle: "Now", title: title, onClose: tabPage)
+                .padding(.top, 4)
         } else {
             sheetBar
         }
@@ -378,20 +374,10 @@ struct PrimaryButtonBackground: View {
 
 // MARK: - Tabs
 
-/// The three tabs (Figma "the box"): Now playing, Library (photos and GIFs), Your box (settings).
+/// Now and the two pages its header opens (Figma, 2026-12-05: no bottom bar).
 enum AppTab: String, CaseIterable, Identifiable {
     case now, library, box
     var id: String { rawValue }
-    var title: String {
-        switch self { case .now: return "Now"; case .library: return "Library"; case .box: return "Box" }
-    }
-    var symbol: String {
-        switch self {
-        case .now: return "square.inset.filled"
-        case .library: return "square.grid.2x2.fill"
-        case .box: return "sun.max"
-        }
-    }
 }
 
 /// Set on a page shown as a tab: it closes by going back to Now instead of dismissing a sheet.
@@ -403,43 +389,6 @@ extension EnvironmentValues {
     var tabPage: (() -> Void)? {
         get { self[TabPageKey.self] }
         set { self[TabPageKey.self] = newValue }
-    }
-}
-
-/// Bottom bar: three square icons over labels, a hairline above. The chosen tab is full ink.
-struct AppTabBar: View {
-    @Binding var tab: AppTab
-    @Environment(\.theme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(theme.rule).frame(height: 1)
-            HStack(spacing: 0) {
-                ForEach(AppTab.allCases) { item in
-                    let on = item == tab
-                    Button {
-                        guard !on else { return }
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { tab = item }
-                    } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: item.symbol)
-                                .font(.system(size: 19, weight: on ? .semibold : .regular))
-                            Text(item.title)
-                                .themeText(.footnote)
-                        }
-                        .foregroundStyle(on ? theme.ink : theme.inkFaint)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ThemedPressStyle())
-                    .accessibilityLabel(item.title)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .padding(.top, 6)
-        }
-        .background(theme.background.ignoresSafeArea(edges: .bottom))
     }
 }
 

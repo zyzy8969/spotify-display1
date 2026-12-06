@@ -10,9 +10,13 @@ Additive, no reply.
   `F1 E1 C4 CA`) + theme (u8: `0x00` = night, `0x01` = day) + 15 bytes padding (zeros). Other theme values are ignored.
   Example, day: `F1 E1 C4 CA 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00`.
 - Night: background `#0E0E0C`, white text. Day: background `#FFFFFF`, text `#111111`. Only the board's own
-  screens (boot, "open the app" / SEARCHING, "play music" / CONNECTED, no SD card) change; covers and GIFs never do.
-  Firmware look only (no wire change, 2026-12-04): the logo's small inner square is blue `#0A84FF` on SEARCHING and
-  Spotify green `#1DB954` on CONNECTED (status LED too); at power-on the logo, its inner square and "the box" sweep one slow rainbow (3 s) in step with the status LED.
+  screens (boot, "open the app", "play something", "no memory card") change; covers and GIFs never do.
+  Firmware look only (no wire change): since 2026-12-05 the screens follow the Figma frames, in the app's fonts
+  (Space Grotesk Bold, Geist Mono, from `src/box_fonts.h`, made by `tools/gen_box_fonts.py`), with grey mono lines
+  (`#8C897F` night, `#6B6B6B` day) "BLUETOOTH · SEARCHING", "CONNECTED · ON SPOTIFY", "INSERT CARD · RESTART". The
+  logo's small inner square (low right, as in the app) is blue `#0A84FF` while searching (flashing with the status
+  LED) and green `#3DDC84` when connected (the status LED stays Spotify green `#1DB954`); at power-on the logo and
+  "the box" sweep one slow rainbow (3 s) in step with the status LED.
 - The board keeps the theme in NVS (survives power-off), default night, and redraws the board screen at once if
   one is up (never over a cover or a GIF).
 - **`CAPS:daynight`** on Message, in the stats reply right after `CAPS:l2cap:<psm>`: send the write only after it.

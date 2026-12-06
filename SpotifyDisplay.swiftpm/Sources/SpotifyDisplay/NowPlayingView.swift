@@ -108,8 +108,6 @@ struct NowPlayingScreen: View {
     @AppStorage(NerdMode.layoutKey) private var nerdMode = false
     /// Settings > Nerd mode: shows the terminal icon. Off = no icon and the normal layout.
     @AppStorage(NerdMode.enabledKey) private var nerdEnabled = false
-    /// Night switch per theme (same keys as Settings > Theme and ContentView).
-    @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
     /// Nerd mode as laid out right now. Follows `nerdOn` through `applyMode`.
     @State private var layoutNerd = NerdMode.isOn
     /// Reduce Motion crossfade: the player dips to the background and comes back.
@@ -125,6 +123,8 @@ struct NowPlayingScreen: View {
     @State private var showPhotos = false
     /// Which tab shows (Figma: Now / Library / Box).
     @State private var tab: AppTab = .now
+    /// When the running send started moving bytes, for the live KB/s on the status line.
+    @State private var transferStartedAt: Date?
     /// What the keychain shows right now, decoded once per change instead of on every render.
     @State private var shownImage: UIImage?
     /// A fresh send's new cover, held back until the board confirms it. The firmware draws a new
@@ -169,34 +169,49 @@ struct NowPlayingScreen: View {
     @AppStorage(TransitionPrefs.storageKey) private var disabledTransitionsRaw = ""
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                nowPage
-                    .opacity(tab == .now ? 1 : 0)
-                    .allowsHitTesting(tab == .now)
-                    .accessibilityHidden(tab != .now)
-                if tab == .library {
-                    libraryPage.transition(.opacity.combined(with: .offset(y: 8)))
-                }
-                if tab == .box {
-                    SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
-                        .transition(.opacity.combined(with: .offset(y: 8)))
-                }
+        // No bottom bar (Figma, owner 2026-12-05): Library and Settings open from the header's squares
+        // and slide in over Now; their "‹ Now" goes back.
+        ZStack {
+            nowPage
+                .opacity(tab == .now ? 1 : 0)
+                .allowsHitTesting(tab == .now)
+                .accessibilityHidden(tab != .now)
+            if tab == .library {
+                libraryPage
+                    .background(theme.background.ignoresSafeArea())
+                    .transition(pageTransition)
             }
-            .environment(\.tabPage, tab == .now ? nil : { tab = .now })
-            AppTabBar(tab: $tab)
+            if tab == .box {
+                SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
+                    .background(theme.background.ignoresSafeArea())
+                    .transition(pageTransition)
+            }
+        }
+        .environment(\.tabPage, tab == .now ? nil : { go(.now) })
+        .onChange(of: bleManager.isTransferring) { sending in
+            transferStartedAt = sending ? Date() : nil
+        }
+    }
+
+    private var pageTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity)
+    }
+
+    private func go(_ page: AppTab) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.9)) {
+            tab = page
         }
     }
 
     private var libraryPage: some View {
         PhotoLibraryView(
-            onPicked: { item in tab = .now; showPhoto(item) },
+            onPicked: { item in go(.now); showPhoto(item) },
             onChoose: { jpeg in
                 PhotoLibrary.shared.add(jpeg)
-                tab = .now
+                go(.now)
                 sendPhoto(jpeg)
             },
-            onGIF: { choice in tab = .now; sendGIF(choice) }
+            onGIF: { choice in go(.now); sendGIF(choice) }
         )
     }
 
@@ -330,16 +345,6 @@ struct NowPlayingScreen: View {
 
     // MARK: Mode switch
 
-    private var isDarkTheme: Bool {
-        boxDark
-    }
-
-    private func toggleDark() {
-        ThemeFade.perform {
-            boxDark.toggle()
-        }
-    }
-
     /// The nerd layout shows only while the feature is on in Settings and the icon is toggled on.
     private var nerdOn: Bool { nerdEnabled && nerdMode }
 
@@ -442,19 +447,15 @@ struct NowPlayingScreen: View {
         StatusHeader(
             spotifyOn: spotifyManager.isAuthenticated,
             displayOn: bleManager.isConnected,
-            onPhotos: nil,
             extras: HeaderExtras(
                 nerdEnabled: nerdEnabled,
                 nerdMode: nerdMode,
-                onToggleNerdMode: { nerdMode.toggle() },
-                isDark: isDarkTheme,
-                onToggleDark: toggleDark,
-                onTransitions: { onOpen(.transitions) }
+                onToggleNerdMode: { nerdMode.toggle() }
             ),
-            sending: bleManager.isTransferring,
-            // Library and Your box are tabs now (Figma), so the header drops the photo and gear icons.
-            showsSettings: false,
-            onOpen: { panel in if panel == .settings { tab = .box } else { onOpen(panel) } }
+            problem: bleManager.isConnected && stripFailed,
+            onLibrary: { go(.library) },
+            // Transitions and brightness live in Settings (owner, 2026-12-05).
+            onOpen: { panel in if panel == .settings { go(.box) } else { onOpen(panel) } }
         )
     }
 
@@ -661,20 +662,10 @@ struct NowPlayingScreen: View {
         let artSlot = theme.housing == nil ? bigSide : (bigSide * KeychainMetrics.slotShare).rounded(.down)
         let column = theme.housing == nil ? bigSide : KeychainMetrics.caseWidth(for: artSlot)
         let nerdLowerMax: CGFloat? = nerd ? (scrolls ? nil : CGFloat.infinity) : 0
-        let banner = !nerd && !bleManager.isConnected
         let row = nerd
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
             : AnyLayout(VStackLayout(alignment: .center, spacing: 0))
         return VStack(spacing: 0) {
-            LookingBanner()
-                .frame(width: column)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 8)
-                .opacity(banner ? 1 : 0)
-                .frame(height: banner ? nil : 0, alignment: .top)
-                .clipped()
-                .accessibilityHidden(!banner)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: banner)
             Spacer(minLength: nerd ? 2 : ArtMetrics.topGap(for: size))
                 .frame(maxHeight: nerd ? 2 : CGFloat.infinity)
             row {
@@ -719,7 +710,8 @@ struct NowPlayingScreen: View {
     private func trackBlock(column: CGFloat, nerdSide: CGFloat) -> some View {
         let nerd = layoutNerd
         let textScale = nerd ? ArtMetrics.compactTextScale : 1
-        let hideWords = !nerd && coverIsEmpty
+        // Nothing playing: "Open Spotify" takes the controls' place (owner, 2026-12-05).
+        let openSpotify = !nerd && coverIsEmpty
         let hidePlayer = !nerd && bleManager.photoHold
         return VStack(alignment: .leading, spacing: 0) {
             NowStatusLine(text: statusLine.text, color: statusLine.color, trailing: statusLine.trailing)
@@ -738,10 +730,6 @@ struct NowPlayingScreen: View {
             }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, nerd ? 0 : 8)
-                .opacity(hideWords ? 0 : 1)
-                .frame(height: hideWords ? 0 : nil, alignment: .top)
-                .clipped()
-                .accessibilityHidden(hideWords)
             // While a photo or GIF is up these keep their space (only fade), so nothing above moves.
             strip(nerd: false)
                 .padding(.top, 14)
@@ -752,11 +740,14 @@ struct NowPlayingScreen: View {
             ZStack {
                 PlaybackControls(spotifyManager: spotifyManager, compact: nerd)
                     .frame(maxWidth: .infinity, alignment: .center)
-                    .opacity(hidePlayer ? 0 : 1)
-                    .allowsHitTesting(!hidePlayer)
-                    .accessibilityHidden(hidePlayer)
+                    .opacity(hidePlayer || openSpotify ? 0 : 1)
+                    .allowsHitTesting(!hidePlayer && !openSpotify)
+                    .accessibilityHidden(hidePlayer || openSpotify)
                 if hidePlayer {
                     backToMusicButton
+                        .transition(.opacity)
+                } else if openSpotify {
+                    OpenSpotifyButton()
                         .transition(.opacity)
                 }
             }
@@ -765,7 +756,7 @@ struct NowPlayingScreen: View {
         .frame(width: nerd ? nil : column)
         .frame(maxWidth: nerd ? CGFloat.infinity : nil, minHeight: nerd ? nerdSide : nil, alignment: .topLeading)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: hidePlayer)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: hideWords)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: openSpotify)
     }
 
     /// Normal mode under the controls: the transition and brightness chips (Figma), or "Back to the
@@ -900,20 +891,14 @@ struct NowPlayingScreen: View {
                 .rotationEffect(.degrees(layoutNerd ? 0 : theme.artTilt))
             }
         }
-        // Nothing playing (Figma): a dashed empty square where the box would be. The box stays in the
-        // tree underneath (hidden), so the mirrored transitions keep their view.
-        .opacity(showsEmptyCover ? 0 : 1)
-        .overlay(alignment: .bottom) {
-            if showsEmptyCover {
-                EmptyCover(
-                    side: housing == nil ? side : KeychainMetrics.caseWidth(for: side),
-                    title: theme.id.text(.nothingPlaying),
-                    subtitle: theme.id.text(.playSomething)
-                )
-                .transition(.opacity)
+        // Looking for the box: rings go out from it (Figma "00b").
+        .background(alignment: .center) {
+            if boxScreen == .searching && !layoutNerd {
+                PulseRings(side: housing == nil ? side : KeychainMetrics.caseWidth(for: side), color: Color(hex: 0x0A84FF))
+                    .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: showsEmptyCover)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: boxScreen)
         // Nerd mode: keep the peeking card clear of the track text beside the cover.
         .padding(.trailing, layoutNerd && back != nil ? PeekCard.peek(for: side) + 8 : 0)
         .contentShape(Rectangle())
@@ -981,6 +966,14 @@ struct NowPlayingScreen: View {
             // A GIF on the keychain plays here too, frame for frame (only while it is the front card).
             animation: shownIsPhoto ? bleManager.playingAnimation : nil
         )
+        // While the box shows its own screen (looking for the phone, or nothing played yet) the cover spot
+        // shows that screen too (Figma "0 · Intro"). The stage stays underneath, so transitions keep their view.
+        .overlay {
+            if let boxScreen {
+                BoxScreenMirror(kind: boxScreen, side: side)
+                    .transition(.opacity)
+            }
+        }
         // No text over the cover while a GIF sends (owner, 2026-12-03): the status line shows its progress.
         // Once it plays (Figma "GIF on cover"): a small tag top-left and a replay square bottom-right.
         .overlay(alignment: .topLeading) {
@@ -1032,23 +1025,35 @@ struct NowPlayingScreen: View {
         spotifyManager.currentTrack == nil && !bleManager.photoHold
     }
 
-    private var showsEmptyCover: Bool { coverIsEmpty && !layoutNerd }
+    /// The box's own screen, when it shows one instead of a picture: not connected = its waiting screen;
+    /// connected with nothing playing and no photo up = its "play something" screen.
+    private var boxScreen: BoxScreenKind? {
+        if !bleManager.isConnected { return .searching }
+        return coverIsEmpty ? .ready : nil
+    }
 
     /// The mono line under the cover (Figma): where the picture is and how long it took, or what is
     /// happening now in the box's light colour. Marker colour = status only.
     private var statusLine: (text: String, color: Color, trailing: String?) {
         if !bleManager.isConnected {
-            return ("Not connected", theme.inkFaint, nil)
+            return ("Looking for your box", Color(hex: 0x0A84FF), nil)
         }
         if stripFailed {
             return ("Couldn't send the cover", theme.destructive, nil)
         }
         let live = glowColor ?? theme.display
         if bleManager.isTransferring {
-            let pct = Int((min(1, max(0, bleManager.transferProgress)) * 100).rounded())
-            // Speed: no live KB/s is published while a send runs (only per finished send, in the log),
-            // so nothing is shown on the right rather than an old figure.
-            return ("\(bleManager.sendingAnimation ? "Sending GIF" : "Sending new cover") · \(pct)%", live, nil)
+            let progress = min(1, max(0, bleManager.transferProgress))
+            let pct = Int((progress * 100).rounded())
+            // Live speed: bytes handed over so far / time since the send started moving (re-read on every
+            // progress update). Nothing until there is a fair sample, rather than a wild first figure.
+            var speed: String?
+            if let start = transferStartedAt, bleManager.transferTotalBytes > 0 {
+                let seconds = Date().timeIntervalSince(start)
+                let kb = progress * Double(bleManager.transferTotalBytes) / 1024
+                if seconds > 0.15, kb > 2 { speed = "\(Int((kb / seconds).rounded())) KB/s" }
+            }
+            return ("\(bleManager.sendingAnimation ? "Sending GIF" : "Sending new cover") · \(pct)%", live, speed)
         }
         if bleManager.sendStage != .idle {
             return ("Checking your box…", live, nil)
@@ -1061,6 +1066,9 @@ struct NowPlayingScreen: View {
         }
         if let last = bleManager.transferLog.last, bleManager.lastTransferResult != nil {
             return ("On your box · " + String(format: "%.1f s", Double(last.totalMs) / 1000), theme.display, nil)
+        }
+        if coverIsEmpty {
+            return ("Found your box", theme.spotify, "Ready")
         }
         return ("Your box is ready", theme.display, nil)
     }
@@ -1106,11 +1114,13 @@ struct NowPlayingScreen: View {
     }
 
     private var trackTitle: String {
-        spotifyManager.currentTrack?.name ?? theme.id.text(.nothingPlaying)
+        if !bleManager.isConnected { return "Looking for your box" }
+        return spotifyManager.currentTrack?.name ?? "Found your box!"
     }
 
     private var trackSubtitle: String? {
-        guard let track = spotifyManager.currentTrack else { return theme.id.text(.playSomething) }
+        if !bleManager.isConnected { return "Keep it close and switched on." }
+        guard let track = spotifyManager.currentTrack else { return "Play something on Spotify." }
         let artists = track.artists.map(\.name).joined(separator: ", ")
         return artists.isEmpty ? nil : artists
     }
@@ -1365,179 +1375,149 @@ struct SessionSummary: View {
 
 /// The signed-in screen's extra header icon: nerd mode. (Transitions live in Settings.)
 struct HeaderExtras {
-    /// Settings > Nerd mode is on: the terminal icon shows.
+    /// Settings > Nerd mode is on: the Live square shows.
     let nerdEnabled: Bool
     let nerdMode: Bool
     let onToggleNerdMode: () -> Void
-    /// The current theme is in its night version.
-    let isDark: Bool
-    let onToggleDark: () -> Void
-    /// Opens the transitions; nil hides the icon.
-    var onTransitions: (() -> Void)? = nil
 }
 
-/// Dots on the left; icons on the right: [nerd mode, if on in Settings] [day/night] [photo] [settings].
+/// Figma top bar (owner, 2026-12-05): the logo on the left, square buttons on the right:
+/// [Live, if on in Settings] [Library] [Settings]. The logo's small square is the connection light
+/// (green connected, flashing blue while looking for the box, red when a send failed), and tapping the
+/// logo switches day / night. No status chip, no day / night button.
 struct StatusHeader: View {
     let spotifyOn: Bool
     let displayOn: Bool
-    /// Opens the Photos page (new photo or a saved one); nil hides the icon (signed-out screen).
-    var onPhotos: (() -> Void)? = nil
-    /// Nerd-mode icon; nil hides it (signed-out screen).
     var extras: HeaderExtras? = nil
-    /// A cover is on its way to the box (the chip says SENDING in blue).
-    var sending = false
-    /// The gear; off where Settings is a tab.
+    /// The last send failed: the logo square is red.
+    var problem = false
+    /// Opens the Library; nil hides its square (signed-out screen).
+    var onLibrary: (() -> Void)? = nil
     var showsSettings = true
     let onOpen: (Panel) -> Void
 
     @Environment(\.theme) private var theme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var gearSize: CGFloat = 22
-
-    private static let iconFont = Font.system(size: 18, weight: .regular)
+    @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
 
     var body: some View {
         HStack(spacing: 12) {
-            BrandMark()
-            StatusChip(spotifyOn: spotifyOn, displayOn: displayOn, sending: sending)
+            BrandMark(light: light, flashes: !displayOn && !problem, isDark: boxDark) {
+                ThemeFade.perform { boxDark.toggle() }
+            }
             Spacer(minLength: 4)
-            HStack(spacing: 0) {
-                if let extras {
-                    // Dev (nerd) mode sits left of day / night (owner, 2026-11-23).
-                    if extras.nerdEnabled {
-                        nerdButton(extras)
-                    }
-                    // Transitions sit left of day / night (owner, 2026-12-04).
-                    if let open = extras.onTransitions {
-                        transitionsButton(open)
-                    }
-                    darkButton(extras)
+            // 40 pt hit areas around 34 pt squares: 2 pt spacing draws the squares 8 pt apart.
+            HStack(spacing: 2) {
+                if let extras, extras.nerdEnabled {
+                    HeaderSquare(symbol: "waveform.path.ecg", label: "Live mode, live stats", selected: extras.nerdMode,
+                                 action: extras.onToggleNerdMode)
+                        .accessibilityValue(extras.nerdMode ? "On" : "Off")
                 }
-                if let onPhotos {
-                    // The Photos page: a new photo from the phone, or one shown before.
-                    Button(action: onPhotos) {
-                        Image(systemName: "photo.on.rectangle")
-                            .font(Self.iconFont)
-                            .foregroundStyle(theme.headerLink)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Photos")
-                    .accessibilityHint("Show a new or saved photo on the display")
+                if let onLibrary {
+                    HeaderSquare(symbol: "photo", label: "Library", action: onLibrary)
+                        .accessibilityHint("Photos, GIFs, QR codes and text for your box")
                 }
                 if showsSettings {
-                Button { onOpen(.settings) } label: {
-                    GlyphIcon(glyph: .gear, color: theme.headerLink, size: gearSize)
-                        .frame(width: max(44, gearSize + 12), height: max(44, gearSize + 12))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(ThemedPressStyle())
-                .accessibilityLabel(theme.id.text(.settings))
+                    HeaderSquare(symbol: "gearshape", label: theme.id.text(.settings)) { onOpen(.settings) }
                 }
             }
-            .padding(.trailing, -11)
+            .padding(.trailing, -3)
         }
         .padding(.top, 4)
     }
 
-    private func transitionsButton(_ open: @escaping () -> Void) -> some View {
-        Button(action: open) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 18, weight: .regular))
-                .foregroundStyle(theme.headerLink)
-                .frame(width: 40, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(ThemedPressStyle())
-        .accessibilityLabel("Transitions")
-        .accessibilityHint("Choose the transitions and their speed")
-    }
-
-    /// Day / night for the current theme (same switch as Settings > Theme).
-    private func darkButton(_ extras: HeaderExtras) -> some View {
-        let dark = extras.isDark
-        return Button {
-            extras.onToggleDark()
-        } label: {
-            Image(systemName: dark ? "moon.fill" : "sun.max")
-                .font(.system(size: 18, weight: dark ? .semibold : .regular))
-                .foregroundStyle(theme.headerLink)
-                // 40 pt wide: five header icons must still leave room for the two status dots.
-                .frame(width: 40, height: 44)
-                .contentShape(Rectangle())
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: dark)
-        }
-        .buttonStyle(ThemedPressStyle())
-        .accessibilityLabel("Night mode")
-        .accessibilityValue(dark ? "On" : "Off")
-    }
-
-    private func nerdButton(_ extras: HeaderExtras) -> some View {
-        let on = extras.nerdMode
-        return Button {
-            extras.onToggleNerdMode()
-        } label: {
-            // Both symbols stay in the tree and cross-fade with a little scale (iOS 16 has no symbol
-            // content transitions). The highlight disc is a second "on" cue besides the filled symbol.
-            let pop: CGFloat = reduceMotion ? 1 : 0.6
-            ZStack {
-                Circle()
-                    .fill(theme.rule)
-                    .frame(width: 36, height: 36)
-                    .scaleEffect(on ? 1 : (reduceMotion ? 1 : 0.5))
-                    .opacity(on ? 1 : 0)
-                Image(systemName: "terminal")
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(theme.headerLink)
-                    .scaleEffect(on ? pop : 1)
-                    .opacity(on ? 0 : 1)
-                Image(systemName: "terminal.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(theme.ink)
-                    .scaleEffect(on ? 1 : pop)
-                    .opacity(on ? 1 : 0)
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-            .animation(
-                reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.7),
-                value: on
-            )
-        }
-        .buttonStyle(ThemedPressStyle())
-        .accessibilityLabel("Nerd mode, live stats")
-        .accessibilityValue(on ? "On" : "Off")
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    /// At accessibility text sizes the dot names would crowd out the buttons; the dots keep
-    /// their spoken labels either way.
-    private var showsNames: Bool {
-        !dynamicTypeSize.isAccessibilitySize
+    private var light: Color {
+        if problem { return theme.destructive }
+        if !displayOn { return theme.display }
+        return theme.spotify
     }
 }
 
-/// "the box" wordmark: a hollow square (the box, no front light) and the name.
-struct BrandMark: View {
+/// One square header button (Figma: a flat square, the icon in ink). `selected` fills it with ink.
+struct HeaderSquare: View {
+    let symbol: String
+    let label: String
+    var selected = false
+    let action: () -> Void
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .headline) private var mark: CGFloat = 17
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(selected ? theme.background : theme.ink)
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 3).fill(selected ? theme.ink : theme.artSurface))
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selected)
+        }
+        .buttonStyle(ThemedPressStyle())
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// "the box" wordmark: a hollow square with a small square inside, and the name. The small square is the
+/// connection light (`light`, flashing when `flashes`). Tapping it switches day / night.
+struct BrandMark: View {
+    var light: Color? = nil
+    var flashes = false
+    var isDark = true
+    var onTap: (() -> Void)? = nil
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .headline) private var mark: CGFloat = 19
+
+    var body: some View {
+        if let onTap {
+            Button(action: onTap) { content.frame(minHeight: 44).contentShape(Rectangle()) }
+                .buttonStyle(ThemedPressStyle())
+                .accessibilityLabel("the box")
+                .accessibilityHint("Switches between day and night")
+                .accessibilityValue(isDark ? "Night" : "Day")
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("the box")
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: 8) {
             ZStack {
                 RoundedRectangle(cornerRadius: 3).stroke(theme.ink, lineWidth: 2)
-                RoundedRectangle(cornerRadius: 1).fill(theme.ink).frame(width: mark * 0.35, height: mark * 0.35)
+                inner
             }
             .frame(width: mark, height: mark)
             Text("the box")
                 .themeText(.sheetTitle)
                 .foregroundStyle(theme.ink)
                 .lineLimit(1)
+                .fixedSize()
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("the box")
+    }
+
+    @ViewBuilder
+    private var inner: some View {
+        let side = mark * 0.36
+        if flashes && !reduceMotion {
+            // Same 0.5 s on / off as the box's searching flash.
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                let on = Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
+                square(side).opacity(on ? 1 : 0.15)
+            }
+        } else {
+            square(side)
+        }
+    }
+
+    private func square(_ side: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 1)
+            .fill(light ?? theme.ink)
+            .frame(width: side, height: side)
+            .offset(x: side * 0.35, y: side * 0.35)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: light)
     }
 }
 
@@ -2160,23 +2140,41 @@ struct TrackInfo: View {
     private var words: some View {
         let textAlign: TextAlignment = leading ? .leading : .center
         let frameAlign: Alignment = leading ? .leading : .center
-        return VStack(alignment: leading ? .leading : .center, spacing: compact ? 2 : 5) {
+        let column = VStack(alignment: leading ? .leading : .center, spacing: compact ? 2 : 5) {
             Text(title)
                 .themeText(.trackTitle)
                 .foregroundStyle(theme.ink)
                 .multilineTextAlignment(textAlign)
-                // Compact (nerd mode) keeps the title to one line so the details below sit higher; the
-                // normal screen shows the whole name (owner, 2026-12-04).
-                .lineLimit(compact ? 1 : nil)
-                .fixedSize(horizontal: false, vertical: !compact)
+                // Normal screen (owner, 2026-12-05): up to two lines, then smaller until the whole name
+                // fits; nothing is cut. Compact (nerd mode) keeps one line so the details sit higher.
+                .lineLimit(compact ? 1 : 2)
+                .minimumScaleFactor(compact ? 1 : 0.5)
                 .frame(maxWidth: .infinity, alignment: frameAlign)
             if let subtitle {
                 Text(subtitle)
                     .themeText(.trackArtist)
                     .foregroundStyle(theme.inkSoft)
                     .multilineTextAlignment(textAlign)
-                    .lineLimit(compact ? 1 : 2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(compact ? 1 : 0.6)
                     .frame(maxWidth: .infinity, alignment: frameAlign)
+            }
+        }
+        return Group {
+            if compact {
+                column
+            } else {
+                // Always as tall as a two-line title and one artist line, so a short or long name never
+                // moves the bar and the controls under it (owner, 2026-12-05).
+                ZStack(alignment: leading ? .topLeading : .top) {
+                    VStack(spacing: 5) {
+                        Text("A\nA").themeText(.trackTitle).lineLimit(2)
+                        Text("A").themeText(.trackArtist).lineLimit(1)
+                    }
+                    .hidden()
+                    .accessibilityHidden(true)
+                    column
+                }
             }
         }
     }
@@ -2211,7 +2209,10 @@ struct PlaybackControls: View {
                     if spotifyManager.isPlaying {
                         await spotifyManager.pause()
                     } else {
-                        await spotifyManager.resume()
+                        // Nothing to resume, or Spotify isn't open anywhere (404): open it.
+                        var resumed = false
+                        if spotifyManager.currentTrack != nil { resumed = await spotifyManager.resume() }
+                        if !resumed { await MainActor.run { SpotifyApp.open() } }
                     }
                 }
             }
@@ -2304,7 +2305,8 @@ struct SideGlow: View {
         }
         .frame(width: side * 0.95, height: side * 0.8)
         .blur(radius: side * 0.09)
-        .opacity(color == nil && !rainbow ? 0 : (theme.colorScheme == .dark ? 0.35 : 0.22))
+        // A little stronger than before (owner, 2026-12-05: was 0.35 / 0.22), as in Figma.
+        .opacity(color == nil && !rainbow ? 0 : (theme.colorScheme == .dark ? 0.45 : 0.28))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: color)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: rainbow)
         .allowsHitTesting(false)

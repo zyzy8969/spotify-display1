@@ -167,7 +167,7 @@ extension Theme {
         t.backTint = Color(hex: 0xFFFFFF)
         t.control = Color(hex: 0xFFFFFF)
         t.controlStrong = Color(hex: 0xFFFFFF)
-        t.spotify = Color(hex: 0x34C759)        // green = on / connected
+        t.spotify = Color(hex: 0x3DDC84)        // green = on / connected (Figma, same as the box)
         t.display = Color(hex: 0x0A84FF)        // blue = Bluetooth / the box
         t.fresh = Color(hex: 0xFFFFFF)
         t.accent = Color(hex: 0xFFFFFF)
@@ -223,7 +223,7 @@ extension Theme {
         t.backTint = Color(hex: 0x111111)
         t.control = Color(hex: 0x111111)
         t.controlStrong = Color(hex: 0x111111)
-        t.spotify = Color(hex: 0x1F9E4A)
+        t.spotify = Color(hex: 0x1F9E57)
         t.display = Color(hex: 0x0A6CDB)        // 4.9:1
         t.fresh = Color(hex: 0x111111)
         t.accent = Color(hex: 0x111111)

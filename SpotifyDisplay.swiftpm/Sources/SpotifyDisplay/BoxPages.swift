@@ -22,7 +22,7 @@ struct BoxSubpage<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                StatsSubpageHeader(backTitle: "Box", title: title) { dismiss() }
+                StatsSubpageHeader(backTitle: "Settings", title: title) { dismiss() }
                 content()
             }
             .padding(.horizontal, theme.margin)
@@ -592,33 +592,47 @@ struct AdvancedPage: View {
 
 // MARK: - Saved on your box (Figma 13)
 
-/// Covers the box has shown, newest first, from the phone's own record (`ShownCovers`): the board
-/// reports only how many covers it keeps, not which.
+/// Covers, photos and GIFs (from the owner's videos) saved on the box's card, newest first, from the
+/// phone's own record (`ShownCovers`): the board reports only how many it keeps, not which.
 struct SavedOnBoxPage: View {
     @ObservedObject var bleManager: BLEManager
     @ObservedObject private var store = ShownCovers.shared
     @Environment(\.theme) private var theme
     @State private var query = ""
+    @State private var show: Filter = .all
+
+    private enum Filter: String, CaseIterable, Identifiable {
+        case all = "All", songs = "Songs", photos = "Photos", gifs = "GIFs"
+        var id: String { rawValue }
+        func includes(_ kind: ShownCovers.Kind) -> Bool {
+            switch self {
+            case .all: return true
+            case .songs: return kind == .song
+            case .photos: return kind == .photo
+            case .gifs: return kind == .gif
+            }
+        }
+    }
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 3)
 
     var body: some View {
         BoxSubpage(title: "Saved on your box") {
             StatsTileRow(items: [
-                StatsTileItem(value: bleManager.sdCacheEntryCount.map { $0.formatted() } ?? "—", caption: "Covers"),
+                StatsTileItem(value: bleManager.sdCacheEntryCount.map { $0.formatted() } ?? "—", caption: "On the card"),
                 StatsTileItem(value: store.entries.count.formatted(), caption: "Listed here"),
             ], spacing: 8)
             .padding(.top, 18)
-            Text(bleManager.isConnected ? "COVERS ON THE CARD · SONGS THIS PHONE SAW" : "NOT CONNECTED")
+            Text(bleManager.isConnected ? "SONGS, PHOTOS AND GIFS ON THE CARD" : "NOT CONNECTED")
                 .themeText(.eyebrow)
                 .foregroundStyle(theme.inkFaint)
                 .padding(.top, 10)
-            search
+            filterRow
                 .padding(.top, 16)
+            search
+                .padding(.top, 10)
             if filtered.isEmpty {
-                BoxFootnote(text: store.entries.isEmpty
-                            ? "Covers show up here once your box has shown them."
-                            : "No saved song matches \u{201C}\(query)\u{201D}.")
+                BoxFootnote(text: emptyText)
                     .padding(.top, 20)
             } else {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
@@ -635,10 +649,43 @@ struct SavedOnBoxPage: View {
 
     private var filtered: [ShownCovers.Entry] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return store.entries }
-        return store.entries.filter {
-            $0.title.localizedCaseInsensitiveContains(q) || $0.artist.localizedCaseInsensitiveContains(q)
+        return store.entries.filter { entry in
+            guard show.includes(entry.resolvedKind) else { return false }
+            guard !q.isEmpty else { return true }
+            return entry.title.localizedCaseInsensitiveContains(q) || entry.artist.localizedCaseInsensitiveContains(q)
         }
+    }
+
+    private var emptyText: String {
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            return "Nothing saved matches \u{201C}\(query)\u{201D}."
+        }
+        switch show {
+        case .all: return "Covers, photos and GIFs show up here once your box has shown them."
+        case .songs: return "Covers show up here once your box has shown them."
+        case .photos: return "Photos show up here once you send one to your box."
+        case .gifs: return "GIFs made from your videos show up here once your box has played them. GIPHY GIFs are never saved."
+        }
+    }
+
+    /// All · Songs · Photos · GIFs, one tap each.
+    private var filterRow: some View {
+        HStack(spacing: 6) {
+            ForEach(Filter.allCases) { option in
+                let on = option == show
+                Button { show = option } label: {
+                    Text(option.rawValue)
+                        .themeText(.footnote)
+                        .foregroundStyle(on ? theme.background : theme.ink)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
+                            .fill(on ? theme.ink : theme.artSurface))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: show)
     }
 
     private var search: some View {
@@ -647,12 +694,12 @@ struct SavedOnBoxPage: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(theme.inkSoft)
                 .accessibilityHidden(true)
-            TextField("", text: $query, prompt: Text("Search songs").foregroundColor(theme.inkSoft))
+            TextField("", text: $query, prompt: Text("Search").foregroundColor(theme.inkSoft))
                 .themeText(.row)
                 .foregroundStyle(theme.ink)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
-                .accessibilityLabel("Search saved songs")
+                .accessibilityLabel("Search what's saved")
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -679,6 +726,18 @@ struct SavedOnBoxPage: View {
                         theme.artSurface
                     }
                 }
+                .overlay(alignment: .bottomLeading) {
+                    // Like the GIF tag on the GIFs page: says what this tile is.
+                    if entry.resolvedKind != .song {
+                        Text(entry.resolvedKind == .gif ? "GIF" : "PHOTO")
+                            .themeText(.eyebrow)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.black.opacity(0.65))
+                            .padding(5)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: theme.artCornerRadius))
             Text(entry.title)
                 .themeText(.footnote)
@@ -690,7 +749,9 @@ struct SavedOnBoxPage: View {
                 .lineLimit(1)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(entry.title), \(entry.artist), \(Self.age(entry.lastShown))")
+        .accessibilityLabel(entry.resolvedKind == .song
+                            ? "\(entry.title), \(entry.artist), \(Self.age(entry.lastShown))"
+                            : "\(entry.title), \(Self.age(entry.lastShown))")
     }
 
     /// "TODAY", "YESTERDAY", "3 D AGO", "5 W AGO", "4 MO AGO".

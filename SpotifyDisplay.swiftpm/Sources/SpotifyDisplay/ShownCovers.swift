@@ -11,12 +11,18 @@ final class ShownCovers: ObservableObject {
     static let shared = ShownCovers()
     static let cap = 2000
 
+    /// What the box saved. Nil in entries written before photos and GIFs were listed: a song.
+    enum Kind: String, Codable { case song, photo, gif }
+
     struct Entry: Codable, Identifiable, Equatable {
-        /// Spotify track id, also the thumbnail's file name.
+        /// Spotify track id (songs) or "photo-"/"gif-" + the box's cache key; also the thumbnail's file name.
         let id: String
         var title: String
         var artist: String
         var lastShown: Date
+        var kind: Kind? = nil
+
+        var resolvedKind: Kind { kind ?? .song }
     }
 
     @Published private(set) var entries: [Entry] = []
@@ -77,16 +83,39 @@ final class ShownCovers: ObservableObject {
         } else {
             list.insert(Entry(id: track.id, title: track.name, artist: artist, lastShown: Date()), at: 0)
         }
+        commit(list)
+        if !hasThumb(track.id), let url = Self.thumbURL(track.album?.images ?? []) {
+            let id = track.id
+            Task { await self.downloadThumb(id: id, from: url) }
+        }
+    }
+
+    /// A photo or a GIF from the owner's video is saved on the box's card now. `cacheKey` is the box's own
+    /// key for it, so showing the same picture again moves it to the top instead of adding it twice.
+    /// `thumbJPEG`: the picture (a GIF's first frame).
+    func recordPicture(kind: Kind, cacheKey: Data, thumbJPEG: Data) {
+        let id = "\(kind.rawValue)-" + cacheKey.map { String(format: "%02x", $0) }.joined()
+        var list = entries
+        var entry = Entry(id: id, title: kind == .gif ? "GIF" : "Photo", artist: "", lastShown: Date(), kind: kind)
+        if let i = list.firstIndex(where: { $0.id == id }) {
+            entry = list.remove(at: i)
+            entry.lastShown = Date()
+        }
+        list.insert(entry, at: 0)
+        commit(list)
+        if !hasThumb(id) {
+            Task { await self.storeThumb(id: id, data: thumbJPEG) }
+        }
+    }
+
+    private func commit(_ newList: [Entry]) {
+        var list = newList
         if list.count > Self.cap {
             for gone in list[Self.cap...] { removeThumb(gone.id) }
             list = Array(list.prefix(Self.cap))
         }
         entries = list
         saveIndex()
-        if !hasThumb(track.id), let url = Self.thumbURL(track.album?.images ?? []) {
-            let id = track.id
-            Task { await self.downloadThumb(id: id, from: url) }
-        }
     }
 
     /// Everything (Clear covers emptied the board's card).
@@ -135,6 +164,10 @@ final class ShownCovers: ObservableObject {
         guard let result = try? await URLSession.shared.data(from: url) else { return }
         let (data, response) = result
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) { return }
+        await storeThumb(id: id, data: data)
+    }
+
+    private func storeThumb(id: String, data: Data) async {
         guard let image = UIImage(data: data) else { return }
         // 160 px is plenty for a third of the screen and keeps 2000 of them small.
         let side: CGFloat = 160

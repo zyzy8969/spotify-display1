@@ -215,7 +215,7 @@ struct SavedGifThumb: View {
                             theme.artSurface
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
             }
         }
         .overlay(alignment: .topTrailing) {

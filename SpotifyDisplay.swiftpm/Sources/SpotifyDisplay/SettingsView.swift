@@ -76,7 +76,7 @@ struct SettingsView: View {
     private var mainPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                SheetHeader(title: tabPage != nil ? "Your box" : theme.id.text(.settings)) { dismiss() }
+                SheetHeader(title: theme.id.text(.settings)) { dismiss() }
                 boxCard
                     .padding(.top, 4)
 
