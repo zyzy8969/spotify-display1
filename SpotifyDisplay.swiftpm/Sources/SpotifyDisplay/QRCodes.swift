@@ -421,6 +421,7 @@ struct QRNewSheet: View {
                     }
             )
         }
+        .bouncesOnlyWhenNeeded()
         // Typing goes on while scrolling (owner, 2026-12-06); tapping off the field closes the keyboard.
         .scrollDismissesKeyboard(.never)
         .background(theme.background.ignoresSafeArea())
@@ -541,6 +542,7 @@ struct QRDetailSheet: View {
             .padding(.horizontal, theme.margin)
             .padding(.bottom, 32)
         }
+        .bouncesOnlyWhenNeeded()
         .background(theme.background.ignoresSafeArea())
         .alert("Delete this code?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}

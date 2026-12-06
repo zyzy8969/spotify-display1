@@ -8,12 +8,14 @@ struct LifetimeStatsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
+    @Environment(\.uiScale) private var ui
 
     var body: some View {
         let s = bleManager.lifetime
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 StatsSubpageHeader(backTitle: "Settings", title: theme.id.text(.stats)) { dismiss() }
+                PageColumns(minColumn: 300 * ui) {
                 StatsTileRow(items: [
                     StatsTileItem(value: s.averageCachedMs.map(StatsFormat.seconds) ?? StatsFormat.none,
                                   caption: "Avg saved"),
@@ -36,10 +38,12 @@ struct LifetimeStatsView: View {
                     .padding(.top, 28)
                 AllTimeStats(bleManager: bleManager)
                     .padding(.top, 28)
+                }
             }
             .padding(.horizontal, theme.margin)
             .padding(.bottom, 32)
         }
+        .bouncesOnlyWhenNeeded()
         .background(theme.background.ignoresSafeArea())
     }
 }

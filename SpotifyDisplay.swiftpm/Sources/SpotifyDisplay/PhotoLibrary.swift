@@ -189,7 +189,8 @@ struct PhotoLibraryView: View {
     @State private var selected = Set<PhotoLibrary.Item.ID>()
     @State private var confirmDelete = false
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
+    // Three across on phones; more on wider screens, so big screens scroll less (owner, 2026-12-06).
+    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 4)]
 
     var body: some View {
         ScrollView {

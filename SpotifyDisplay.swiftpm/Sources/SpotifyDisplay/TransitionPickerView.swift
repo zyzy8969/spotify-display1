@@ -31,7 +31,8 @@ struct TransitionPickerView: View {
     /// Speeds offered when a tile is held (percent of normal).
     private let speedChoices = [40, 50, 75, 100, 130]
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3)
+    // Three across on phones; more on wider screens, so big screens scroll less (owner, 2026-12-06).
+    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 10, alignment: .top)]
 
     var body: some View {
         let enabled = TransitionPrefs.enabledCount(disabledRaw: disabledRaw)

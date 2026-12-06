@@ -433,3 +433,87 @@ struct BoxSegmented<Value: Hashable>: View {
         .background(RoundedRectangle(cornerRadius: 3).fill(theme.artSurface))
     }
 }
+
+// MARK: - Large screens: pages in columns
+
+/// Large screens (owner, 2026-12-06: "with larger screens there should be no scrolling and everything should fit
+/// on the screen"): a page's sections flow into 2 or 3 columns side by side when the width allows, in reading
+/// order (down the first column, then the next), split where the columns come out most even. Phones are too
+/// narrow for two, so they keep the one column they had. Each top-level view of the content is one piece.
+struct PageColumns: Layout {
+    /// Narrowest a column may be (a phone's panel width times the UI scale).
+    var minColumn: CGFloat
+    var spacing: CGFloat = 24
+    var maxColumns = 3
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? minColumn
+        return CGSize(width: width, height: arrange(width: width, subviews: subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let plan = arrange(width: bounds.width, subviews: subviews)
+        for (i, point) in plan.places.enumerated() {
+            subviews[i].place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: plan.columnWidth, height: nil))
+        }
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> (places: [CGPoint], columnWidth: CGFloat, height: CGFloat) {
+        let fit = width.isFinite ? Int((width + spacing) / (minColumn + spacing)) : 1
+        let n = max(1, min(maxColumns, fit, subviews.count))
+        let columnWidth = n == 1 ? width : (width - spacing * CGFloat(n - 1)) / CGFloat(n)
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height }
+        let starts = Self.split(heights, into: n)
+        var places: [CGPoint] = []
+        var tallest: CGFloat = 0
+        for (c, start) in starts.enumerated() {
+            let end = c + 1 < starts.count ? starts[c + 1] : heights.count
+            var y: CGFloat = 0
+            for i in start..<end {
+                places.append(CGPoint(x: CGFloat(c) * (columnWidth + spacing), y: y))
+                y += heights[i]
+            }
+            tallest = max(tallest, y)
+        }
+        return (places, columnWidth, tallest)
+    }
+
+    /// First index of each column, keeping order, so the tallest column is as short as it can be.
+    static func split(_ heights: [CGFloat], into n: Int) -> [Int] {
+        let m = heights.count
+        guard n > 1, m > 1 else { return [0] }
+        var prefix = [CGFloat](repeating: 0, count: m + 1)
+        for i in 0..<m { prefix[i + 1] = prefix[i] + heights[i] }
+        func sum(_ a: Int, _ b: Int) -> CGFloat { prefix[b] - prefix[a] }
+        var best: [Int] = [0]
+        var bestMax = CGFloat.infinity
+        if n == 2 {
+            for k in 1..<m {
+                let worst = max(sum(0, k), sum(k, m))
+                if worst < bestMax { bestMax = worst; best = [0, k] }
+            }
+        } else {
+            for a in 1..<m {
+                for b in (a + 1)..<max(a + 2, m) where b < m {
+                    let worst = max(sum(0, a), sum(a, b), sum(b, m))
+                    if worst < bestMax { bestMax = worst; best = [0, a, b] }
+                }
+            }
+            if best.count < 3 { return split(heights, into: 2) }
+        }
+        return best
+    }
+}
+
+extension View {
+    /// No bounce when the page fits (iOS 16.4+), so a page that fits never looks scrollable.
+    @ViewBuilder
+    func bouncesOnlyWhenNeeded() -> some View {
+        if #available(iOS 16.4, *) {
+            scrollBounceBehavior(.basedOnSize)
+        } else {
+            self
+        }
+    }
+}

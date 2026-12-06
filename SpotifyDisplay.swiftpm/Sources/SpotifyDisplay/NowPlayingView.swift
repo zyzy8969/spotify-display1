@@ -10,6 +10,9 @@ enum ArtMetrics {
     /// Widest the app's column gets (iPad, Mac, a wide window): everything stays a phone-shaped column,
     /// centred, so nothing stretches across a big screen.
     static let maxColumn: CGFloat = 600
+    /// Widest a page gets (Settings, Library, Stats on iPad / Mac): room for its sections in columns
+    /// (`PageColumns`), so they fit without scrolling. Now, setup and sign-in keep `maxColumn`.
+    static let maxPage: CGFloat = 1200
 
     /// The cover's cap for this width (owner, 2026-12-06: "optimize the all devices"): phones up to the
     /// 6.3" size keep 316, the tuned size; Plus / Pro Max phones go to 380; iPad and Mac columns to 460.
@@ -114,6 +117,8 @@ struct NowPlayingScreen: View {
     @ObservedObject var bleManager: BLEManager
     @ObservedObject var spotifyManager: SpotifyManager
     let onOpen: (Panel) -> Void
+    /// The UI scale, for Now's own column cap (`ArtMetrics.maxColumn`).
+    @Environment(\.uiScale) private var k
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -248,12 +253,15 @@ struct NowPlayingScreen: View {
             VStack(spacing: 0) {
                 header
                     .padding(.horizontal, theme.margin)
+                    .frame(maxWidth: ArtMetrics.maxColumn * k)
                     // The last-transition bubble hangs below the header, over the cover.
                     .zIndex(1)
                 ZStack(alignment: .top) {
                     ScrollIf(enabled: scrolls) {
-                        player(size: geo.size, scrolls: scrolls)
+                        player(size: CGSize(width: min(geo.size.width, ArtMetrics.maxColumn * k),
+                                            height: geo.size.height), scrolls: scrolls)
                     }
+                    .frame(maxWidth: ArtMetrics.maxColumn * k)
                     .padding(.bottom, bottomPad)
                     .opacity(settingsOpen ? 0 : playerOpacity)
                     .scaleEffect(settingsOpen && !reduceMotion ? 0.96 : 1, anchor: .top)
@@ -381,9 +389,11 @@ struct NowPlayingScreen: View {
             // The box starts drawing the flipped picture: the old one goes behind now, as the front changes.
             if swapFront != nil, swapBack == nil {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { swapBack = shownImage }
-                // The box turns over as the new picture's transition plays on it, for as long as that
-                // transition takes (owner, 2026-12-06), 0.4-2.5 s so a quick one doesn't snap and slo-mo
-                // doesn't look stuck. A timed curve, so the turn starts and ends with the transition.
+                // The box spins for exactly as long as the new picture's transition takes on it (owner,
+                // 2026-12-06: "as long as it takes from the photo to switch"). Longer transitions spin
+                // more times rather than one slow turn: about one turn per 0.9 s, 1 to 8 turns, so each
+                // spin keeps a similar speed. At least 0.4 s so a quick one doesn't snap. A timed curve,
+                // so the spin starts and ends with the transition.
                 if !reduceMotion {
                     let start = bleManager.transitionStart
                     var seconds = Double(start?.expectedMs ?? 0) / 1000
@@ -391,8 +401,9 @@ struct NowPlayingScreen: View {
                         seconds = info.duration / max(0.25, Double(start?.speedPercent ?? 100) / 100)
                     }
                     if seconds <= 0 { seconds = 0.8 }
-                    seconds = min(2.5, max(0.4, seconds))
-                    withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: seconds)) { flipTurns += 360 }
+                    seconds = min(12, max(0.4, seconds))
+                    let turns = min(8.0, max(1.0, (seconds / 0.9).rounded()))
+                    withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: seconds)) { flipTurns += 360 * turns }
                 }
             }
         }

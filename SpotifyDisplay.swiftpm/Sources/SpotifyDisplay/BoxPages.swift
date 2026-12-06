@@ -18,16 +18,19 @@ struct BoxSubpage<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
+    @Environment(\.uiScale) private var ui
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 StatsSubpageHeader(backTitle: "Settings", title: title) { dismiss() }
-                content()
+                // Large screens: the sections side by side, so the page fits without scrolling.
+                PageColumns(minColumn: 300 * ui) { content() }
             }
             .padding(.horizontal, theme.margin)
             .padding(.bottom, 32)
         }
+        .bouncesOnlyWhenNeeded()
         .scrollDismissesKeyboard(.interactively)
         .background(theme.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)

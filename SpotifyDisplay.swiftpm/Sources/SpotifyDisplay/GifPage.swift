@@ -29,7 +29,8 @@ struct GifPageContent: View {
     @State private var videoError: String?
     @State private var videoTask: Task<Void, Never>?
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
+    // Three across on phones; more on wider screens, so big screens scroll less (owner, 2026-12-06).
+    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 4)]
     /// Select mode on the saved grid: tap GIFs to pick them, then delete them together.
     @State private var selecting = false
     @State private var selected = Set<GifLibrary.Item.ID>()

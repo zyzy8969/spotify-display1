@@ -1,8 +1,20 @@
 # Dev handoff — iOS BLE / background work
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 ## What was committed
+
+- **2026-12-06 (big screens + spins), `feat/redesign`, app only:** big screens fit without scrolling. Settings,
+  its pages (`BoxSubpage`) and Stats put their sections side by side (`PageColumns` in ThemeComponents: as many
+  300 pt x UI-scale columns as fit, up to 3, reading order, balanced); iPad portrait 2, landscape 3; phones and
+  Pro Max stay one column. Pages may go 1200 pt x scale wide (`ArtMetrics.maxPage`); Now, setup and sign-in keep
+  the 600 pt column. Photo/GIF/transition grids are adaptive (100 pt minimum), so wide sheets show more across.
+  Scroll views no longer bounce when the page fits (`bouncesOnlyWhenNeeded`, iOS 16.4+). The Start-up picture
+  note is inside its section so columns don't split it. The photo/song flip now spins for the whole transition
+  (cap 12 s, was 2.5 s) and turns more times on long ones: about one turn per 0.9 s, 1-8 turns. Figma section 10:
+  iPad Settings portrait in 2 columns, new landscape frames in 3. Device checks: iPad/Mac Settings, Light,
+  Advanced, Stats fit with no scrolling; iPhone pages unchanged; a slow transition spins several times and lands
+  when the box finishes, a quick one spins once.
 
 - **2026-12-06 (side-chat requests), `feat/redesign`:** the box's flip turn now lasts as long as the board's
   transition (`TRANSITION_START` expectedMs, 0.4-2.5 s, timed ease-in-out; owner wants to see how it looks).

@@ -82,6 +82,8 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 SheetHeader(title: theme.id.text(.settings)) { dismiss() }
+                // Large screens: the sections side by side, so the page fits without scrolling.
+                PageColumns(minColumn: 300 * ui) {
                 boxCard
                     .padding(.top, 4)
 
@@ -105,9 +107,9 @@ struct SettingsView: View {
                         StatsPanelRule()
                         toggleRow("Start-up picture", isOn: $startupPicture)
                     }
+                    // Inside the section, so columns never split it from its rows.
+                    BoxFootnote(text: "Start-up picture: when your box connects and nothing is playing, it shows one of your starred photos or GIFs (Library: touch and hold one to star it).")
                 }
-                BoxFootnote(text: "Start-up picture: when your box connects and nothing is playing, it shows one of your starred photos or GIFs (Library: touch and hold one to star it).")
-                    .padding(.top, 8)
 
                 BoxSection(label: "App", top: 16) {
                     StatsPanel {
@@ -154,10 +156,12 @@ struct SettingsView: View {
                         .accessibilityHint(bleManager.isConnected ? "Asks first" : "Connect your box first")
                     }
                 }
+                }
             }
             .padding(.horizontal, theme.margin)
             .padding(.bottom, 32)
         }
+        .bouncesOnlyWhenNeeded()
         .background(theme.background.ignoresSafeArea())
         .onAppear {
             brightnessValue = Double(bleManager.brightness)

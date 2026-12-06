@@ -194,6 +194,7 @@ struct OnboardingView: View {
                 .padding(.horizontal, theme.margin)
                 .padding(.bottom, 20)
         }
+        .bouncesOnlyWhenNeeded()
     }
 
     private var welcome: some View {

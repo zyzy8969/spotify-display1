@@ -47,8 +47,10 @@ struct ContentView: View {
                 .ignoresSafeArea()
             // iPad / Mac / wide windows: one centred column, never wider than a big phone's layout allows
             // (`ArtMetrics.maxColumn`); phones are narrower than the cap, so nothing changes there.
+            // Pages (Settings, Library) may go wider, up to `maxPage`, for their columns; Now caps its own
+            // header and player at `maxColumn` (owner, 2026-12-06: big screens fit without scrolling).
             screen
-                .frame(maxWidth: ArtMetrics.maxColumn * scale)
+                .frame(maxWidth: ArtMetrics.maxPage * scale)
                 .frame(maxWidth: .infinity)
             if showIntro {
                 // About 2.3 s: the rainbow stops on white and the logo flies into the header. The app keeps
@@ -108,6 +110,7 @@ struct ContentView: View {
             OnboardingView(bleManager: bleManager, spotifyManager: spotifyManager) {
                 withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.35)) { onboardingDone = true }
             }
+            .frame(maxWidth: ArtMetrics.maxColumn * uiScale)
             .transition(.opacity)
         } else if spotifyManager.isAuthenticated {
             NowPlayingScreen(
@@ -121,6 +124,7 @@ struct ContentView: View {
                 spotifyManager: spotifyManager,
                 onOpen: { panel = $0 }
             )
+            .frame(maxWidth: ArtMetrics.maxColumn * uiScale)
         }
     }
 
