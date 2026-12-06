@@ -171,12 +171,16 @@ struct OnboardingView: View {
         case .loadingLight:
             scrolling {
                 heading("While a cover loads", "The light on your box while a new cover is on its way. It shows on your box now.")
-                LoadingLightChooser(bleManager: bleManager, stop: $fadeStop).padding(.top, 18)
+                LoadingLightChooser(bleManager: bleManager, stop: $fadeStop)
+                    .environment(\.lightCompact, true)
+                    .padding(.top, 18)
             }
         case .songLight:
             scrolling {
                 heading("While a song plays", "The light while the cover is up.")
-                SongLightChooser(bleManager: bleManager, stop: $songStop).padding(.top, 18)
+                SongLightChooser(bleManager: bleManager, stop: $songStop)
+                    .environment(\.lightCompact, true)
+                    .padding(.top, 18)
             }
         case .transitions: transitions
         case .done: done

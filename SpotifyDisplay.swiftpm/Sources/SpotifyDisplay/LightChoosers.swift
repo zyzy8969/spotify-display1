@@ -4,7 +4,18 @@ import SwiftUI
 // plays and while a cover loads), with the picked card's options under it. Used by Settings › Light and by
 // onboarding, so both look and behave the same.
 
+/// Setup's light steps use short cards and no panel headings, so a step fits above Continue without
+/// scrolling (owner, 2026-12-06). Settings keeps the full cards.
+private struct LightCompactKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var lightCompact: Bool {
+        get { self[LightCompactKey.self] }
+        set { self[LightCompactKey.self] = newValue }
+    }
+}
+
 /// One choice: a small swatch, a name and a line under it. Selected = outlined, with a check.
+/// Compact: swatch and name on one line, no line under it.
 struct LightCard<Swatch: View>: View {
     let title: String
     let detail: String
@@ -12,37 +23,11 @@ struct LightCard<Swatch: View>: View {
     @ViewBuilder let swatch: () -> Swatch
     let action: () -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.lightCompact) private var compact
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    swatch()
-                        .frame(width: 32, height: 32)
-                        .clipShape(RoundedRectangle(cornerRadius: 3))
-                    Spacer(minLength: 4)
-                    if selected {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(theme.ink)
-                            .transition(.opacity.combined(with: .scale(scale: 0.7)))
-                    }
-                }
-                Text(title)
-                    .themeText(.rowValue)
-                    .foregroundStyle(theme.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .padding(.top, 10)
-                Text(detail)
-                    .themeText(.footnote)
-                    .foregroundStyle(theme.inkFaint)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+            Group { if compact { short } else { tall } }
             .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
                 .fill(selected ? theme.rule : theme.artSurface))
             .overlay(RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
@@ -51,7 +36,58 @@ struct LightCard<Swatch: View>: View {
         }
         .buttonStyle(ThemedPressStyle())
         .accessibilityElement(children: .combine)
+        .accessibilityHint(compact ? detail : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var check: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(theme.ink)
+            .transition(.opacity.combined(with: .scale(scale: 0.7)))
+    }
+
+    private var short: some View {
+        HStack(spacing: 10) {
+            swatch()
+                .frame(width: 24, height: 24)
+                .clipShape(RoundedRectangle(cornerRadius: 3))
+            Text(title)
+                .themeText(.rowValue)
+                .foregroundStyle(theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Spacer(minLength: 4)
+            if selected { check }
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 52)
+    }
+
+    private var tall: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                swatch()
+                    .frame(width: 32, height: 32)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                Spacer(minLength: 4)
+                if selected { check }
+            }
+            Text(title)
+                .themeText(.rowValue)
+                .foregroundStyle(theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.top, 10)
+            Text(detail)
+                .themeText(.footnote)
+                .foregroundStyle(theme.inkFaint)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
     }
 }
 
@@ -110,7 +146,74 @@ struct LightSquare: View {
     }
 }
 
-/// One colour: the preset squares, then the colour wheel for any other colour.
+/// The last palette square: a small colour wheel. Tapping it pops up the full wheel for any other colour
+/// (owner, 2026-12-06: "color selector should be one of the squares then it popups"). Outlined, with the
+/// picked colour in its middle, while the colour is not one of the presets.
+struct LightWheelSquare: View {
+    let hex: UInt32
+    let title: String
+    let set: (UInt32) -> Void
+    @Environment(\.theme) private var theme
+    @State private var open = false
+
+    private var custom: Bool { !LightPalette.isSwatch(hex) }
+
+    var body: some View {
+        Button { open = true } label: {
+            ZStack {
+                AngularGradient(colors: stride(from: 0.0, through: 1.0, by: 1.0 / 6)
+                                    .map { Color(hue: $0, saturation: 1, brightness: 1) },
+                                center: .center)
+                RadialGradient(colors: [.white, .white.opacity(0)], center: .center, startRadius: 0, endRadius: 20)
+                if custom {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color(hex: hex))
+                        .frame(width: 16, height: 16)
+                        .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.5))
+                }
+            }
+            .frame(width: 40, height: 40)
+            .clipShape(RoundedRectangle(cornerRadius: 2))
+            .overlay(RoundedRectangle(cornerRadius: 2).stroke(custom ? theme.ink : theme.rule,
+                                                              lineWidth: custom ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ThemedPressStyle())
+        .accessibilityLabel("Any colour")
+        .accessibilityHint("Opens the colour wheel")
+        .accessibilityAddTraits(custom ? .isSelected : [])
+        .sheet(isPresented: $open) {
+            LEDColourWheelSheet(title: title, initialHex: hex, onChange: set)
+                .environment(\.theme, theme)
+                .preferredColorScheme(theme.colorScheme)
+        }
+    }
+}
+
+/// The presets and the wheel square, five to a row (two rows).
+struct LightPaletteGrid: View {
+    let selected: UInt32?
+    let wheelHex: UInt32
+    let wheelTitle: String
+    let set: (UInt32) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(40), spacing: 10), count: 5),
+                  alignment: .leading, spacing: 10) {
+            ForEach(LightPalette.swatches, id: \.hex) { swatch in
+                Button { set(swatch.hex) } label: {
+                    LightSquare(hex: swatch.hex, selected: swatch.hex == selected)
+                }
+                .buttonStyle(ThemedPressStyle())
+                .accessibilityLabel(swatch.name)
+                .accessibilityAddTraits(swatch.hex == selected ? .isSelected : [])
+            }
+            LightWheelSquare(hex: wheelHex, title: wheelTitle, set: set)
+        }
+    }
+}
+
+/// One colour: the preset squares; the last square opens the colour wheel for any other colour.
 struct LightColourPanel: View {
     let selected: UInt32
     let set: (UInt32) -> Void
@@ -118,20 +221,7 @@ struct LightColourPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            StatsEyebrow(text: "PRESETS")
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(40), spacing: 10), count: 6),
-                      alignment: .leading, spacing: 10) {
-                ForEach(LightPalette.swatches, id: \.hex) { swatch in
-                    Button { set(swatch.hex) } label: {
-                        LightSquare(hex: swatch.hex, selected: swatch.hex == selected)
-                    }
-                    .buttonStyle(ThemedPressStyle())
-                    .accessibilityLabel(swatch.name)
-                    .accessibilityAddTraits(swatch.hex == selected ? .isSelected : [])
-                }
-            }
-            StatsEyebrow(text: "ANY COLOUR")
-            LEDColourWheelInline(hex: selected, side: 120, onChange: set)
+            LightPaletteGrid(selected: selected, wheelHex: selected, wheelTitle: "Any colour", set: set)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,12 +238,13 @@ struct LightFadePanel: View {
     let note: String
     let set: ([UInt32]) -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.lightCompact) private var compact
 
     private var current: Int { min(stop, max(0, hexes.count - 1)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            StatsEyebrow(text: "YOUR COLOURS \u{00B7} \(hexes.count) OF \(LoadingColour.gradientMax)")
+            if !compact { StatsEyebrow(text: "YOUR COLOURS \u{00B7} \(hexes.count) OF \(LoadingColour.gradientMax)") }
             HStack(spacing: 10) {
                 ForEach(hexes.indices, id: \.self) { i in
                     Button { stop = i } label: {
@@ -200,19 +291,10 @@ struct LightFadePanel: View {
                     .accessibilityLabel("Remove \(noun) \(current + 1)")
                 }
             }
-            StatsEyebrow(text: "CHANGE THE OUTLINED ONE")
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(40), spacing: 10), count: 6),
-                      alignment: .leading, spacing: 10) {
-                ForEach(LightPalette.swatches, id: \.hex) { swatch in
-                    Button { replace(swatch.hex) } label: {
-                        LightSquare(hex: swatch.hex,
-                                    selected: hexes.indices.contains(current) && hexes[current] == swatch.hex)
-                    }
-                    .buttonStyle(ThemedPressStyle())
-                    .accessibilityLabel(swatch.name)
-                }
-            }
-            LEDColourWheelInline(hex: hexes.isEmpty ? 0xFF0000 : hexes[current], side: 120) { replace($0) }
+            if !compact { StatsEyebrow(text: "CHANGE THE OUTLINED ONE") }
+            LightPaletteGrid(selected: hexes.indices.contains(current) ? hexes[current] : nil,
+                             wheelHex: hexes.isEmpty ? 0xFF0000 : hexes[current],
+                             wheelTitle: "Fade colour \(current + 1)") { replace($0) }
             BoxFootnote(text: note)
         }
         .padding(16)

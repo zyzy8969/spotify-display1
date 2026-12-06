@@ -212,6 +212,32 @@ extension EnvironmentValues {
     }
 }
 
+// MARK: - Screen size scale
+
+/// Sizes the whole UI up on bigger screens (owner, 2026-12-06: "icons and everything should be sized up"
+/// on the big phones, iPad and Mac). 1 on phones up to 6.3" (the artboard), 1.08 on Plus / Pro Max and a
+/// closed foldable, 1.2 on iPad, Mac and an open foldable; never more than the height allows (700 pt
+/// tall = 1), so a short window is not crowded. ContentView sets it from the window size; themed text,
+/// the margins, the header and the playback controls multiply by it. Dynamic Type still scales on top.
+enum UIScale {
+    static func factor(for size: CGSize) -> CGFloat {
+        let byWidth: CGFloat = size.width > 500 ? 1.2 : (size.width > 410 ? 1.08 : 1)
+        let byHeight = max(1, size.height / 700)
+        return min(byWidth, byHeight)
+    }
+}
+
+private struct UIScaleKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 1
+}
+
+extension EnvironmentValues {
+    var uiScale: CGFloat {
+        get { self[UIScaleKey.self] }
+        set { self[UIScaleKey.self] = newValue }
+    }
+}
+
 // MARK: - Modifier
 
 /// Applies the current theme's face, size, tracking and case for `role`.
@@ -220,6 +246,7 @@ struct ThemeTextModifier: ViewModifier {
     let role: TextRole
     @Environment(\.theme) private var theme
     @Environment(\.themeTextScale) private var textScale
+    @Environment(\.uiScale) private var uiScale
     @Environment(\.legibilityWeight) private var legibilityWeight
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -229,6 +256,7 @@ struct ThemeTextModifier: ViewModifier {
             // Compact (nerd mode) sizes: never below 11pt, or below the role's own size if smaller.
             spec.size = max(min(spec.size, 11), (spec.size * textScale).rounded())
         }
+        if uiScale != 1 { spec.size = (spec.size * uiScale).rounded() }
         let font: Font = role == .mono
             ? .system(.caption2, design: .monospaced)
             : ThemeFonts.font(

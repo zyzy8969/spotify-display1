@@ -23,17 +23,32 @@ struct ContentView: View {
     /// First-launch setup is finished or skipped (`OnboardingView`).
     @AppStorage(Onboarding.doneKey) private var onboardingDone = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// `UIScale` for the window size.
+    @State private var uiScale: CGFloat = 1
 
     var body: some View {
+        // Bigger screens size the whole UI up (`UIScale`): text, margins, header, controls, column. Read from
+        // the whole window (safe areas and keyboard ignored), so showing the keyboard never rescales the UI.
+        root(scale: uiScale)
+            .background(GeometryReader { geo in
+                Color.clear
+                    .onAppear { uiScale = UIScale.factor(for: geo.size) }
+                    .onChange(of: geo.size) { uiScale = UIScale.factor(for: $0) }
+            }
+            .ignoresSafeArea())
+    }
+
+    private func root(scale: CGFloat) -> some View {
         let id = ThemeID.from(themeRaw)
-        let theme = id.theme(dark: isDark(id))
-        ZStack {
+        var theme = id.theme(dark: isDark(id))
+        theme.margin = (theme.margin * scale).rounded()
+        return ZStack {
             theme.background
                 .ignoresSafeArea()
             // iPad / Mac / wide windows: one centred column, never wider than a big phone's layout allows
             // (`ArtMetrics.maxColumn`); phones are narrower than the cap, so nothing changes there.
             screen
-                .frame(maxWidth: ArtMetrics.maxColumn)
+                .frame(maxWidth: ArtMetrics.maxColumn * scale)
                 .frame(maxWidth: .infinity)
             if showIntro {
                 // About 2.3 s: the rainbow stops on white and the logo flies into the header. The app keeps
@@ -50,12 +65,14 @@ struct ContentView: View {
             }
         }
         .environment(\.theme, theme)
+        .environment(\.uiScale, scale)
         .environment(\.introCovering, showIntro)
         .environment(\.introHidesApp, showIntro && !introRevealed)
         .onPreferenceChange(IntroTargetKey.self) { introTarget = $0 }
         .sheet(item: $panel) { panel in
             sheetContent(panel)
                 .environment(\.theme, theme)
+                .environment(\.uiScale, scale)
                 .preferredColorScheme(theme.colorScheme)
                 // Settings and the transition picker are full-height tasks. Lifetime stats open from
                 // Settings; nerd mode shows the live details and session log on Now Playing.

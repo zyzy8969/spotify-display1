@@ -1626,15 +1626,16 @@ struct HeaderSquare: View {
     let action: () -> Void
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.uiScale) private var k
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 15 * k, weight: .medium))
                 .foregroundStyle(selected ? theme.background : theme.ink)
-                .frame(width: 34, height: 34)
+                .frame(width: 34 * k, height: 34 * k)
                 .background(RoundedRectangle(cornerRadius: 3).fill(selected ? theme.ink : theme.artSurface))
-                .frame(width: 40, height: 44)
+                .frame(width: 40 * k, height: 44 * k)
                 .contentShape(Rectangle())
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selected)
         }
@@ -1654,7 +1655,9 @@ struct BrandMark: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.introCovering) private var introCovering
-    @ScaledMetric(relativeTo: .headline) private var mark: CGFloat = 19
+    @ScaledMetric(relativeTo: .headline) private var baseMark: CGFloat = 19
+    @Environment(\.uiScale) private var uiScale
+    private var mark: CGFloat { baseMark * uiScale }
 
     var body: some View {
         if let onTap {
@@ -2416,19 +2419,20 @@ struct PlaybackControls: View {
     @Environment(\.theme) private var theme
     @ScaledMetric(relativeTo: .title3) private var skipSize: CGFloat = 22
     @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 30
+    @Environment(\.uiScale) private var k
 
     var body: some View {
-        let skip = compact ? skipSize * 0.7 : skipSize
-        let play = compact ? playSize * 0.62 : playSize
+        let skip = (compact ? skipSize * 0.7 : skipSize) * k
+        let play = (compact ? playSize * 0.62 : playSize) * k
         // Compact sits beside the nerd-mode cover, so its 44 pt buttons nearly touch.
-        HStack(spacing: compact ? 4 : 34) {
-            control(.previous, size: skip, minFrame: compact ? 40 : 44, color: theme.control, label: "Previous track") {
+        HStack(spacing: compact ? 4 : 34 * k) {
+            control(.previous, size: skip, minFrame: compact ? 40 : 44 * k, color: theme.control, label: "Previous track") {
                 Task { await spotifyManager.skipToPrevious() }
             }
             control(
                 spotifyManager.isPlaying ? .pause : .play,
                 size: play,
-                minFrame: compact ? 40 : 56,
+                minFrame: compact ? 40 : 56 * k,
                 color: theme.controlStrong,
                 label: spotifyManager.isPlaying ? "Pause" : "Play"
             ) {
@@ -2443,7 +2447,7 @@ struct PlaybackControls: View {
                     }
                 }
             }
-            control(.next, size: skip, minFrame: compact ? 40 : 44, color: theme.control, label: "Next track") {
+            control(.next, size: skip, minFrame: compact ? 40 : 44 * k, color: theme.control, label: "Next track") {
                 Task { await spotifyManager.skipToNext() }
             }
         }

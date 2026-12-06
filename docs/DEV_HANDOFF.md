@@ -4,6 +4,25 @@ Last updated: 2026-12-05
 
 ## What was committed
 
+- **2026-12-06, `feat/redesign` (after d3c085a, NOT committed yet, app only):**
+  - Light colours: the inline colour wheel is now the last palette square (a small wheel; outlined with the
+    picked colour in its middle when the colour is not a preset). Tapping it pops up the full wheel
+    (`LightWheelSquare` → `LEDColourWheelSheet`). Presets sit five to a row, so the wheel square fills the
+    second row. This applies to setup and to Settings › Light (one colour and fade).
+  - Setup's light steps use short cards (swatch and name on one line, `\.lightCompact`) and no panel headings,
+    so every choice fits above Continue on a 6.3" phone without scrolling. The longest is song › Fade, which
+    ends at 633 of 702 pt. On an SE it can still scroll; Continue stays pinned.
+  - Bigger screens size up (`UIScale`, ContentView, read from the whole window so the keyboard never changes
+    it): ×1.08 on Pro Max and the Duo closed, ×1.2 on iPad and Mac, capped at height ÷ 700. It scales the
+    themed text, the margins, the column cap (600 × scale), the header squares and logo, and the playback
+    controls. The other pages' own fixed sizes (cards, squares, icons) are NOT scaled yet.
+  - Figma: section 1's light frames redrawn (short cards, wheel square, 852 tall with Continue in place).
+    Section 6's Light frames have the wheel square. Section 10 redrawn with the scale, and the iPhone Duo
+    added: 466×678 closed and 951×669 open (Figma's own presets).
+  - Device checks: the wheel square opens the popup, and a colour picked there updates the box light and
+    outlines the square. Both light steps fit above Continue on a 6.3" phone. On a Pro Max, iPad and Mac,
+    text, header and controls are bigger and nothing is cut off. Typing (Text page) on iPad does not resize
+    the UI.
 - **2026-12-06, `feat/redesign` (after 25554eb, committed as c931756; Figma follow-up after it):**
   - Glow beside the box only, top to bottom of its left and right sides (`SideGlow`: bars past the case, blur
     masked to the case height). Figma matches.
