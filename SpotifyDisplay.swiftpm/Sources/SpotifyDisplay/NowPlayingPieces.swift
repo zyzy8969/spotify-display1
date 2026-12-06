@@ -7,14 +7,24 @@ struct NowStatusLine: View {
     let text: String
     let color: Color
     let trailing: String?
+    /// The LED is on its slow rainbow: the words turn through the hues with it.
+    var rainbow = false
     @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // Owner's Figma (2026-12-05): no square in front; the words themselves take the status colour.
+        // Owner's Figma (2026-12-05): no square in front; the words themselves take the LED's colour.
         HStack(spacing: 8) {
-            Text(text.uppercased())
-                .themeText(.mono)
-                .foregroundStyle(color)
+            Group {
+                if rainbow && !reduceMotion {
+                    TimelineView(.periodic(from: .now, by: 1.0 / 15)) { context in
+                        let turn = (context.date.timeIntervalSinceReferenceDate / 8).truncatingRemainder(dividingBy: 1)
+                        words.foregroundStyle(Color(hue: turn, saturation: 1, brightness: 1))
+                    }
+                } else {
+                    words.foregroundStyle(rainbow ? Color(hue: 0.6, saturation: 1, brightness: 1) : color)
+                }
+            }
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 8)
@@ -26,6 +36,10 @@ struct NowStatusLine: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var words: some View {
+        Text(text.uppercased()).themeText(.mono)
     }
 }
 
@@ -281,11 +295,40 @@ private struct IntroCoveringKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+/// The cover's flight into Settings' box card (`NowPlayingScreen.setSettings`).
+struct CoverFlight {
+    let namespace: Namespace.ID
+    /// The flying copy follows the card (true) or the player's cover (false).
+    let atCard: Bool
+    /// The copy is up: the card hides its own picture meanwhile.
+    let flying: Bool
+}
+
+private struct CoverFlightKey: EnvironmentKey {
+    static let defaultValue: CoverFlight? = nil
+}
+
+private struct IntroHidesAppKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     /// The launch intro is up: the header hides its logo, which the intro's logo is flying in to replace.
     var introCovering: Bool {
         get { self[IntroCoveringKey.self] }
         set { self[IntroCoveringKey.self] = newValue }
+    }
+
+    var coverFlight: CoverFlight? {
+        get { self[CoverFlightKey.self] }
+        set { self[CoverFlightKey.self] = newValue }
+    }
+
+    /// The launch intro hasn't started flying yet: the app's pieces wait, then move into place like the Live
+    /// switch as the logo flies (owner, 2026-12-05).
+    var introHidesApp: Bool {
+        get { self[IntroHidesAppKey.self] }
+        set { self[IntroHidesAppKey.self] = newValue }
     }
 }
 
@@ -295,6 +338,8 @@ extension EnvironmentValues {
 /// the same place. With no header to land on (signed out) or Reduce Motion, it fades out instead.
 struct LaunchIntro: View {
     let target: IntroTarget
+    /// The app's pieces can come in now (the logo starts flying, or the intro starts fading).
+    var onReveal: () -> Void = {}
     /// Called when it is done; `fade` = take it away with a fade (it did not land in the header).
     let onFinished: (_ fade: Bool) -> Void
 
@@ -351,6 +396,7 @@ struct LaunchIntro: View {
     private func run() async {
         if reduceMotion {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
+            onReveal()
             onFinished(true)
             return
         }
@@ -358,6 +404,7 @@ struct LaunchIntro: View {
         try? await Task.sleep(nanoseconds: 1_100_000_000)
         withAnimation(.easeInOut(duration: 0.35)) { settled = true }
         try? await Task.sleep(nanoseconds: 450_000_000)
+        onReveal()
         guard target.mark != nil else {
             onFinished(true)
             return

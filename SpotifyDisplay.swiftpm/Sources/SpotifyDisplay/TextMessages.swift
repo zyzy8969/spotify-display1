@@ -410,6 +410,13 @@ struct TextPageContent: View {
                     .padding(.top, 10)
             }
         }
+        // Tapping anywhere off the field closes the keyboard (owner, 2026-12-05: it only closed with Done).
+        // A background takes only taps nothing in front of it handled, so buttons and the field still work.
+        .background(
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { editing = false }
+        )
     }
 
     private func swatch(_ hex: UInt32, on: Bool, label: String, action: @escaping () -> Void) -> some View {

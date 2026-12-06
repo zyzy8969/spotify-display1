@@ -4,6 +4,14 @@ Last updated: 2026-12-05
 
 ## What was committed
 
+- **2026-12-05, `feat/redesign` (after 4d46ba3, NOT committed yet, app only):** intro: the cover grows in and the
+  words and controls rise as the logo flies (`introHidesApp`); Settings no longer uses the Live layout: the
+  player fades, Settings comes in under the header and the cover flies into its box card (`CoverFlight`,
+  `matchedGeometryEffect`); glow back (a `drawingGroup` clipped its blur); box a little bigger (0.45 of the
+  height, max 316), title up, controls down; status line and bar use the LED's exact RGB (LED_RGB_*) and the
+  status line follows the LED state for state; expanded transfers use dense rows whose pictures move from the
+  short list; GIF tiles show only their length, bottom left; Text page: tapping off the field or scrolling
+  closes the keyboard. No BLE change.
 - **2026-12-05, `feat/redesign` (after 54adbc7, NOT committed yet, awaiting CI and device test):** board waiting /
   connected screens larger (60 px mark, 25 px title, 12 px mono) and the searching flash resyncs the panel window
   first (a stray blue line); song bar takes the status light colour; Settings opens with the Live layout move;

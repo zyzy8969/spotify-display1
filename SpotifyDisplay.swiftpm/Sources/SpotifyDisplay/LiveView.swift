@@ -26,6 +26,9 @@ struct NerdLogView: View {
     /// folds away, one spring (owner, 2026-12-05: "another transition how everything re arranges not
     /// just a swipe up"). nil = the normal Live column.
     @State private var expanded: Expanded?
+    /// Each transfer's picture moves between the short list and the full one (owner, 2026-12-05: like the
+    /// normal-to-Live switch).
+    @Namespace private var thumbs
 
     private enum Expanded { case transfers, log }
 
@@ -93,18 +96,19 @@ struct NerdLogView: View {
                     expandButton(open: true, label: "all transfers") { toggle(.transfers) }
                 }
                 ScrollView(.vertical, showsIndicators: true) {
+                    // Dense rows (owner, 2026-12-05: "we can fit more"): picture, name and time, one mono line.
                     StatsPanel {
                         let newestFirst = Array(entries.reversed())
                         ForEach(Array(newestFirst.enumerated()), id: \.element.id) { item in
                             if item.offset > 0 { StatsPanelRule() }
-                            TransferHistoryRow(entry: item.element)
+                            DenseTransferRow(entry: item.element, thumbs: thumbs)
                         }
                     }
                 }
             }
             .transition(.opacity)
         } else {
-            CacheHistory(entries: entries) { toggle(.transfers) }
+            CacheHistory(entries: entries, thumbs: thumbs) { toggle(.transfers) }
                 .transition(.opacity)
         }
     }
@@ -372,6 +376,8 @@ struct LiveDetails: View {
 struct CacheHistory: View {
     let entries: [TransferLogEntry]
     var limit = 3
+    /// Shared with the expanded list, so each picture moves between the two.
+    var thumbs: Namespace.ID? = nil
     /// Opens the full history; nil hides the button.
     var onExpand: (() -> Void)? = nil
     @Environment(\.theme) private var theme
@@ -404,7 +410,7 @@ struct CacheHistory: View {
                 StatsPanel {
                     ForEach(Array(recent.enumerated()), id: \.element.id) { item in
                         if item.offset > 0 { StatsPanelRule() }
-                        CompactTransferRow(entry: item.element)
+                        CompactTransferRow(entry: item.element, thumbs: thumbs)
                     }
                 }
             }
@@ -415,11 +421,13 @@ struct CacheHistory: View {
 /// Badge, name (time), seconds: one line of the Live column's transfer list.
 struct CompactTransferRow: View {
     let entry: TransferLogEntry
+    var thumbs: Namespace.ID? = nil
     @Environment(\.theme) private var theme
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             TransferThumb(entry: entry, side: 26)
+                .matched(entry.id, in: thumbs)
             TransferBadge(entry: entry)
             Text(TransferText.title(entry))
                 .themeText(.rowValue)
@@ -554,5 +562,53 @@ private extension View {
             .clipped()
             .allowsHitTesting(!folded)
             .accessibilityHidden(folded)
+    }
+}
+
+/// One transfer in the expanded Live list: picture, name, seconds and badge on one line, the mono summary
+/// under it. Smaller than the Transfers page's rows so more fit.
+struct DenseTransferRow: View {
+    let entry: TransferLogEntry
+    var thumbs: Namespace.ID? = nil
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            TransferThumb(entry: entry, side: 34)
+                .matched(entry.id, in: thumbs)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(TransferText.title(entry))
+                        .themeText(.rowValue)
+                        .foregroundStyle(theme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    TransferBadge(entry: entry)
+                }
+                Text(TransferText.summary(entry))
+                    .themeText(.statCaption)
+                    .monospacedDigit()
+                    .foregroundStyle(theme.inkFaint)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(TransferBadge.spoken(entry)) at \(TransferText.title(entry)), \(StatsFormat.spoken(entry.totalMs)) seconds"
+        )
+    }
+}
+
+private extension View {
+    /// `matchedGeometryEffect` when there is a namespace.
+    @ViewBuilder
+    func matched(_ id: UUID, in namespace: Namespace.ID?) -> some View {
+        if let namespace {
+            matchedGeometryEffect(id: id, in: namespace)
+        } else {
+            self
+        }
     }
 }

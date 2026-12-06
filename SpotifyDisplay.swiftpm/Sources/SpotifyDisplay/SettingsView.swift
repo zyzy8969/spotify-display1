@@ -12,6 +12,7 @@ struct SettingsView: View {
 
     @Environment(\.dismiss) private var sheetDismiss
     @Environment(\.tabPage) private var tabPage
+    @Environment(\.coverFlight) private var coverFlight
     /// Back to Now when shown as a tab; otherwise closes the sheet.
     private func dismiss() { if let tabPage { tabPage() } else { sheetDismiss() } }
     @Environment(\.theme) private var theme
@@ -172,6 +173,13 @@ struct SettingsView: View {
                     }
                     .frame(width: 44, height: 44)
                     .clipShape(RoundedRectangle(cornerRadius: 2))
+                    // The player's cover flies in here when Settings opens (and back out when it closes).
+                    .background {
+                        if let flight = coverFlight {
+                            Color.clear.matchedGeometryEffect(id: "cover", in: flight.namespace, isSource: flight.atCard)
+                        }
+                    }
+                    .opacity(coverFlight?.flying == true ? 0 : 1)
                 }
                 .frame(width: 64, height: 64)
                 .accessibilityHidden(true)

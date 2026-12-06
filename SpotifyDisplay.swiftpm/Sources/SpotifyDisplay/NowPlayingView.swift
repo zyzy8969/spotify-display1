@@ -5,7 +5,7 @@ import PhotosUI
 // MARK: - Layout metrics
 
 enum ArtMetrics {
-    static let maxSide: CGFloat = 300
+    static let maxSide: CGFloat = 316
 
     /// Square side for the big cover. Depends only on the safe-area size of the screen (and whether
     /// text is at an accessibility size), never on sibling views, so badges, progress and errors
@@ -13,7 +13,8 @@ enum ArtMetrics {
     static func side(for size: CGSize, margin: CGFloat, accessibilityText: Bool = false) -> CGFloat {
         let byWidth = size.width - margin * 2
         // 0.42 (was 0.46): the Figma column also holds the status line, the song bar and the chips row.
-        let byHeight = size.height * (accessibilityText ? 0.34 : 0.42)
+        // 0.45 (owner, 2026-12-05: "a smudge bigger").
+        let byHeight = size.height * (accessibilityText ? 0.34 : 0.45)
         return max(120, min(maxSide, byWidth, byHeight)).rounded(.down)
     }
 
@@ -123,12 +124,15 @@ struct NowPlayingScreen: View {
     @State private var showPhotos = false
     /// Which tab shows (Figma: Now / Library / Box).
     @State private var tab: AppTab = .now
-    /// Settings is open in the compact layout's lower area (owner, 2026-12-05: the gear should move the
-    /// elements like Live does, not slide a page over).
+    /// Settings is open under the header, in place of the player (owner, 2026-12-05: "the cover should go to
+    /// where it says connected", not the Live layout).
     @State private var settingsOpen = false
-    /// What the compact layout's lower area shows right now: Settings or the Live column. Changes with the
-    /// layout, so Live's column doesn't flash in while Settings closes.
-    @State private var lowerIsSettings = false
+    /// The cover's flight between the player and Settings' box card: `coverAtCard` picks which of the two
+    /// places the flying copy follows (`matchedGeometryEffect`); `coverFlying` shows that copy (and hides
+    /// the two real ones) only while it moves.
+    @Namespace private var coverNS
+    @State private var coverAtCard = false
+    @State private var coverFlying = false
     /// When the running send started moving bytes, for the live KB/s on the status line.
     @State private var transferStartedAt: Date?
     /// What the keychain shows right now, decoded once per change instead of on every render.
@@ -173,6 +177,8 @@ struct NowPlayingScreen: View {
     @State private var showBrightness = false
     /// The person's switched-off transitions, for the transition chip (same storage as the picker).
     @AppStorage(TransitionPrefs.storageKey) private var disabledTransitionsRaw = ""
+    /// The launch intro is still up: the cover and the words wait out of place, then move in.
+    @Environment(\.introHidesApp) private var introHidesApp
 
     var body: some View {
         // No bottom bar (Figma, owner 2026-12-05): Library and Settings open from the header's squares
@@ -225,11 +231,34 @@ struct NowPlayingScreen: View {
                     .padding(.horizontal, theme.margin)
                     // The last-transition bubble hangs below the header, over the cover.
                     .zIndex(1)
-                ScrollIf(enabled: scrolls) {
-                    player(size: geo.size, scrolls: scrolls)
+                ZStack(alignment: .top) {
+                    ScrollIf(enabled: scrolls) {
+                        player(size: geo.size, scrolls: scrolls)
+                    }
+                    .padding(.bottom, bottomPad)
+                    .opacity(settingsOpen ? 0 : playerOpacity)
+                    .allowsHitTesting(!settingsOpen)
+                    .accessibilityHidden(settingsOpen)
+                    if settingsOpen {
+                        // Its "‹ Now" closes it, the same as the gear.
+                        SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
+                            .environment(\.tabPage, { setSettings(false) })
+                            .environment(\.coverFlight, CoverFlight(namespace: coverNS, atCard: coverAtCard, flying: coverFlying))
+                            .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : ModeMotion.lowerRise)))
+                    }
                 }
-                .padding(.bottom, bottomPad)
-                .opacity(playerOpacity)
+            }
+            // The cover's copy while it flies between the player and Settings' box card.
+            .overlay(alignment: .topLeading) {
+                if coverFlying, let image = swapFront ?? shownImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .matchedGeometryEffect(id: "cover", in: coverNS, isSource: false)
+                        .clipShape(RoundedRectangle(cornerRadius: coverAtCard ? 2 : theme.artCornerRadius))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background {
@@ -281,21 +310,6 @@ struct NowPlayingScreen: View {
         }
         .onChange(of: nerdOn) { _ in
             applyMode(compactOn)
-        }
-        .onChange(of: settingsOpen) { open in
-            if open {
-                withAnimation(reduceMotion ? nil : ModeMotion.spring) { lowerIsSettings = true }
-                applyMode(true)
-            } else if nerdOn {
-                // Back to Live: the lower area swaps with the same spring, the cover stays put.
-                withAnimation(reduceMotion ? nil : ModeMotion.spring) { lowerIsSettings = false }
-            } else {
-                applyMode(false)
-                // Settings stays under the shrinking layout until it is folded away.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                    if !settingsOpen { lowerIsSettings = false }
-                }
-            }
         }
         .onChange(of: bleManager.currentAlbumArt) { newData in
             // During a fresh send this is the picture being sent: hold it until the board confirms.
@@ -364,8 +378,29 @@ struct NowPlayingScreen: View {
     /// The nerd layout shows only while the feature is on in Settings and the icon is toggled on.
     private var nerdOn: Bool { nerdEnabled && nerdMode }
 
-    /// The compact layout (small cover top left, lower area below): Live, or Settings open.
-    private var compactOn: Bool { nerdOn || settingsOpen }
+    /// The compact layout (small cover top left, the Live column below).
+    private var compactOn: Bool { nerdOn }
+
+    // MARK: Settings
+
+    private func setSettings(_ open: Bool) {
+        guard open != settingsOpen else { return }
+        let flies = !reduceMotion && shownImage != nil
+        // The copy starts where the cover is now; both places are laid out, so it can.
+        coverAtCard = !open
+        coverFlying = flies
+        if open {
+            withAnimation(.easeOut(duration: 0.22)) { settingsOpen = true }
+        }
+        DispatchQueue.main.async {
+            withAnimation(ModeMotion.spring) { coverAtCard = open }
+            // Closing: Settings goes as the cover leaves its card.
+            if !open { withAnimation(.easeOut(duration: 0.22)) { settingsOpen = false } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                if coverAtCard == open { coverFlying = false }
+            }
+        }
+    }
 
     /// Moves the layout to `on`: one layout whose pieces move and resize (the cover shrinks into the
     /// corner, title and controls slide beside it, the live details fade in under them), not two
@@ -471,13 +506,13 @@ struct NowPlayingScreen: View {
                 nerdMode: nerdMode,
                 onToggleNerdMode: {
                     // From Settings, Live takes the lower area (and stays on).
-                    if settingsOpen { nerdMode = true; settingsOpen = false } else { nerdMode.toggle() }
+                    if settingsOpen { nerdMode = true; setSettings(false) } else { nerdMode.toggle() }
                 }
             ),
             problem: bleManager.isConnected && stripFailed,
             onLibrary: { go(.library) },
             // Transitions and brightness live in Settings (owner, 2026-12-05).
-            onOpen: { panel in if panel == .settings { settingsOpen.toggle() } else { onOpen(panel) } }
+            onOpen: { panel in if panel == .settings { setSettings(!settingsOpen) } else { onOpen(panel) } }
         )
     }
 
@@ -693,7 +728,15 @@ struct NowPlayingScreen: View {
             row {
                 art(side: nerd ? nerdSide : artSlot)
                     .frame(maxWidth: nerd ? nil : CGFloat.infinity, alignment: .center)
+                    // Launch: the cover grows into place as the intro's logo flies to the corner.
+                    .scaleEffect(introHidesApp ? 0.86 : 1)
+                    .opacity(introHidesApp ? 0 : 1)
+                    .animation(introHidesApp || reduceMotion ? nil : ModeMotion.spring.delay(0.05), value: introHidesApp)
                 trackBlock(column: column, nerdSide: nerdSide)
+                    // ...and the words and controls rise in a beat later, like the Live switch's lower area.
+                    .offset(y: introHidesApp && !reduceMotion ? 28 : 0)
+                    .opacity(introHidesApp ? 0 : 1)
+                    .animation(introHidesApp || reduceMotion ? nil : ModeMotion.spring.delay(0.16), value: introHidesApp)
             }
             .frame(maxWidth: .infinity, alignment: nerd ? .leading : .center)
             // Nerd mode's full-width line under the cover row.
@@ -736,7 +779,8 @@ struct NowPlayingScreen: View {
         let openSpotify = !nerd && coverIsEmpty
         let hidePlayer = !nerd && bleManager.photoHold
         return VStack(alignment: .leading, spacing: 0) {
-            NowStatusLine(text: statusLine.text, color: statusLine.color, trailing: statusLine.trailing)
+            NowStatusLine(text: statusLine.text, color: ledGlow.color ?? theme.inkSoft, trailing: statusLine.trailing,
+                          rainbow: ledGlow.rainbow)
                 .padding(.top, 16)
                 .opacity(nerd ? 0 : 1)
                 .frame(height: nerd ? 0 : nil, alignment: .top)
@@ -759,7 +803,7 @@ struct NowPlayingScreen: View {
                     .scaleEffect(textScale, anchor: .topLeading)
             }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, nerd ? 0 : 26)
+                .padding(.top, nerd ? 0 : 16)
             ZStack {
                 PlaybackControls(spotifyManager: spotifyManager, compact: nerd)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -774,7 +818,8 @@ struct NowPlayingScreen: View {
                         .transition(.opacity)
                 }
             }
-            .padding(.top, nerd ? 2 : 8)
+            // Controls a little lower (owner, 2026-12-05).
+            .padding(.top, nerd ? 2 : 24)
         }
         .frame(width: nerd ? nil : column)
         .frame(maxWidth: nerd ? CGFloat.infinity : nil, minHeight: nerd ? nerdSide : nil, alignment: .topLeading)
@@ -855,20 +900,8 @@ struct NowPlayingScreen: View {
     /// Nerd mode under the progress line: the live details (first, right under the song and its
     /// controls) + cache history + session log.
     private func nerdLowerBlock(size: CGSize, scrolls: Bool) -> some View {
-        ZStack(alignment: .top) {
-            NerdLogView(bleManager: bleManager, spotifyManager: spotifyManager, active: layoutNerd && !lowerIsSettings)
-                .environment(\.themeTextScale, ArtMetrics.compactTextScale)
-                .opacity(lowerIsSettings ? 0 : 1)
-                .allowsHitTesting(!lowerIsSettings)
-                .accessibilityHidden(lowerIsSettings)
-            if lowerIsSettings {
-                // Its "‹ Now" closes it (the same as the gear).
-                SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
-                    .environment(\.tabPage, { settingsOpen = false })
-                    .padding(.horizontal, -theme.margin)
-                    .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : ModeMotion.lowerRise)))
-            }
-        }
+        NerdLogView(bleManager: bleManager, spotifyManager: spotifyManager, active: layoutNerd && !settingsOpen)
+            .environment(\.themeTextScale, ArtMetrics.compactTextScale)
         .frame(height: scrolls ? max(300, size.height * 0.6) : nil)
         .frame(maxHeight: scrolls ? nil : CGFloat.infinity, alignment: .top)
     }
@@ -970,18 +1003,25 @@ struct NowPlayingScreen: View {
         bleManager.statusLedLevel > 0 && !bleManager.isConnected
     }
 
+    /// The LED's colour right now, with the firmware's exact values (`StripColors`, main.cpp LED_RGB_*).
+    /// Also the status line's colour (owner, 2026-12-05: "the same color as the led ... so its accurate").
     private var ledGlow: (color: Color?, rainbow: Bool) {
         if bleManager.statusLedLevel == 0 { return (nil, false) }
-        if !bleManager.isConnected { return (Color(hex: 0x0A84FF), false) }
+        if !bleManager.isConnected { return (StripColors.check(theme), false) }  // the searching flash, LED_RGB_BLUE
         if case .ended = stripRun, stripFailed { return (StripColors.error(theme), false) }
-        if case .finished = stripRun { return (Color(hex: 0x1DB954), false) }
+        if case .finished = stripRun { return (StripColors.done(theme), false) }
         switch bleManager.boardLight {
         case .new, .ahead, .cache:
+            if bleManager.lightStyle == .developer {
+                // Developer lights: blue while it checks the card, orange for a cover sent new.
+                if case .new = bleManager.boardLight { return (StripColors.fresh(theme), false) }
+                return (StripColors.check(theme), false)
+            }
             if bleManager.loadingColour == .rainbow { return (nil, true) }
             return (StripColors.loading(bleManager.loadingColour, theme), false)
         case .off: break
         }
-        if spotifyManager.currentTrack == nil && !bleManager.photoHold { return (Color(hex: 0x1DB954), false) }
+        if spotifyManager.currentTrack == nil && !bleManager.photoHold { return (StripColors.done(theme), false) }
         switch bleManager.songLight {
         case .off: return (nil, false)
         case .rainbow: return (nil, true)
@@ -1001,6 +1041,9 @@ struct NowPlayingScreen: View {
             // A GIF on the keychain plays here too, frame for frame (only while it is the front card).
             animation: shownIsPhoto ? bleManager.playingAnimation : nil
         )
+        // Where the cover flies from / back to when Settings opens and closes.
+        .background(Color.clear.matchedGeometryEffect(id: "cover", in: coverNS, isSource: !coverAtCard))
+        .opacity(coverFlying ? 0 : 1)
         // While the box shows its own screen (looking for the phone, or nothing played yet) the cover spot
         // shows that screen too (Figma "0 · Intro"). The stage stays underneath, so transitions keep their view.
         .overlay {
@@ -1434,6 +1477,7 @@ struct StatusHeader: View {
     let onOpen: (Panel) -> Void
 
     @Environment(\.theme) private var theme
+    @Environment(\.introHidesApp) private var introHidesApp
     @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
 
     var body: some View {
@@ -1458,6 +1502,9 @@ struct StatusHeader: View {
                 }
             }
             .padding(.trailing, -3)
+            // Launch: the squares fade in after the logo has started for the corner.
+            .opacity(introHidesApp ? 0 : 1)
+            .animation(introHidesApp ? nil : .easeOut(duration: 0.3).delay(0.25), value: introHidesApp)
         }
         .padding(.top, 4)
     }
@@ -1836,16 +1883,18 @@ enum StripTiming {
 /// orange = a new cover on its way, green = done, red = error. On the white themes the LED's pure
 /// green is darkened to keep 3:1 against the page; the hue stays the LED's.
 enum StripColors {
+    // The firmware's own LED values (main.cpp LED_RGB_*), exactly (owner, 2026-12-05: "the exact code so
+    // its accurate"). Only white differs on a light page, where it would vanish.
     static func check(_ theme: Theme) -> Color {
-        theme.colorScheme == .dark ? Color(hex: 0x3D7BFF) : Color(hex: 0x0050FF)
+        Color(hex: 0x0050FF)  // LED_RGB_BLUE
     }
 
     static func fresh(_ theme: Theme) -> Color {
-        Color(hex: 0xFF5A00)
+        Color(hex: 0xFF5A00)  // LED_RGB_ORANGE
     }
 
     static func done(_ theme: Theme) -> Color {
-        theme.colorScheme == .dark ? Color(hex: 0x00FF28) : Color(hex: 0x00A01E)
+        Color(hex: 0x1DB954)  // LED_RGB_GREEN
     }
 
     static func error(_ theme: Theme) -> Color {
@@ -2376,7 +2425,7 @@ struct SideGlow: View {
         }
         .frame(width: Self.drawSide * 0.95, height: Self.drawSide * 0.8)
         .blur(radius: Self.drawSide * 0.09)
-        .drawingGroup()
+        // No drawingGroup here: it clipped the blur to the bars' frame and the glow all but vanished.
         .scaleEffect(side / Self.drawSide)
         .frame(width: side * 0.95, height: side * 0.8)
         // A little stronger than before (owner, 2026-12-05: was 0.35 / 0.22), as in Figma.

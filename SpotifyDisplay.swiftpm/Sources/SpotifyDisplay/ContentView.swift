@@ -18,6 +18,8 @@ struct ContentView: View {
     @State private var showIntro = true
     /// Where the header's logo is, for the intro to land on.
     @State private var introTarget = IntroTarget()
+    /// The intro's logo has started flying: the app's pieces move in.
+    @State private var introRevealed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -30,7 +32,7 @@ struct ContentView: View {
             if showIntro {
                 // About 2.3 s: the rainbow stops on white and the logo flies into the header. The app keeps
                 // looking for the box underneath the whole time, so this costs no connection time.
-                LaunchIntro(target: introTarget) { fade in
+                LaunchIntro(target: introTarget, onReveal: { introRevealed = true }) { fade in
                     if fade {
                         withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.4)) { showIntro = false }
                     } else {
@@ -43,6 +45,7 @@ struct ContentView: View {
         }
         .environment(\.theme, theme)
         .environment(\.introCovering, showIntro)
+        .environment(\.introHidesApp, showIntro && !introRevealed)
         .onPreferenceChange(IntroTargetKey.self) { introTarget = $0 }
         .sheet(item: $panel) { panel in
             sheetContent(panel)

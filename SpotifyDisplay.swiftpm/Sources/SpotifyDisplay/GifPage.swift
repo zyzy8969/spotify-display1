@@ -446,10 +446,8 @@ private struct RecentGifTile: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: theme.artCornerRadius))
+        // Only its length, bottom left (owner, 2026-12-05: "it doesn't need to say gif").
         .overlay(alignment: .bottomLeading) {
-            TileTag(text: "GIF")
-        }
-        .overlay(alignment: .topTrailing) {
             if let seconds {
                 TileTag(text: GifDuration.label(seconds))
             }

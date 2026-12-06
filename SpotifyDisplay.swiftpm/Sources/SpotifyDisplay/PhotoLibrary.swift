@@ -342,7 +342,8 @@ struct PhotoLibraryView: View {
             .padding(.horizontal, theme.margin + 4)
             .padding(.bottom, 32)
         }
-        .scrollDismissesKeyboard(.interactively)
+        // Any scroll closes the keyboard at once; the interactive drag fought the Text page's editor.
+        .scrollDismissesKeyboard(.immediately)
         .background(theme.background.ignoresSafeArea())
         .alert("Delete \(selected.count) photo\(selected.count == 1 ? "" : "s")?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
