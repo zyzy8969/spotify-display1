@@ -4,7 +4,25 @@ Last updated: 2026-12-05
 
 ## What was committed
 
-- **2026-12-06, `feat/redesign` (after 015d91a, NOT committed yet):**
+- **2026-12-06, `feat/redesign` (after 25554eb, NOT committed yet):**
+  - Glow beside the box only, top to bottom of its left and right sides (`SideGlow`: bars past the case, blur
+    masked to the case height). Figma matches.
+  - QR: the New QR code preview shows an example code until a link is typed, drawn like Figma 23 (as the box
+    shows it, full strength, logo in the middle) with "EXAMPLE" under it (Figma's QR · New frames still show
+    it faded: fix when the Figma MCP limit resets); Style is
+    Classic / Invert (one button that swaps code and background, lit while inverted). Figma matches; its colour
+    rows redrawn as the app's 24-colour `ScreenColourGrid`. Figma archive deleted (owner).
+  - All devices (owner: iPhone sizes, iPad, Mac): `TARGETED_DEVICE_FAMILY = "1,2"`,
+    `SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES` (gen_xcodeproj.py, regenerated). Info.plist: iPhone portrait
+    only, iPad all four orientations. The app is one centred column at most 600 pt wide (`ArtMetrics.maxColumn`,
+    ContentView). Cover cap by width (`ArtMetrics.cap`): 316 up to 6.3" phones (unchanged), 380 Plus / Pro Max,
+    460 iPad / Mac; still at most 45 % of the height (SE smaller).
+  - NOT done: Figma section "10 · Screen sizes" (SE, 6.3", Pro Max, iPad portrait + landscape, Mac window) and
+    the Now frames' box size fix (drawn at 299 pt; code is 267 on a 393 pt phone). Figma's Starter plan ran out
+    of MCP calls; redo when it resets.
+  - Device checks: SE, a Pro Max, an iPad (both orientations, Split View / Slide Over), a Mac (needs a signed
+    build: the unsigned IPA cannot be installed on a Mac).
+- **2026-12-06, `feat/redesign` (after 015d91a, committed as 25554eb):**
   - Board intro = the app's: logo and "the box" in ink, only the small square turns through the rainbow (2.5 s a
     turn, 85 % saturation) for 1.1 s, then eases to ink over 0.35 s; the LED shows the same colour (gamma-decoded).
     With no phone it then moves into the searching screen (`bootToWaiting`, frames composed in `composeBuffer`).

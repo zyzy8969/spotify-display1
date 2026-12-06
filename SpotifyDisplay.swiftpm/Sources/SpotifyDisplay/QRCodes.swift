@@ -341,6 +341,9 @@ struct QRNewSheet: View {
     @State private var title = ""
     @State private var style = QRStyle.classic
 
+    /// Drawn (faded) in the preview until a link is typed; never saved or sent.
+    private static let exampleLink = "https://example.com"
+
     private var link: String { QRRenderer.normalised(typed) }
 
     var body: some View {
@@ -424,10 +427,18 @@ struct QRNewSheet: View {
     private var preview: some View {
         ZStack {
             if link.isEmpty {
-                RoundedRectangle(cornerRadius: 2)
-                    .stroke(theme.rule, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .frame(width: 220, height: 220)
-                    .overlay(Text("Your code shows here").themeText(.footnote).foregroundStyle(theme.inkFaint))
+                // An example code until a link is typed (owner, 2026-12-06): the code as the box shows it
+                // (Figma 23 "On the box · QR": black on white, box logo in the middle), full strength, so the
+                // style choices below show on a real code from the start. The word sits under it, not on it.
+                VStack(spacing: 8) {
+                    QRCodeView(link: Self.exampleLink, side: 220, style: style)
+                    Text("EXAMPLE")
+                        .themeText(.eyebrow)
+                        .foregroundStyle(theme.inkFaint)
+                }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Example code. Your code shows here once you add a link.")
+                    .transition(.opacity)
             } else {
                 QRCodeView(link: link, side: 220, style: style)
                     .transition(.opacity)
@@ -564,10 +575,11 @@ struct QRStyleEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             BoxSection(label: "Style") {
+                // One "Invert" (owner, 2026-12-06: "cant we have one button"): it swaps the code and background
+                // colours, so on Classic it gives white on black and tapping again goes back. Lit while inverted.
                 HStack(spacing: 8) {
                     preset("Classic", selected: style == .classic) { style = .classic }
-                    preset("Inverted", selected: style == QRStyle.classic.swapped) { style = QRStyle.classic.swapped }
-                    preset("Invert", selected: false) { style = style.swapped }
+                    preset("Invert", selected: style.isInverted) { style = style.swapped }
                 }
             }
             row("Code", value: style.dark) { style.dark = $0 }

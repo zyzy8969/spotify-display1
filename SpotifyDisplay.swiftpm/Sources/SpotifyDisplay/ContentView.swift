@@ -30,7 +30,11 @@ struct ContentView: View {
         ZStack {
             theme.background
                 .ignoresSafeArea()
+            // iPad / Mac / wide windows: one centred column, never wider than a big phone's layout allows
+            // (`ArtMetrics.maxColumn`); phones are narrower than the cap, so nothing changes there.
             screen
+                .frame(maxWidth: ArtMetrics.maxColumn)
+                .frame(maxWidth: .infinity)
             if showIntro {
                 // About 2.3 s: the rainbow stops on white and the logo flies into the header. The app keeps
                 // looking for the box underneath the whole time, so this costs no connection time.

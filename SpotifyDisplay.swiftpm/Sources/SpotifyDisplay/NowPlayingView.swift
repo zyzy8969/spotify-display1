@@ -7,6 +7,19 @@ import PhotosUI
 enum ArtMetrics {
     static let maxSide: CGFloat = 316
 
+    /// Widest the app's column gets (iPad, Mac, a wide window): everything stays a phone-shaped column,
+    /// centred, so nothing stretches across a big screen.
+    static let maxColumn: CGFloat = 600
+
+    /// The cover's cap for this width (owner, 2026-12-06: "optimize the all devices"): phones up to the
+    /// 6.3" size keep 316, the tuned size; Plus / Pro Max phones go to 380; iPad and Mac columns to 460.
+    /// The height share below still limits it, so short screens (SE) shrink it instead.
+    static func cap(forWidth width: CGFloat) -> CGFloat {
+        if width > 500 { return 460 }
+        if width > 410 { return 380 }
+        return maxSide
+    }
+
     /// Square side for the big cover. Depends only on the safe-area size of the screen (and whether
     /// text is at an accessibility size), never on sibling views, so badges, progress and errors
     /// coming and going cannot resize the art.
@@ -15,7 +28,7 @@ enum ArtMetrics {
         // 0.42 (was 0.46): the Figma column also holds the status line, the song bar and the chips row.
         // 0.45 (owner, 2026-12-05: "a smudge bigger").
         let byHeight = size.height * (accessibilityText ? 0.34 : 0.45)
-        return max(120, min(maxSide, byWidth, byHeight)).rounded(.down)
+        return max(120, min(cap(forWidth: size.width), byWidth, byHeight)).rounded(.down)
     }
 
     /// Nerd mode: the small cover at the top left. 11% of the screen height, kept within 76...92 pt,
@@ -2526,11 +2539,20 @@ struct SideGlow: View {
                 bars(fill)
             }
         }
-        .frame(width: Self.drawSide * 0.95, height: Self.drawSide * 0.8)
+        .frame(width: Self.drawSide * 0.95, height: Self.drawSide * 1.1)
         .blur(radius: Self.drawSide * 0.09)
+        // Along the whole left and right sides, top to bottom, never above or below the box (owner,
+        // 2026-12-06): the bars run past the case and the blur is cut to the case's own height, with only a
+        // short fade at its very top and bottom. Wide enough that the sides spread freely.
+        .frame(width: Self.drawSide * 1.6, height: Self.drawSide)
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                     .init(color: .black, location: 0.05),
+                                     .init(color: .black, location: 0.95),
+                                     .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
         // No drawingGroup here: it clipped the blur to the bars' frame and the glow all but vanished.
         .scaleEffect(side / Self.drawSide)
-        .frame(width: side * 0.95, height: side * 0.8)
+        .frame(width: side * 1.6, height: side)
         // A little stronger than before (owner, 2026-12-05: was 0.35 / 0.22), as in Figma.
         .opacity(color == nil && !rainbow ? 0 : (theme.colorScheme == .dark ? 0.45 : 0.28))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: color == nil)

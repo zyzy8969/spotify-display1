@@ -327,8 +327,9 @@ common_target_lines = [
     f'HEADER_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/{CORE_REL}/include");',
     "SWIFT_EMIT_LOC_STRINGS = YES;",
     f'SWIFT_OBJC_BRIDGING_HEADER = "{BRIDGING_HEADER}";',
+    "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;",
     "SWIFT_VERSION = 5.0;",
-    "TARGETED_DEVICE_FAMILY = 1;",
+    "TARGETED_DEVICE_FAMILY = \"1,2\";",
 ]
 
 p("/* Begin XCBuildConfiguration section */")
@@ -418,7 +419,7 @@ test_target_lines = [
     'PRODUCT_NAME = "$(TARGET_NAME)";',
     f'SWIFT_OBJC_BRIDGING_HEADER = "{BRIDGING_HEADER}";',
     "SWIFT_VERSION = 5.0;",
-    "TARGETED_DEVICE_FAMILY = 1;",
+    "TARGETED_DEVICE_FAMILY = \"1,2\";",
     'TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SpotifyDisplay.app/SpotifyDisplay";',
 ]
 for conf_id, conf_name, extra in [
