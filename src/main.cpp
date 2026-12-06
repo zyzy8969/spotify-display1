@@ -1247,10 +1247,11 @@ volatile uint8_t statusLedLevel = 255;
 // white, amber, pink, teal; 1.20 adds 6-10 orange, yellow, cyan, lavender, coral and 11 rainbow. loop() saves style + colour in NVS when they change.
 #define LED_STYLE_CONSUMER 0
 #define LED_STYLE_DEVELOPER 1
-#define LED_LOAD_COLOURS 14  // 0-10 solid colours, 11 = rainbow (1.20), 12 = custom RGB (1.23), 13 = gradient (1.24)
+#define LED_LOAD_COLOURS 15  // 0-10 solid colours, 11 = rainbow (1.20), 12 = custom RGB (1.23), 13 = gradient (1.24), 14 = none (1.34)
 #define LED_LOAD_RAINBOW 11
 #define LED_LOAD_CUSTOM 12
 #define LED_LOAD_GRADIENT 13
+#define LED_LOAD_NONE 14  // 1.34: no loading light (the song light stays, or the LED stays dark)
 // BLE_PROTOCOL 1.24: byte 13 = gradient colour count (0-6), then that many RGB triples. Loading colour 13
 // fades through them in a loop.
 #define LED_GRADIENT_MAX 6
@@ -1266,7 +1267,18 @@ volatile uint8_t ledLoadColour = 0;
 #define LED_SONG_RAINBOW 1
 #define LED_SONG_COLOUR 2
 #define LED_SONG_ALBUM 3
+// BLE_PROTOCOL 1.34: mode 4 = fade between the song colours that follow the gradient block (count + RGB
+// triples), a few seconds each. A pre-1.34 board reads 4 as off.
+#define LED_SONG_FADE 4
 volatile uint8_t ledSongMode = LED_SONG_OFF;
+volatile uint8_t ledSongFadeCount = 0;
+volatile uint32_t ledSongFade[LED_GRADIENT_MAX] = {0};
+// BLE_PROTOCOL 1.34: rainbow speeds, after the song fade colours: loading rainbow turn in 100 ms steps,
+// song rainbow turn in 1 s steps (0 = the default).
+#define LED_LOAD_RAINBOW_DEFAULT_MS 800
+#define LED_SONG_RAINBOW_DEFAULT_MS 8000
+volatile uint32_t ledLoadRainbowMs = LED_LOAD_RAINBOW_DEFAULT_MS;
+volatile uint32_t ledSongRainbowMs = LED_SONG_RAINBOW_DEFAULT_MS;
 volatile uint32_t ledSongRGB = 0xFFFFFF;
 // Album colour worked out on the board from the cover it just drew (2026-12-03), same method as the
 // app's AlbumLightColour (frameGlowColour). In mode 3 it wins over the app's colour, which only arrives
@@ -1290,7 +1302,7 @@ class StatusLedCallbacks: public NimBLECharacteristicCallbacks {
         statusLedLevel = (uint8_t)value[0];
         if (value.length() >= 5) ledIdleRainbow = (uint8_t)value[4] != 0;
         if (value.length() >= 9) {
-            const uint8_t mode = (uint8_t)value[5] <= LED_SONG_ALBUM ? (uint8_t)value[5] : LED_SONG_OFF;
+            const uint8_t mode = (uint8_t)value[5] <= LED_SONG_FADE ? (uint8_t)value[5] : LED_SONG_OFF;
             const uint32_t rgb = ((uint32_t)(uint8_t)value[6] << 16) | ((uint32_t)(uint8_t)value[7] << 8) |
                                  (uint8_t)value[8];
             if (mode != ledSongMode || rgb != ledSongRGB) {
@@ -1324,6 +1336,32 @@ class StatusLedCallbacks: public NimBLECharacteristicCallbacks {
                 }
                 ledGradientCount = n;
                 if (changed && ledLoadColour == LED_LOAD_GRADIENT) ledColourChanged = true;
+                // 1.34: song fade colours right after the gradient: count (0-6), then RGB triples.
+                const size_t g = 13u + 3u * n;
+                if (value.length() >= g + 1) {
+                    const uint8_t m = (uint8_t)value[g] <= LED_GRADIENT_MAX ? (uint8_t)value[g] : LED_GRADIENT_MAX;
+                    if (value.length() >= g + 1 + 3u * m) {
+                        bool fadeChanged = m != ledSongFadeCount;
+                        for (uint8_t i = 0; i < m; i++) {
+                            const size_t o = g + 1 + 3 * i;
+                            const uint32_t rgb = ((uint32_t)(uint8_t)value[o] << 16) |
+                                                 ((uint32_t)(uint8_t)value[o + 1] << 8) | (uint8_t)value[o + 2];
+                            if (rgb != ledSongFade[i]) fadeChanged = true;
+                            ledSongFade[i] = rgb;
+                        }
+                        ledSongFadeCount = m;
+                        if (fadeChanged && ledSongMode == LED_SONG_FADE) ledSongChanged = true;
+                        const size_t r = g + 1 + 3u * m;
+                        if (value.length() >= r + 2) {
+                            const uint8_t lr = (uint8_t)value[r], sr = (uint8_t)value[r + 1];
+                            const uint32_t loadMs = lr ? (uint32_t)lr * 100u : LED_LOAD_RAINBOW_DEFAULT_MS;
+                            const uint32_t songMs = sr ? (uint32_t)sr * 1000u : LED_SONG_RAINBOW_DEFAULT_MS;
+                            if (loadMs != ledLoadRainbowMs && ledLoadColour == LED_LOAD_RAINBOW) ledColourChanged = true;
+                            ledLoadRainbowMs = loadMs;
+                            ledSongRainbowMs = songMs;
+                        }
+                    }
+                }
             }
         }
         if (value.length() >= 4) {
@@ -1514,12 +1552,20 @@ static void announceTransitionStart(int drawn, uint32_t seed, bool oldBlack, flo
   bleNotify(pMsgChar);
 }
 
+static bool renderBoardScreenTo(uint16_t* buf);
+
 // Draw `buffer` (the new cover) with transition `t`. Frame-composed transitions read the old
 // cover from prevBuffer. Afterwards prevBuffer holds the new cover for the next transition.
 static void runTransition(TransitionType t, uint16_t* buffer, int width, int height) {
   const bool canCompose = prevBuffer && composeBuffer;
-  const bool oldBlack = canCompose && !panelShowsImage;
-  if (oldBlack) memset(prevBuffer, 0, IMAGE_SIZE);  // old = black, not a stale cover
+  // No cover up: the old picture is the board's own screen (its logo or "play something"), so the first cover
+  // comes out of what is really on the panel, as the app's mirror does (owner, 2026-12-06). Black only when
+  // no such screen is known. BLE_PROTOCOL: oldBlack stays 0 then; the app renders the same screen.
+  bool oldBlack = false;
+  if (canCompose && !panelShowsImage && !renderBoardScreenTo(prevBuffer)) {
+    memset(prevBuffer, 0, IMAGE_SIZE);  // old = black, not a stale cover
+    oldBlack = true;
+  }
   const uint16_t* oldB = canCompose ? prevBuffer : nullptr;
   // Resync the panel's drawing rectangle. Arduino_ST7789 skips CASET/RASET when the window equals
   // the last one it sent; if one of those commands was ever garbled on the wire, every later
@@ -1732,6 +1778,46 @@ static void fillScreenResynced(uint16_t color) {
     gfx->fillScreen(color);
 }
 
+// The box's own screens draw through these, so the same code can draw a screen into a 240 x 240 buffer
+// instead of the panel (`boxCanvas`): for the boot intro's frames (one write each, no flicker) and as the
+// old picture of the transition into the first cover (`renderBoardScreenTo`).
+static uint16_t* boxCanvas = nullptr;
+
+static void boxFillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t c) {
+    if (!boxCanvas) { gfx->fillRect(x, y, w, h, c); return; }
+    for (int16_t yy = max<int16_t>(0, y); yy < min<int16_t>(DISPLAY_HEIGHT, y + h); yy++)
+        for (int16_t xx = max<int16_t>(0, x); xx < min<int16_t>(DISPLAY_WIDTH, x + w); xx++)
+            boxCanvas[yy * DISPLAY_WIDTH + xx] = c;
+}
+
+static void boxBlit(int16_t x, int16_t y, const uint16_t* px, int16_t w, int16_t h) {
+    if (!boxCanvas) { gfx->draw16bitRGBBitmap(x, y, (uint16_t*)px, w, h); return; }
+    for (int16_t yy = 0; yy < h; yy++) {
+        const int16_t Y = y + yy;
+        if (Y < 0 || Y >= DISPLAY_HEIGHT) continue;
+        for (int16_t xx = 0; xx < w; xx++) {
+            const int16_t X = x + xx;
+            if (X < 0 || X >= DISPLAY_WIDTH) continue;
+            boxCanvas[Y * DISPLAY_WIDTH + X] = px[yy * w + xx];
+        }
+    }
+}
+
+static void boxFillScreen(uint16_t c) {
+    if (!boxCanvas) { fillScreenResynced(c); return; }
+    for (int32_t i = 0; i < DISPLAY_WIDTH * DISPLAY_HEIGHT; i++) boxCanvas[i] = c;
+}
+
+// RGB565 halfway colours, k 0..1.
+static uint16_t box565Lerp(uint16_t a, uint16_t b, float k) {
+    if (k <= 0) return a;
+    if (k >= 1) return b;
+    const int ar = a >> 11, ag = (a >> 5) & 0x3F, ab = a & 0x1F;
+    const int br = b >> 11, bg = (b >> 5) & 0x3F, bb = b & 0x1F;
+    return (uint16_t)(((int)(ar + (br - ar) * k + 0.5f) << 11) | ((int)(ag + (bg - ag) * k + 0.5f) << 5) |
+                      (int)(ab + (bb - ab) * k + 0.5f));
+}
+
 // ==================================================
 // BOARD SCREENS ("the box" brand, 2026-12-04)
 // ==================================================
@@ -1817,7 +1903,7 @@ static void boxDrawText(const BoxFont& f, const char* text, int16_t x, int16_t t
         penQ += g->advQ;
     }
     for (int32_t i = 0; i < (int32_t)w * h; i++) px[i] = box565Blend(bg, fg, cov[i]);
-    gfx->draw16bitRGBBitmap(x, top, px, w, h);
+    boxBlit(x, top, px, w, h);
     free(cov);
     free(px);
 }
@@ -1828,10 +1914,10 @@ static void boxTextCentred(const BoxFont& f, const char* text, int16_t top, uint
 
 // Hollow square of side `side` and stroke `stroke`, hard corners.
 static void boxOutline(int16_t x, int16_t y, int16_t side, int16_t stroke, uint16_t color) {
-    gfx->fillRect(x, y, side, stroke, color);
-    gfx->fillRect(x, y + side - stroke, side, stroke, color);
-    gfx->fillRect(x, y, stroke, side, color);
-    gfx->fillRect(x + side - stroke, y, stroke, side, color);
+    boxFillRect(x, y, side, stroke, color);
+    boxFillRect(x, y + side - stroke, side, stroke, color);
+    boxFillRect(x, y, stroke, side, color);
+    boxFillRect(x + side - stroke, y, stroke, side, color);
 }
 
 // The logo mark (Figma, same as the app's): a hollow square, ~9 % stroke, and a small square (~24 %) low and
@@ -1849,7 +1935,7 @@ static void boxLogoMark(int16_t x, int16_t y, int16_t side, uint16_t ink, uint16
     int16_t ix, iy, is;
     boxLogoInner(x, y, side, &ix, &iy, &is);
     boxOutline(x, y, side, boxLogoStroke(side), ink);
-    gfx->fillRect(ix, iy, is, is, innerColor);
+    boxFillRect(ix, iy, is, is, innerColor);
 }
 
 // Figma frames 2, 3 and 5 at 240 x 240, enlarged (owner, 2026-12-05: "the text and logo need to be larger"):
@@ -1862,12 +1948,12 @@ static void boxLogoMark(int16_t x, int16_t y, int16_t side, uint16_t ink, uint16
 // Logo (or the red "!" square when `error`), a title and a grey mono line ('\x7F' = the middle dot).
 static void boxStatusScreen(const char* title, const char* sub, uint16_t inner, bool error) {
     panelShowsImage = false;
-    fillScreenResynced(boxBg());
+    boxFillScreen(boxBg());
     if (error) {
         const int16_t side = STATUS_MARK_SIDE, x = (DISPLAY_WIDTH - side) / 2, y = STATUS_MARK_Y;
         boxOutline(x, y, side, 5, BOX_RED);
-        gfx->fillRect(x + side / 2 - 3, y + 13, 6, 22, BOX_RED);  // "!" bar
-        gfx->fillRect(x + side / 2 - 3, y + 40, 6, 6, BOX_RED);   // "!" dot
+        boxFillRect(x + side / 2 - 3, y + 13, 6, 22, BOX_RED);  // "!" bar
+        boxFillRect(x + side / 2 - 3, y + 40, 6, 6, BOX_RED);   // "!" dot
     } else {
         boxLogoMark((DISPLAY_WIDTH - STATUS_MARK_SIDE) / 2, STATUS_MARK_Y, STATUS_MARK_SIDE, boxFg(), inner);
     }
@@ -1883,17 +1969,11 @@ static void boxStatusScreen(const char* title, const char* sub, uint16_t inner, 
 void showBootScreen() {
     panelShowsImage = false;
     boardScreen = BOARD_SCREEN_BOOT;
-    fillScreenResynced(boxBg());
+    boxFillScreen(boxBg());
     boxLogoMark((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, BOOT_LOGO_Y, BOOT_LOGO_SIDE, boxFg(), boxFg());
     boxTextCentred(BoxFontWordmark, "the box", BOOT_WORD_Y, boxFg());
 }
 
-// Boot screen only: the logo's outline, its inner square and "the box" redrawn in one colour, over the
-// same pixels (no clear, so no flicker). For the power-on rainbow.
-static void bootScreenTint(uint16_t color) {
-    boxLogoMark((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, BOOT_LOGO_Y, BOOT_LOGO_SIDE, color, color);
-    boxTextCentred(BoxFontWordmark, "the box", BOOT_WORD_Y, color);
-}
 
 // Searching flash (owner, 2026-12-04): the status LED and the waiting screen's logo square go on and off
 // together, half a period each.
@@ -1954,6 +2034,20 @@ static void redrawBoardScreen() {
     }
 }
 
+// Draws the screen the board shows now (boot logo or "play something") into `buf` instead of the panel,
+// leaving the board's state as it was. False when no such screen is up (then the caller uses black).
+static bool renderBoardScreenTo(uint16_t* buf) {
+    if (!buf || (boardScreen != BOARD_SCREEN_BOOT && boardScreen != BOARD_SCREEN_READY)) return false;
+    const bool shows = panelShowsImage;
+    const BoardScreen was = boardScreen;
+    boxCanvas = buf;
+    if (was == BOARD_SCREEN_BOOT) showBootScreen(); else showReadyScreen();
+    boxCanvas = nullptr;
+    boardScreen = was;
+    panelShowsImage = shows;
+    return true;
+}
+
 void resetToWaitingScreen() {
     animActive = false;  // 1.25: a disconnect ends a GIF (the app sends it again if wanted)
     panelShowsImage = false;
@@ -1961,7 +2055,8 @@ void resetToWaitingScreen() {
     showWaitingScreen();
 }
 
-static void bootRainbow();  // power-on rainbow, defined with the status LED code below
+static void bootRainbow();    // power-on intro, defined with the status LED code below
+static void bootToWaiting();  // intro -> waiting screen move, same place
 
 // ==================================================
 // BLUETOOTH LE SETUP FUNCTION
@@ -2281,14 +2376,14 @@ void setup() {
   setupBLE();
 
   // Boot: "the box" logo and wordmark; the logo's inner square and the status LED sweep one rainbow
-  // together (BOOT_RAINBOW_MS, owner 2026-12-04: "0.5-1 seconds", then 3 s, whole screen). Replaces the old fixed 1 s hold.
+  // together, as the app's launch intro does (INTRO_RAINBOW_MS + INTRO_SETTLE_MS, owner 2026-12-06).
   showBootScreen();
   bootRainbow();
 
   // If the phone already connected during the boot screen, the logo stays up while it sends its cover
   // (loop() draws "play something" only if nothing comes); otherwise show the waiting screen. Owner,
   // 2026-12-06: never show "searching" when already connected.
-  if (!deviceConnected) showWaitingScreen();
+  if (!deviceConnected) bootToWaiting();
 
 
   Serial.println("SETUP COMPLETE - BLE MODE ACTIVE.");
@@ -2844,17 +2939,15 @@ static const uint32_t LED_LOAD_RGB[LED_LOAD_COLOURS] = {
   0xFFFFFF,  // rainbow: placeholder, the hue turns instead (LED_LOAD_RAINBOW)
   0x0050FF,  // custom (1.23): placeholder, ledLoadCustomRGB is used instead (LED_LOAD_CUSTOM)
   0x0050FF,  // gradient (1.24): placeholder, ledGradientColour() is used instead (LED_LOAD_GRADIENT)
+  0x000000,  // none (1.34): no loading light (LED_LOAD_NONE)
 };
 #define LED_GRADIENT_STEP_MS 1000  // 1.24: each gradient colour blends into the next over 1 s
-#define LED_SONG_RAINBOW_MS 8000  // 1.23 song light "rainbow": one colour wheel every 8 s
 #define LED_SONG_LEVEL 200        // 1.23 song light brightness (out of 255, before the caps)
+#define LED_SONG_FADE_STEP_MS 3000  // 1.34 song light "fade": 3 s from one colour to the next
 #define LED_SONG_FADE_MS 400      // the song light fades in after the green pulse / a settings change
-#define LED_LOAD_RAINBOW_MS 800   // rainbow loading colour: one full hue turn (quick: cached covers
-                                  // draw in about a second). 1.25 red passes a second.
 #define LED_RGB_WHITE  0xFFFFFF
 #define LED_SEARCH_BREATH_MS 2500   // searching for the phone: slow blue breathing (both styles)
 #define LED_CONNECTED_MS 1600       // phone connected: green rises, holds, fades (both styles)
-#define BOOT_RAINBOW_MS 3000        // power-on: one hue turn on the LED and the logo's inner square
 static bool ledWasReceiving = false;   // consumer: last ledPoll saw a frame arriving  // consumer: amber blink only after a phone has connected once
 static inline bool ledConsumer() { return ledStyle == LED_STYLE_CONSUMER; }
 static LedMode ledMode = LED_OFF;
@@ -2896,20 +2989,32 @@ static uint32_t ledHue(uint32_t h) {
   }
 }
 
-// 1.24 gradient loading colour: fades from each chosen colour to the next, looping. No colours = blue.
-static uint32_t ledGradientColour(unsigned long t) {
-  const uint8_t n = ledGradientCount;
-  if (n == 0) return LED_LOAD_RGB[0];
-  if (n == 1) return ledGradient[0];
-  const uint8_t i = (t / LED_GRADIENT_STEP_MS) % n;
-  const uint32_t a = ledGradient[i], b = ledGradient[(i + 1) % n];
-  const uint32_t f = (t % LED_GRADIENT_STEP_MS) * 255 / LED_GRADIENT_STEP_MS;  // 0..255
+// Fades from each colour in `list` to the next, `stepMs` each, looping. No colours = `none`.
+static uint32_t ledFadeThrough(const volatile uint32_t* list, uint8_t n, unsigned long t, unsigned long stepMs,
+                               uint32_t none) {
+  if (n == 0) return none;
+  if (n == 1) return list[0];
+  const uint8_t i = (t / stepMs) % n;
+  const uint32_t a = list[i], b = list[(i + 1) % n];
+  // Smoothstep, so each colour rests a moment instead of the fade turning sharply at it.
+  const float x = (float)(t % stepMs) / (float)stepMs;
+  const uint32_t f = (uint32_t)(x * x * (3.0f - 2.0f * x) * 255.0f);  // 0..255
   uint32_t out = 0;
   for (int shift = 16; shift >= 0; shift -= 8) {
     const uint32_t ca = (a >> shift) & 0xFF, cb = (b >> shift) & 0xFF;
     out |= ((ca * (255 - f) + cb * f) / 255) << shift;
   }
   return out;
+}
+
+// 1.24 gradient loading colour: 1 s per colour. No colours = blue.
+static uint32_t ledGradientColour(unsigned long t) {
+  return ledFadeThrough(ledGradient, ledGradientCount, t, LED_GRADIENT_STEP_MS, LED_LOAD_RGB[0]);
+}
+
+// 1.34 song light "fade": LED_SONG_FADE_STEP_MS per colour. No colours = the static song colour.
+static uint32_t ledSongFadeColour(unsigned long t) {
+  return ledFadeThrough(ledSongFade, ledSongFadeCount, t, LED_SONG_FADE_STEP_MS, ledSongRGB);
 }
 
 // Stubs (owner, 2026-11-23): the board has no charge-status pin, and reading the battery sense on GPIO6
@@ -2938,9 +3043,10 @@ static bool ledSongTarget(unsigned long now, uint32_t* rgb) {
     return true;
   }
   switch (ledSongMode) {
-    case LED_SONG_RAINBOW: *rgb = ledHue((now % LED_SONG_RAINBOW_MS) * 1536 / LED_SONG_RAINBOW_MS); return true;
+    case LED_SONG_RAINBOW: *rgb = ledHue((now % ledSongRainbowMs) * 1536 / ledSongRainbowMs); return true;
     case LED_SONG_ALBUM: *rgb = ledBoardAlbumValid ? (uint32_t)ledBoardAlbumRGB : (uint32_t)ledSongRGB; return true;
     case LED_SONG_COLOUR: *rgb = ledSongRGB; return true;
+    case LED_SONG_FADE: *rgb = ledSongFadeColour(now); return true;
     default: return false;
   }
 }
@@ -2952,20 +3058,106 @@ static void ledSearching(unsigned long now) {
   ledShow(LED_RGB_BLUE, searchFlashOn(now) ? 255 : 0);
 }
 
-// Power-on (setup(), before loop() runs): one rainbow on the status LED and the boot logo's inner square,
-// in step, over BOOT_RAINBOW_MS. Each step redraws the logo and the wordmark in place. BLE is already advertising.
+// HSV -> 0xRRGGBB (h 0..1, s and v 0..1).
+static uint32_t introHSV(float h, float sat, float v) {
+  h -= floorf(h);
+  const int hi = (int)(h * 6) % 6;
+  const float f = h * 6 - (int)(h * 6);
+  const float p = v * (1 - sat), q = v * (1 - f * sat), t = v * (1 - (1 - f) * sat);
+  float r, g, b;
+  switch (hi) {
+    case 0: r = v; g = t; b = p; break;
+    case 1: r = q; g = v; b = p; break;
+    case 2: r = p; g = v; b = t; break;
+    case 3: r = p; g = q; b = v; break;
+    case 4: r = t; g = p; b = v; break;
+    default: r = v; g = p; b = q; break;
+  }
+  return ((uint32_t)(r * 255 + 0.5f) << 16) | ((uint32_t)(g * 255 + 0.5f) << 8) | (uint32_t)(b * 255 + 0.5f);
+}
+
+static inline uint16_t introTo565(uint32_t rgb) {
+  return (uint16_t)((((rgb >> 16) & 0xF8) << 8) | (((rgb >> 8) & 0xFC) << 3) | ((rgb & 0xFF) >> 3));
+}
+
+// The screen's sRGB colour on the LED: its PWM is linear light, so decode (gamma 2.2) to look the same.
+static uint32_t introLedFromScreen(uint32_t rgb) {
+  auto lin = [](uint32_t c) { return (uint32_t)(powf(c / 255.0f, 2.2f) * 255.0f + 0.5f); };
+  return (lin((rgb >> 16) & 0xFF) << 16) | (lin((rgb >> 8) & 0xFF) << 8) | lin(rgb & 0xFF);
+}
+
+// Power-on, the same as the app's launch (LaunchIntro, owner 2026-12-06: "just like the one on the app"): the logo
+// and "the box" in ink, and only the logo's small square turning through the rainbow (one turn per 2.5 s, 85 %
+// saturation) for 1.1 s, then easing onto the ink colour over 0.35 s. The status LED shows the same colour.
+// BLE is already advertising.
+#define INTRO_RAINBOW_MS 1100
+#define INTRO_SETTLE_MS  350
+#define INTRO_TURN_MS    2500
 static void bootRainbow() {
+  int16_t ix, iy, is;
+  boxLogoInner((DISPLAY_WIDTH - BOOT_LOGO_SIDE) / 2, BOOT_LOGO_Y, BOOT_LOGO_SIDE, &ix, &iy, &is);
+  const unsigned long start = millis();
+  uint32_t last = 0;
+  for (;;) {
+    const unsigned long t = millis() - start;
+    if (t >= INTRO_RAINBOW_MS + INTRO_SETTLE_MS) break;
+    uint32_t rgb = introHSV((float)t / INTRO_TURN_MS, 0.85f, 1.0f);
+    if (t < INTRO_RAINBOW_MS) last = rgb;
+    uint16_t c565 = introTo565(rgb);
+    float led = 1.0f;
+    if (t >= INTRO_RAINBOW_MS) {
+      // Ease from the last rainbow colour onto the ink (the LED fades out meanwhile).
+      float k = (float)(t - INTRO_RAINBOW_MS) / INTRO_SETTLE_MS;
+      k = k * k * (3 - 2 * k);
+      c565 = box565Lerp(introTo565(last), boxFg(), k);
+      rgb = last;
+      led = 1.0f - k;
+    }
+    ledShow(introLedFromScreen(rgb), (uint16_t)(255 * led));
+    gfx->fillRect(ix, iy, is, is, c565);
+    delay(16);
+  }
+  gfx->fillRect(ix, iy, is, is, boxFg());
+  ledWriteRaw(0, 0, 0);  // loop() takes over (blue searching light) right after
+}
+
+// After the intro with no phone yet: the boot screen moves into the waiting screen (the logo slides up and
+// grows, "the box" fades out, the title and the grey line fade in, the small square turns blue), like the app's
+// intro handing over to the app. Each frame is drawn in composeBuffer and sent whole, so nothing flickers.
+#define INTRO_MOVE_MS 520
+static void bootToWaiting() {
+  uint16_t* frame = composeBuffer;
+  if (!frame) { showWaitingScreen(); return; }
   const unsigned long start = millis();
   for (;;) {
     const unsigned long t = millis() - start;
-    if (t >= BOOT_RAINBOW_MS) break;
-    const uint32_t rgb = ledHue(t * 1536 / BOOT_RAINBOW_MS);
-    ledShow(rgb, 255);
-    const uint16_t c565 = (uint16_t)((((rgb >> 16) & 0xF8) << 8) | (((rgb >> 8) & 0xFC) << 3) | ((rgb & 0xFF) >> 3));
-    bootScreenTint(c565);  // logo, inner square and wordmark all in the rainbow's colour
-    delay(24);
+    float k = t >= INTRO_MOVE_MS ? 1.0f : (float)t / INTRO_MOVE_MS;
+    k = k * k * (3 - 2 * k);
+    boxCanvas = frame;
+    boxFillScreen(boxBg());
+    const int16_t side = (int16_t)(BOOT_LOGO_SIDE + (STATUS_MARK_SIDE - BOOT_LOGO_SIDE) * k + 0.5f);
+    const int16_t y = (int16_t)(BOOT_LOGO_Y + (STATUS_MARK_Y - BOOT_LOGO_Y) * k + 0.5f);
+    boxLogoMark((DISPLAY_WIDTH - side) / 2, y, side, boxFg(), box565Lerp(boxFg(), BOX_BLUE, k));
+    const float wordFade = fminf(1.0f, k * 2.0f);
+    if (wordFade < 1.0f) {
+      boxTextCentred(BoxFontWordmark, "the box", (int16_t)(BOOT_WORD_Y + 10 * k), box565Lerp(boxFg(), boxBg(), wordFade));
+    }
+    const float textIn = fmaxf(0.0f, k * 2.0f - 1.0f);
+    if (textIn > 0) {
+      boxTextCentred(BoxFontTitle, "open the app", STATUS_TITLE_Y, box565Lerp(boxBg(), boxFg(), textIn));
+      boxTextCentred(BoxFontMono, "BLUETOOTH \x7F SEARCHING", STATUS_SUB_Y, box565Lerp(boxBg(), boxSub(), textIn));
+    }
+    boxCanvas = nullptr;
+    gfx->drawPixel(0, 0, frame[0]);  // window resync, as fillScreenResynced
+    gfx->draw16bitRGBBitmap(0, 0, frame, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+    if (t >= INTRO_MOVE_MS || deviceConnected) break;
+    delay(8);
   }
-  ledWriteRaw(0, 0, 0);  // loop() takes over (blue searching light) right after
+  if (deviceConnected) {
+    showBootScreen();  // the phone came in mid-move: back to the logo while its cover comes
+  } else {
+    showWaitingScreen();  // the same picture as the last frame, now with its state (flash, boardScreen)
+  }
 }
 
 // Consumer style. Returns true when it drew the LED (false = the shared modes below, i.e. LED_ERROR).
@@ -2991,7 +3183,9 @@ static bool ledUpdateConsumer(unsigned long t) {
         const uint16_t level = t < LED_SONG_FADE_MS ? (uint16_t)(t * LED_SONG_LEVEL / LED_SONG_FADE_MS)
                                                     : LED_SONG_LEVEL;
         if (ledSongMode == LED_SONG_RAINBOW) {
-          ledShow(ledHue((now % LED_SONG_RAINBOW_MS) * 1536 / LED_SONG_RAINBOW_MS), level);
+          ledShow(ledHue((now % ledSongRainbowMs) * 1536 / ledSongRainbowMs), level);
+        } else if (ledSongMode == LED_SONG_FADE) {
+          ledShow(ledSongFadeColour(now), level);
         } else if (ledSongMode == LED_SONG_ALBUM && ledBoardAlbumValid) {
           ledShow(ledBoardAlbumRGB, level);
         } else {
@@ -3018,7 +3212,16 @@ static bool ledUpdateConsumer(unsigned long t) {
       // "A cover is coming": pulse in the loading colour, starting bright, 100% -> 25% -> 100% every 1.6 s.
       {
         const uint8_t c = ledLoadColour % LED_LOAD_COLOURS;
-        const uint32_t rgb = c == LED_LOAD_RAINBOW ? ledHue((t % LED_LOAD_RAINBOW_MS) * 1536 / LED_LOAD_RAINBOW_MS)
+        if (c == LED_LOAD_NONE) {
+          // 1.34 "none": no pulse. While loading the song light stays (if there is one); a preview is dark.
+          uint32_t keep = 0;
+          if (ledMode == LED_LOADING && ledSongTarget(millis(), &keep)) ledShow(keep, LED_SONG_LEVEL);
+          else ledWriteRaw(0, 0, 0);
+          return true;
+        }
+        // Rainbow loading colour: one full hue turn per ledLoadRainbowMs (0.8 s default: cached covers draw
+        // in about a second). 1.34: the app sets the speed.
+        const uint32_t rgb = c == LED_LOAD_RAINBOW ? ledHue((t % ledLoadRainbowMs) * 1536 / ledLoadRainbowMs)
                            : c == LED_LOAD_CUSTOM  ? (uint32_t)ledLoadCustomRGB
                            : c == LED_LOAD_GRADIENT ? ledGradientColour(t)
                                                    : LED_LOAD_RGB[c];

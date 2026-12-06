@@ -158,6 +158,12 @@ struct NowPlayingScreen: View {
     @State private var swapBack: UIImage?
     @State private var swapFront: UIImage?
     @State private var swapGen = 0
+    /// Taps while a swap is still landing: odd = one more flip is owed once it lands (two cancel out).
+    /// Sending each tap at once made the front and back show the same picture for a moment (owner, 2026-12-06).
+    @State private var queuedFlips = 0
+    /// The box spins once per swap, while the board's transition for it plays on its screen (owner, 2026-12-06:
+    /// the Settings flip "everywhere the box appears").
+    @State private var flipTurns: Double = 0
 
     // Progress line under the cover (see `LiveStrip`).
     @State private var stripRun: StripRun = .idle
@@ -246,7 +252,8 @@ struct NowPlayingScreen: View {
                             .environment(\.tabPage, { setSettings(false) })
                             .environment(\.coverFlight, CoverFlight(namespace: coverNS, atCard: coverAtCard, flying: coverFlying,
                                                                    front: swapFront ?? shownImage, back: backImage,
-                                                                   onFlip: { coverTapped() }))
+                                                                   onFlip: { coverTapped() }, turns: flipTurns,
+                                                                   glow: ledGlow.color, glowRainbow: ledGlow.rainbow))
                             .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 24)))
                     }
                 }
@@ -258,7 +265,8 @@ struct NowPlayingScreen: View {
                     // wherever it is between the player and the card, so it moves as one piece.
                     GeometryReader { g in
                         BoxUnit(housing: housing, side: Self.flyerSide, linked: bleManager.isConnected,
-                                front: swapFront ?? shownImage, back: backImage)
+                                front: swapFront ?? shownImage, back: nil,
+                                glow: ledGlow.color, glowRainbow: ledGlow.rainbow)
                             .scaleEffect(g.size.width / Self.flyerSide, anchor: .topLeading)
                     }
                     .matchedGeometryEffect(id: "cover", in: coverNS, isSource: false)
@@ -354,7 +362,17 @@ struct NowPlayingScreen: View {
             endSwap()
         }
         .onChange(of: photoError) { error in
-            if error != nil { endSwap() }
+            if error != nil { queuedFlips = 0; endSwap() }
+        }
+        .onChange(of: bleManager.transitionStart?.id) { _ in
+            // The box starts drawing the flipped picture: the old one goes behind now, as the front changes.
+            if swapFront != nil, swapBack == nil {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { swapBack = shownImage }
+                // The box turns over as the new picture's transition plays on it.
+                if !reduceMotion {
+                    withAnimation(.spring(response: 0.8, dampingFraction: 0.86)) { flipTurns += 360 }
+                }
+            }
         }
         .onChange(of: spotifyManager.currentTrack?.id) { _ in
             // While a photo is up, Spotify sends are paused; keep the card behind on the song
@@ -668,13 +686,14 @@ struct NowPlayingScreen: View {
     /// (nothing happens when no photo was uploaded since the app was opened). Either way the keychain
     /// plays a random switched-on transition and the cover here plays the same one (the mirror).
     private func coverTapped() {
-        let coming = backImage
-        if gifIsUp && !layoutNerd {
-            // Figma: "tap the picture to replay"; "Back to the music" under the title goes back.
-            // Nerd mode has no such button, so a tap there still goes back to Spotify.
-            if bleManager.canShowGIFAgain { showGIFAgain() }
+        if swapFront != nil {
+            // The last flip has not landed on the box yet: remember this one and do it after.
+            queuedFlips = (queuedFlips + 1) % 2
             return
         }
+        let coming = backImage
+        // A GIF up flips back to the music like a photo (owner, 2026-12-06: a tap only replayed it);
+        // the replay square on the cover plays it again.
         if bleManager.photoHold {
             backToSpotify()
         } else if bleManager.lastPictureIsGIF, bleManager.canShowGIFAgain {
@@ -684,11 +703,10 @@ struct NowPlayingScreen: View {
         } else {
             return
         }
-        // The cards behind swap now; the front follows the keychain's transition (the mirror).
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-            swapBack = shownImage
-            swapFront = coming
-        }
+        // The front follows the keychain's transition (the mirror); the card behind takes the old picture
+        // when that transition starts (`bleManager.transitionStart`), not before, so the same picture is
+        // never in front and behind at once.
+        swapFront = coming
         swapGen &+= 1
         let gen = swapGen
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
@@ -703,6 +721,11 @@ struct NowPlayingScreen: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
             swapBack = nil
             swapFront = nil
+        }
+        // A tap made while that one landed: flip again now.
+        if queuedFlips != 0 {
+            queuedFlips = 0
+            DispatchQueue.main.async { coverTapped() }
         }
     }
 
@@ -941,50 +964,31 @@ struct NowPlayingScreen: View {
     private func art(side: CGFloat) -> some View {
         let photoUp = bleManager.photoHold
         let canReshow = !photoUp && (bleManager.lastPhotoJPEG != nil || bleManager.canShowGIFAgain)
-        let back = backImage
-        // Keyring: the cover sits in the drawn keychain, the other picture tucked behind the case.
-        // Nerd mode's small cover is bare (a keychain that size reads as noise), but it is the same
-        // housing view with its chrome shrunk away, so the cover moves and resizes with the rest
-        // of the layout instead of being replaced.
+        // The cover sits in the drawn keychain. No picture peeks out behind it any more (owner, 2026-12-06): a tap
+        // swaps photo and song, and the box's flip shows it.
         let housing = theme.housing
         return Group {
             if let housing {
-                let caseWidth = KeychainMetrics.caseWidth(for: side)
                 KeychainHousing(
                     housing: housing,
                     side: side,
                     linked: bleManager.isConnected,
                     // The case shows in Live too (owner, 2026-12-06: "in live mode include the box outline").
-                    chrome: true,
-                    behindCase: back.map { image in
-                        AnyView(
-                            PeekCard(image: image, side: caseWidth * 0.92)
-                                .rotationEffect(.degrees(5))
-                                .offset(x: PeekCard.peek(for: caseWidth), y: caseWidth * 0.04)
-                                .transition(.opacity)
-                        )
-                    }
+                    chrome: true
                 ) {
                     stage(side: KeychainMetrics.screenSide(for: side))
                 }
                 // The whole box is what flies to Settings' card (the cover alone did before).
                 .background(Color.clear.matchedGeometryEffect(id: "cover", in: coverNS, isSource: !coverAtCard))
                 .opacity(coverFlying ? 0 : 1)
+                // The glow is part of the box: it moves, shrinks into Live and spins with it (owner, 2026-12-06).
                 .background(alignment: .center) {
-                    SideGlow(color: layoutNerd ? nil : ledGlow.color, rainbow: !layoutNerd && ledGlow.rainbow, flashes: glowFlashes,
+                    SideGlow(color: ledGlow.color, rainbow: ledGlow.rainbow, flashes: glowFlashes,
                              side: KeychainMetrics.caseWidth(for: side))
                 }
+                .rotation3DEffect(.degrees(flipTurns), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
             } else {
-                ZStack {
-                    if let back {
-                        PeekCard(image: back, side: side)
-                            .rotationEffect(.degrees(4))
-                            .offset(x: PeekCard.peek(for: side))
-                            .transition(.opacity)
-                            .accessibilityHidden(true)
-                    }
-                    stage(side: side)
-                }
+                stage(side: side)
                 .background(alignment: .center) {
                     SideGlow(color: ledGlow.color, rainbow: ledGlow.rainbow, flashes: glowFlashes, side: side)
                 }
@@ -994,20 +998,17 @@ struct NowPlayingScreen: View {
         }
         // Looking for the box: rings go out from it (Figma "00b").
         .background(alignment: .center) {
-            if boxScreen == .searching && !layoutNerd {
+            if boxScreen == .off && !layoutNerd {
                 PulseRings(side: housing == nil ? side : KeychainMetrics.caseWidth(for: side), color: Color(hex: 0x0A84FF))
                     .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: boxScreen)
-        // Nerd mode: keep the peeking card clear of the track text beside the cover.
-        .padding(.trailing, layoutNerd && back != nil ? PeekCard.peek(for: side) + 8 : 0)
         .contentShape(Rectangle())
         .onTapGesture { coverTapped() }
         .accessibilityAddTraits(photoUp || canReshow ? .isButton : [])
         .accessibilityHint(
-            gifIsUp && !layoutNerd ? (bleManager.canShowGIFAgain ? "Double-tap to play the GIF again" : "")
-                : photoUp ? "Double-tap to go back to Spotify"
+            photoUp ? "Double-tap to go back to Spotify"
                 : (canReshow ? (bleManager.lastPictureIsGIF ? "Double-tap to show your last GIF on the display" : "Double-tap to show your last photo on the display") : "")
         )
         .accessibilityAction { coverTapped() }
@@ -1051,6 +1052,7 @@ struct NowPlayingScreen: View {
                 return (StripColors.check(theme), false)
             }
             if bleManager.loadingColour == .rainbow { return (nil, true) }
+            if bleManager.loadingColour == .none { break }  // no loading light: the song light stays
             return (StripColors.loading(bleManager.loadingColour, theme), false)
         case .off: break
         }
@@ -1058,8 +1060,10 @@ struct NowPlayingScreen: View {
         switch bleManager.songLight {
         case .off: return (nil, false)
         case .rainbow: return (nil, true)
-        case .colour: return (Color(hex: bleManager.songLightHex), false)
-        case .album: return (Color(hex: bleManager.albumLightHex), false)
+        case .colour: return (StripColors.chosen(bleManager.songLightHex, theme), false)
+        case .album: return (StripColors.led(bleManager.albumLightHex, theme), false)
+        // The glow holds the first fade colour; the box itself fades through them.
+        case .fade: return (StripColors.chosen(bleManager.songFadeHexes.first ?? 0xFFFFFF, theme), false)
         }
     }
 
@@ -1143,7 +1147,7 @@ struct NowPlayingScreen: View {
     /// The box's own screen, when it shows one instead of a picture: not connected = its waiting screen;
     /// connected with nothing playing and no photo up = its "play something" screen.
     private var boxScreen: BoxScreenKind? {
-        if !bleManager.isConnected { return .searching }
+        if !bleManager.isConnected { return .off }
         // Just connected (or the box just powered on): it shows its logo until it draws this connection's
         // first cover (owner, 2026-12-06: "app should always reflect what's on board").
         if !bleManager.boardShowsPicture { return coverIsEmpty ? .ready : .boot }
@@ -1177,7 +1181,7 @@ struct NowPlayingScreen: View {
             return ("Checking your box…", live, nil)
         }
         if gifIsUp {
-            return (bleManager.canShowGIFAgain ? "On your box · tap the picture to replay" : "On your box", theme.display, nil)
+            return (bleManager.canShowGIFAgain ? "On your box · tap the picture for the music" : "On your box", theme.display, nil)
         }
         if bleManager.photoHold {
             return ("On your box · tap the picture for the music", theme.display, nil)
@@ -1434,21 +1438,25 @@ struct BoxUnit: View {
     let linked: Bool
     let front: UIImage?
     let back: UIImage?
+    var glow: Color? = nil
+    var glowRainbow = false
 
     var body: some View {
         let caseWidth = KeychainMetrics.caseWidth(for: side)
         let screen = KeychainMetrics.screenSide(for: side)
+        housing(caseWidth: caseWidth, screen: screen)
+            .background(alignment: .center) {
+                if glow != nil || glowRainbow {
+                    SideGlow(color: glow, rainbow: glowRainbow, side: caseWidth)
+                }
+            }
+    }
+
+    private func housing(caseWidth: CGFloat, screen: CGFloat) -> some View {
         KeychainHousing(
             housing: housing,
             side: side,
-            linked: linked,
-            behindCase: back.map { image in
-                AnyView(
-                    PeekCard(image: image, side: caseWidth * 0.92)
-                        .rotationEffect(.degrees(5))
-                        .offset(x: PeekCard.peek(for: caseWidth), y: caseWidth * 0.04)
-                )
-            }
+            linked: linked
         ) {
             Group {
                 if let front {
@@ -1967,37 +1975,46 @@ enum StripTiming {
 /// orange = a new cover on its way, green = done, red = error. On the white themes the LED's pure
 /// green is darkened to keep 3:1 against the page; the hue stays the LED's.
 enum StripColors {
-    // The firmware's own LED values (main.cpp LED_RGB_*), exactly (owner, 2026-12-05: "the exact code so
-    // its accurate"). Only white differs on a light page, where it would vanish.
-    static func check(_ theme: Theme) -> Color {
-        Color(hex: 0x0050FF)  // LED_RGB_BLUE
+    // What the status LED really looks like (owner, 2026-12-06: "more accurate to the limited led colours").
+    // The firmware's values (main.cpp LED_RGB_*, the song / album / loading colours) drive the LED's PWM,
+    // which is linear light; a screen reads the same numbers as gamma-encoded sRGB, so a mid value like the
+    // 0x50 in LED blue looked much darker and more saturated here than on the box. `led` encodes the LED's
+    // light for the screen and shows it at full brightness (the LED's level only dims it, the hue and
+    // saturation stay). Near-white on a light page shows as black, where white would vanish.
+    static func led(_ hex: UInt32, _ theme: Theme) -> Color {
+        let lin = [Double((hex >> 16) & 0xFF), Double((hex >> 8) & 0xFF), Double(hex & 0xFF)].map { $0 / 255 }
+        var enc = lin.map { pow($0, 1 / 2.2) }
+        let top = enc.max() ?? 0
+        guard top > 0 else { return Color(hex: 0x111111) }
+        enc = enc.map { $0 / top }
+        if theme.colorScheme != .dark, enc.min() ?? 0 > 0.82 { return Color(hex: 0x111111) }
+        return Color(red: enc[0], green: enc[1], blue: enc[2])
     }
 
-    static func fresh(_ theme: Theme) -> Color {
-        Color(hex: 0xFF5A00)  // LED_RGB_ORANGE
-    }
+    static func check(_ theme: Theme) -> Color { led(0x0050FF, theme) }   // LED_RGB_BLUE
+    static func fresh(_ theme: Theme) -> Color { led(0xFF5A00, theme) }   // LED_RGB_ORANGE
+    static func done(_ theme: Theme) -> Color { led(0x1DB954, theme) }    // LED_RGB_GREEN
+    static func error(_ theme: Theme) -> Color { led(0xFF0000, theme) }   // LED_RGB_RED
 
-    static func done(_ theme: Theme) -> Color {
-        Color(hex: 0x1DB954)  // LED_RGB_GREEN
-    }
-
-    static func error(_ theme: Theme) -> Color {
-        Color(hex: 0xFF0000)
-    }
-
-    /// Consumer colours. White on a white page would vanish, so the light themes get a mid grey for it.
+    /// Consumer loading colours, as the LED shows them (white is black on a light page).
     static func loading(_ colour: LoadingColour, _ theme: Theme) -> Color {
-        colour == .white ? white(theme) : Color(hex: colour.hex)
+        switch colour {
+        case .none: return .clear  // no loading light (BLE 1.34)
+        case .custom, .gradient: return chosen(colour.hex, theme)
+        default: return led(colour.hex, theme)
+        }
+    }
+
+    /// A colour picked in Settings: palette squares are LED values already, a colour-wheel pick is a screen colour
+    /// that the board gets gamma-decoded (`LightPalette.ledHex`); either way, show what the LED gives off.
+    static func chosen(_ hex: UInt32, _ theme: Theme) -> Color {
+        led(LightPalette.ledHex(hex), theme)
     }
 
     /// White on a white page would vanish: black there (owner, 2026-12-05).
-    static func white(_ theme: Theme) -> Color {
-        theme.colorScheme == .dark ? Color(hex: 0xFFFFFF) : Color(hex: 0x111111)
-    }
+    static func white(_ theme: Theme) -> Color { led(0xFFFFFF, theme) }
 
-    static func amber(_ theme: Theme) -> Color {
-        Color(hex: 0xFFA000)
-    }
+    static func amber(_ theme: Theme) -> Color { led(0xFFA000, theme) }
 }
 
 struct LiveStrip: View {
@@ -2081,7 +2098,7 @@ struct LiveStrip: View {
         let color: Color
         if songRainbow {
             // Same slow turn as the box's rainbow song light; Reduce Motion holds one hue.
-            let turn = reduceMotion ? 0.6 : (now.timeIntervalSince1970 / 6).truncatingRemainder(dividingBy: 1)
+            let turn = reduceMotion ? 0.6 : (now.timeIntervalSince1970 / RainbowSpeed.song.songSeconds).truncatingRemainder(dividingBy: 1)
             color = Color(hue: turn, saturation: 0.85, brightness: 1)
         } else {
             color = songColor ?? theme.ink
@@ -2204,7 +2221,7 @@ struct LiveStrip: View {
     /// (firmware `LED_LOAD_RAINBOW_MS`); Reduce Motion keeps Rainbow on one hue.
     private func loadingColor(_ elapsed: TimeInterval) -> Color {
         guard loadingColour == .rainbow else { return StripColors.loading(loadingColour, theme) }
-        let turn = reduceMotion ? 0.6 : (max(0, elapsed) / StripTiming.consumerRainbowLoading).truncatingRemainder(dividingBy: 1)
+        let turn = reduceMotion ? 0.6 : (max(0, elapsed) / RainbowSpeed.loading.loadingSeconds).truncatingRemainder(dividingBy: 1)
         return Color(hue: turn, saturation: 1, brightness: 1)
     }
 
@@ -2498,7 +2515,7 @@ struct SideGlow: View {
             if rainbow {
                 TimelineView(.periodic(from: .now, by: reduceMotion ? 1 : 1.0 / 20)) { context in
                     let t = context.date.timeIntervalSinceReferenceDate
-                    bars(Color(hue: (t / 8).truncatingRemainder(dividingBy: 1), saturation: 1, brightness: 1))
+                    bars(Color(hue: (t / RainbowSpeed.song.songSeconds).truncatingRemainder(dividingBy: 1), saturation: 1, brightness: 1))
                 }
             } else if flashes && !reduceMotion {
                 TimelineView(.periodic(from: .now, by: 0.5)) { context in

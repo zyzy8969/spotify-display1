@@ -407,8 +407,17 @@ struct QRNewSheet: View {
             .padding(.horizontal, theme.margin)
             .padding(.top, 16)
             .padding(.bottom, 32)
+            // Tapping off the link field closes the keyboard; buttons and fields in front still take their taps.
+            .background(
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+            )
         }
-        .scrollDismissesKeyboard(.interactively)
+        // Typing goes on while scrolling (owner, 2026-12-06); tapping off the field closes the keyboard.
+        .scrollDismissesKeyboard(.never)
         .background(theme.background.ignoresSafeArea())
     }
 
@@ -596,26 +605,8 @@ struct QRStyleEditor: View {
 
     private func row(_ label: String, value: UInt32, none: Bool = false, set: @escaping (UInt32) -> Void) -> some View {
         BoxSection(label: label, top: 14) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Self.palette.indices, id: \.self) { i in
-                        let name = Self.palette[i].0
-                        let hex = Self.palette[i].1
-                        let on = !none && hex == value || (none && hex == style.light)
-                        Button { set(hex) } label: {
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(Color(hex: hex))
-                                .frame(width: 34, height: 34)
-                                .overlay(RoundedRectangle(cornerRadius: 2)
-                                    .stroke(on ? theme.ink : theme.rule, lineWidth: on ? 2 : 1))
-                                .padding(2)
-                        }
-                        .buttonStyle(ThemedPressStyle())
-                        .accessibilityLabel("\(label): \(name)")
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-            }
+            // Only colours the box shows exactly (`ScreenPalette`, owner 2026-12-06).
+            ScreenColourGrid(label: label, selected: none ? style.light : value, onPick: set)
         }
     }
 }

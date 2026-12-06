@@ -591,7 +591,7 @@ struct DenseTransferRow: View {
                 .accessibilityHint(open ? "Hides the details" : "Shows every detail")
             if open {
                 details
-                    .padding(.leading, 54)
+                    .padding(.leading, 10)
                     .padding(.trailing, 10)
                     .padding(.bottom, 8)
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -608,7 +608,9 @@ struct DenseTransferRow: View {
                     Text(row.0.uppercased())
                         .themeText(.eyebrow)
                         .foregroundStyle(theme.inkFaint)
-                        .frame(width: 84, alignment: .leading)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(minWidth: 96, alignment: .leading)
                     Text(row.1)
                         .themeText(.statCaption)
                         .monospacedDigit()

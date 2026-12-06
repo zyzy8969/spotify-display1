@@ -148,6 +148,8 @@ enum LoadingColour: Int, CaseIterable, Identifiable {
     /// BLE_PROTOCOL 1.24: the pulse fades through 1-6 chosen colours (`gradientHexes`). A 1.19-1.23
     /// board shows it as blue.
     case gradient
+    /// BLE_PROTOCOL 1.34: no loading light (the song light stays). A pre-1.34 board shows it as blue.
+    case none
 
     var id: Int { rawValue }
     // The named solid cases 0-10 (1.19-1.20) are no longer shown in Settings (owner, 2026-11-24: 13
@@ -183,6 +185,7 @@ enum LoadingColour: Int, CaseIterable, Identifiable {
         case .rainbow: return "Rainbow"
         case .custom: return "Custom"
         case .gradient: return "Gradient"
+        case .none: return "None"
         }
     }
     var hex: UInt32 {
@@ -201,6 +204,7 @@ enum LoadingColour: Int, CaseIterable, Identifiable {
         case .rainbow: return 0xFFFFFF  // not used: the hue turns
         case .custom: return LoadingColour.customHex
         case .gradient: return LoadingColour.gradientHexes[0]  // the app's strip shows the first colour
+        case .none: return 0x000000  // not shown: no light
         }
     }
     static let storageKey = "statusLightColour"
@@ -213,6 +217,31 @@ enum LoadingColour: Int, CaseIterable, Identifiable {
         UserDefaults.standard.set(LoadingColour.custom.rawValue, forKey: storageKey)
         return .custom
     }
+}
+
+/// How fast a rainbow light turns (BLE_PROTOCOL 1.34), set apart for the loading pulse and the song light.
+enum RainbowSpeed: Int, CaseIterable, Identifiable {
+    case slow = 0, normal, fast
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .slow: return "Slow"
+        case .normal: return "Normal"
+        case .fast: return "Fast"
+        }
+    }
+    /// One hue turn of the loading rainbow, seconds (firmware default 0.8).
+    var loadingSeconds: Double { [1.6, 0.8, 0.4][rawValue] }
+    /// One hue turn of the song rainbow, seconds (firmware default 8).
+    var songSeconds: Double { [16, 8, 4][rawValue] }
+    static let loadingKey = "statusLightLoadingRainbowSpeed"
+    static let songKey = "statusLightSongRainbowSpeed"
+    static func stored(_ key: String) -> RainbowSpeed {
+        guard let v = UserDefaults.standard.object(forKey: key) as? Int else { return .normal }
+        return RainbowSpeed(rawValue: v) ?? .normal
+    }
+    static var loading: RainbowSpeed { stored(loadingKey) }
+    static var song: RainbowSpeed { stored(songKey) }
 }
 
 /// The swatches Settings shows for the loading colour and the static song colour (owner, 2026-11-24:
@@ -248,6 +277,9 @@ enum SongLight: Int, CaseIterable, Identifiable {
     case colour
     /// A colour picked from the cover on the board (`AlbumLightColour`), new for every song.
     case album
+    /// BLE_PROTOCOL 1.34: fades between 1-6 chosen colours (`fadeHexes`), 3 s each. A pre-1.34 board
+    /// reads it as off.
+    case fade
 
     var id: Int { rawValue }
     var title: String {
@@ -256,10 +288,18 @@ enum SongLight: Int, CaseIterable, Identifiable {
         case .rainbow: return "Rainbow"
         case .colour: return "Colour"
         case .album: return "Album"
+        case .fade: return "Fade"
         }
     }
     static let storageKey = "statusLightSong"
     static let staticStorageKey = "statusLightSongRGB"
+    static let fadeStorageKey = "statusLightSongFade"
+    /// The song fade's colours (0xRRGGBB), 1...6 of them; default violet -> cyan.
+    static var fadeHexes: [UInt32] {
+        let stored = (UserDefaults.standard.array(forKey: fadeStorageKey) as? [Int]) ?? []
+        let hexes = stored.prefix(LoadingColour.gradientMax).map { UInt32(truncatingIfNeeded: $0) & 0xFFFFFF }
+        return hexes.isEmpty ? [0xA028FF, 0x00C8FF] : Array(hexes)
+    }
     static var current: SongLight {
         SongLight(rawValue: UserDefaults.standard.integer(forKey: storageKey)) ?? .off
     }

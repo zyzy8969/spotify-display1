@@ -344,38 +344,13 @@ struct TextPageContent: View {
                 }
             }
 
+            // Only colours the box shows exactly (`ScreenPalette`, owner 2026-12-06).
             BoxSection(label: "Words") {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        Button { ink = nil } label: {
-                            Text("Auto")
-                                .themeText(.eyebrow)
-                                .foregroundStyle(theme.ink)
-                                .frame(width: 44, height: 30)
-                                .overlay(Rectangle().stroke(ink == nil ? theme.ink : theme.rule, lineWidth: ink == nil ? 2 : 1))
-                                .padding(3)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Automatic words colour")
-                        .accessibilityAddTraits(ink == nil ? .isSelected : [])
-                        ForEach(TextRenderer.palette.indices, id: \.self) { i in
-                            let hex = TextRenderer.palette[i]
-                            swatch(hex, on: ink == hex, label: "Words") { ink = hex }
-                        }
-                    }
-                }
+                ScreenColourGrid(label: "Words", selected: ink, auto: { ink = nil }, autoOn: ink == nil) { ink = $0 }
             }
 
             BoxSection(label: "Background") {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(TextRenderer.palette.indices, id: \.self) { i in
-                            let hex = TextRenderer.palette[i]
-                            swatch(hex, on: paper == hex, label: "Background") { paper = hex }
-                        }
-                    }
-                }
+                ScreenColourGrid(label: "Background", selected: paper) { paper = $0 }
             }
 
             Button {
@@ -492,5 +467,85 @@ struct TextPageContent: View {
             }
             Button(role: .destructive) { store.remove(entry) } label: { Label("Delete", systemImage: "trash") }
         }
+    }
+}
+
+// MARK: - Box-safe colours
+
+/// The colours words, backgrounds and QR codes can use (owner, 2026-12-06: "only have colors we can accurately
+/// show"). Each is snapped to the panel's RGB565 grid, so the box draws it as one flat colour with no dithering
+/// and it looks the same here as there.
+enum ScreenPalette {
+    struct Swatch: Hashable {
+        let name: String
+        let hex: UInt32
+    }
+
+    /// The nearest colour the panel can show exactly (5 bits red, 6 green, 5 blue).
+    static func snap(_ hex: UInt32) -> UInt32 {
+        let r = (hex >> 16) & 0xFF, g = (hex >> 8) & 0xFF, b = hex & 0xFF
+        let r5 = (r * 31 + 127) / 255, g6 = (g * 63 + 127) / 255, b5 = (b * 31 + 127) / 255
+        let R = (r5 << 3) | (r5 >> 2), G = (g6 << 2) | (g6 >> 4), B = (b5 << 3) | (b5 >> 2)
+        return (R << 16) | (G << 8) | B
+    }
+
+    static let swatches: [Swatch] = [
+        ("Black", 0x000000), ("Charcoal", 0x3A3A3A), ("Grey", 0x7A7A7A), ("Silver", 0xBDBDBD), ("White", 0xFFFFFF), ("Cream", 0xF5EBDC),
+        ("Red", 0xFF3B30), ("Orange", 0xFF9500), ("Yellow", 0xFFCC00), ("Green", 0x34C759), ("Teal", 0x00C7BE), ("Blue", 0x0A84FF),
+        ("Indigo", 0x5E5CE6), ("Purple", 0xBF5AF2), ("Pink", 0xFF375F), ("Brown", 0xA2845E), ("Navy", 0x1C3D5A), ("Forest", 0x0B5D3B),
+        ("Rose", 0xFFB3B3), ("Peach", 0xFFE0A3), ("Mint", 0xB8F2C2), ("Sky", 0xA8D8FF), ("Lilac", 0xD9C2FF), ("Blush", 0xFFC2E0),
+    ].map { Swatch(name: $0.0, hex: snap($0.1)) }
+
+    /// A stored colour from before the palette (or off-grid): the swatch it is closest to counts as picked.
+    static func matches(_ stored: UInt32?, _ swatch: UInt32) -> Bool {
+        guard let stored else { return false }
+        return snap(stored) == swatch
+    }
+}
+
+/// Six squares a row in a flat panel, like Settings' light colours; the picked one is outlined. An optional
+/// leading "Auto" square.
+struct ScreenColourGrid: View {
+    let label: String
+    let selected: UInt32?
+    var auto: (() -> Void)? = nil
+    var autoOn = false
+    let onPick: (UInt32) -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
+            if let auto {
+                Button(action: auto) {
+                    Text("Auto")
+                        .themeText(.eyebrow)
+                        .foregroundStyle(theme.ink)
+                        .frame(maxWidth: .infinity)
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay(RoundedRectangle(cornerRadius: 2)
+                            .stroke(autoOn ? theme.ink : theme.rule, lineWidth: autoOn ? 2 : 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ThemedPressStyle())
+                .accessibilityLabel("\(label): automatic")
+                .accessibilityAddTraits(autoOn ? .isSelected : [])
+            }
+            ForEach(ScreenPalette.swatches, id: \.hex) { swatch in
+                let on = !autoOn && ScreenPalette.matches(selected, swatch.hex)
+                Button { onPick(swatch.hex) } label: {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color(hex: swatch.hex))
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay(RoundedRectangle(cornerRadius: 2)
+                            .stroke(on ? theme.ink : theme.rule, lineWidth: on ? 2.5 : 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ThemedPressStyle())
+                .accessibilityLabel("\(label): \(swatch.name)")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
     }
 }

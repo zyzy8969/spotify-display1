@@ -4,6 +4,62 @@ Last updated: 2026-12-05
 
 ## What was committed
 
+- **2026-12-06, `feat/redesign` (after 015d91a, NOT committed yet):**
+  - Board intro = the app's: logo and "the box" in ink, only the small square turns through the rainbow (2.5 s a
+    turn, 85 % saturation) for 1.1 s, then eases to ink over 0.35 s; the LED shows the same colour (gamma-decoded).
+    With no phone it then moves into the searching screen (`bootToWaiting`, frames composed in `composeBuffer`).
+  - Box screens draw through `boxFillRect` / `boxBlit` / `boxFillScreen`, which can target a buffer (`boxCanvas`).
+    `runTransition` with no cover up uses the board's own screen as the old frame (`renderBoardScreenTo`) and sends
+    `oldBlack` 0; the app renders the same screen (`BoxScreenMirror.frame565`) and clears its mirror at
+    `TRANSITION_START`, so the first cover after connecting plays the same transition on both. BLE_PROTOCOL.md notes it
+    (no format change).
+  - App: not connected = black screen (`BoxScreenKind.off`), since the box may be unplugged.
+  - LED colours in the app are what the LED emits (`StripColors.led`: linear PWM -> sRGB, full brightness;
+    near-white is black on day pages): status line, bar and glow.
+  - Photo/song flip: the card behind changes when the board's transition starts, not at the tap; taps during a flip
+    are queued (two cancel).
+  - Live transfer details start at the row's left edge; labels no longer wrap.
+  - Figma: "8 · Light (redesign)" frames 80:4 (overview), 80:61 (while a song plays), 80:95 (while a cover loads).
+    Not built yet: awaiting the owner's OK.
+  - Then: Text (words, background) and QR colours come only from `ScreenPalette` (24 colours snapped to RGB565, so
+    the box draws them flat, no dithering) in a 6-a-row grid (`ScreenColourGrid`). Scrolling the Library / QR
+    pages keeps the keyboard up; tapping off the field closes it. The glow is part of the box (Live, the flying
+    copy and the Settings card carry it; `BoxUnit.glow`). On a photo/song swap the box spins once when the board's
+    transition starts, so the transition plays while it turns (`flipTurns`, shared with the Settings card through
+    `CoverFlight.turns`). Wheel-picked light colours show as the LED shows them (`StripColors.chosen`).
+  - The picture peeking out behind the box is gone everywhere (Now, Live, the flying copy, the Settings card);
+    the tap swap and the box's flip show the change (`PeekCard` is no longer drawn).
+  - Then (BLE 1.34, owner-approved): song light "Fade" (`SongLight.fade`, mode 4): 1-6 colours after the loading
+    gradient in the ffe6 write, 3 s each on the board (`ledSongFadeColour`, shared `ledFadeThrough` with smoothstep;
+    the loading gradient uses it too). App: Light page "Fade between colours" with the same colour panel as the
+    loading gradient (`fadePanel`); the glow holds the first fade colour. Firmware builds.
+  - A tap on a GIF on the cover now goes back to the music like a photo (it only replayed); replay is the ↻ square.
+  - Figma: song page 82:2 (option cards, Fade), loading page 82:59 (same cards), "9 · Onboarding" 84:4-84:361
+    (welcome, connect, Spotify, light while loading, light while playing, transitions swipe + list, done; per-step
+    skip + Skip all; first launch only, replay from Settings). Onboarding not built yet.
+  - Figma reorganised into sections 0 Brand, 1 First launch (intro + onboarding, 31b/32b Fade colours),
+    2 Now playing + Live, 3 Transitions, 4 Library, 5 Settings, 6 Light, 7 On the box, Archive. Settings frame
+    redrawn to the app's rows (old one archived); added Spotify page, saved-item deck, Live transfer details,
+    colour wheel, QR colours, brightness sheet, Advanced "Set up the box again". Prototype links wired; flows
+    "First launch", "App · night", "App · day".
+  - Then (BLE 1.34 widened, owner's request): loading colour 14 = None (no loading light; the song light or dark
+    stays, the green "done" still shows) and two rainbow speed bytes after the fade colours (loading in 100 ms
+    steps, song in 1 s steps, 0 = default; app sends Slow / Normal / Fast = 16/8/4 and 16/8/4). Firmware builds.
+  - App: the light choices are cards (`LightChoosers.swift`: `SongLightChooser`, `LoadingLightChooser`) used by
+    Settings › Light and onboarding. One colour = 9 presets + colour wheel; Fade = up to 6 colours (+, Remove,
+    presets and wheel change the outlined one); Rainbow = Slow / Normal / Fast (`RainbowSpeed`); None (loading).
+  - Onboarding built (`OnboardingView.swift`, shown once after the intro: `onboardingDone`): welcome, connect
+    (looking for your box → connected), Spotify, light while a cover loads, light while a song plays, transitions
+    (swipe deck or list), done. Per-step "Skip this step", "Skip all", back. Settings › Advanced › "Set up the box
+    again" shows it again. Existing installs see it once after updating.
+  - Figma regenerated from the code (2026-12-06): every screen night + day in sections 1 First launch (every light
+    choice), 2 Signed out, 3 Now (every status line state), 4 Live (All / Less / open transfer), 5 Settings (+ Spotify,
+    sign-out alert, Advanced, Stats, Saved, deck, Clear sheet, Transfers), 6 Light, 7 Transitions (list, More, swipe,
+    all done), 8 Library (Photos, select, GIFs, GIPHY search, trim, QR list/new/saved, Text), 9 On the box. 555
+    prototype links; flow starts "First launch (night/day)", "Returning: Now (night/day)", "Signed out"; a "Map" note
+    above. Earlier hand-drawn frames moved to the Archive section.
+  - Device checks still owed: GIF tap returns to the music; song Fade; loading None; rainbow speeds (both); the
+    smoothstep loading gradient; onboarding end to end (incl. Skip all, Set up again, light preview on step 4).
 - **2026-12-06, `feat/redesign` (after b93ae74, NOT committed yet):**
   - Board: after the boot rainbow the waiting ("searching") screen is drawn only if no phone connected; on a
     connect with no cover up the logo (boot screen) shows, and "play something" only after 1.5 s with no cache

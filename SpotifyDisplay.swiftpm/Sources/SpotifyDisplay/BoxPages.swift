@@ -189,8 +189,8 @@ struct StatusLightPage: View {
     @State private var percent: Double = 100
     /// Which gradient stop the wheel edits.
     @State private var stop = 0
-
-    private enum Loading: Hashable { case one, gradient, rainbow }
+    /// Which song fade colour the wheel edits.
+    @State private var songStop = 0
 
     private var isOn: Bool { bleManager.statusLedLevel > 0 }
 
@@ -306,175 +306,16 @@ struct StatusLightPage: View {
 
     // MARK: During a song
 
-    private var songChoices: [(SongLight, String)] {
-        [(.album, "Colour from the cover"), (.colour, "One colour I pick"), (.rainbow, "Slow rainbow"), (.off, "Off")]
-    }
-
     private var songSection: some View {
         BoxSection(label: "While a song plays") {
-            StatsPanel {
-                ForEach(songChoices.indices, id: \.self) { index in
-                    let choice = songChoices[index]
-                    if index > 0 { StatsPanelRule() }
-                    BoxButtonRow(row: BoxRow(title: choice.1,
-                                             trailing: bleManager.songLight == choice.0 ? .check : .none)) {
-                        bleManager.setSongLight(choice.0)
-                    }
-                }
-            }
-            if bleManager.songLight == .colour {
-                colourPanel(selected: bleManager.songLightHex) { bleManager.setSongLightColour($0) }
-                    .transition(.opacity.combined(with: .offset(y: -6)))
-            }
-            if bleManager.songLight == .album {
-                HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color(hex: bleManager.albumLightHex))
-                        .frame(width: 14, height: 14)
-                        .accessibilityHidden(true)
-                    BoxFootnote(text: "Now: picked from the cover on your box. Black-and-white covers get white.")
-                }
-            }
+            SongLightChooser(bleManager: bleManager, stop: $songStop)
         }
-    }
-
-    // MARK: Loading colour
-
-    private var loading: Loading {
-        switch bleManager.loadingColour {
-        case .gradient: return .gradient
-        case .rainbow: return .rainbow
-        default: return .one
-        }
-    }
-
-    private var loadingBinding: Binding<Loading> {
-        Binding(get: { loading }, set: { newValue in
-            switch newValue {
-            case .one: bleManager.setCustomLoadingColour(bleManager.customLoadingHex)
-            case .gradient: bleManager.setGradient(bleManager.gradientHexes)
-            case .rainbow: bleManager.setLoadingColour(.rainbow)
-            }
-        })
-    }
-
-    private var loadingLabel: String {
-        loading == .gradient
-            ? "While a cover loads · \(bleManager.gradientHexes.count) of \(LoadingColour.gradientMax)"
-            : "While a cover loads"
     }
 
     private var loadingSection: some View {
-        BoxSection(label: loadingLabel) {
-            BoxSegmented(selection: loadingBinding,
-                         options: [(Loading.one, "One colour"), (Loading.gradient, "Gradient"), (Loading.rainbow, "Rainbow")])
-            switch loading {
-            case .one:
-                colourPanel(selected: bleManager.customLoadingHex) { bleManager.setCustomLoadingColour($0) }
-            case .gradient:
-                gradientPanel
-            case .rainbow:
-                BoxFootnote(text: "The light turns through every colour while a cover loads.")
-            }
+        BoxSection(label: "While a cover loads") {
+            LoadingLightChooser(bleManager: bleManager, stop: $stop)
         }
-    }
-
-    /// Gradient stops as squares (the one being edited is outlined), + to add one, the wheel edits the
-    /// outlined one, Remove drops it.
-    private var gradientPanel: some View {
-        let hexes = bleManager.gradientHexes
-        let current = min(stop, max(0, hexes.count - 1))
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                ForEach(hexes.indices, id: \.self) { i in
-                    Button { stop = i } label: {
-                        square(Color(hex: hexes[i]), selected: i == current)
-                    }
-                    .buttonStyle(ThemedPressStyle())
-                    .accessibilityLabel("Gradient colour \(i + 1)")
-                    .accessibilityAddTraits(i == current ? .isSelected : [])
-                }
-                if hexes.count < LoadingColour.gradientMax {
-                    Button {
-                        let last = hexes.last ?? 0xFF0000
-                        let i = LightPalette.swatches.firstIndex { $0.hex == last } ?? -1
-                        let next = LightPalette.swatches[(i + 1) % LightPalette.swatches.count].hex
-                        bleManager.setGradient(hexes + [next])
-                        stop = hexes.count
-                    } label: {
-                        RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
-                            .stroke(theme.rule, lineWidth: 1)
-                            .frame(width: 40, height: 40)
-                            .overlay(Image(systemName: "plus")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(theme.ink))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ThemedPressStyle())
-                    .accessibilityLabel("Add a gradient colour")
-                }
-                Spacer(minLength: 0)
-            }
-            HStack(alignment: .bottom) {
-                LEDColourWheelInline(hex: hexes.isEmpty ? 0xFF0000 : hexes[current], side: 120) { hex in
-                    var list = bleManager.gradientHexes
-                    guard current < list.count else { return }
-                    list[current] = hex
-                    bleManager.setGradient(list)
-                }
-                Spacer(minLength: 0)
-                if hexes.count > 1 {
-                    Button {
-                        var list = hexes
-                        list.remove(at: current)
-                        bleManager.setGradient(list)
-                        stop = max(0, current - 1)
-                    } label: {
-                        Text("Remove")
-                            .themeText(.rowValue)
-                            .foregroundStyle(theme.destructive)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ThemedPressStyle())
-                    .accessibilityLabel("Remove gradient colour \(current + 1)")
-                }
-            }
-            BoxFootnote(text: "The light fades from each colour to the next while a cover loads, 1 s per colour.")
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
-    }
-
-    /// Palette squares and the wheel, for one colour.
-    private func colourPanel(selected: UInt32, set: @escaping (UInt32) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(40), spacing: 10), count: 6),
-                      alignment: .leading, spacing: 10) {
-                ForEach(LightPalette.swatches, id: \.hex) { swatch in
-                    Button { set(swatch.hex) } label: {
-                        square(Color(hex: swatch.hex), selected: swatch.hex == selected)
-                    }
-                    .buttonStyle(ThemedPressStyle())
-                    .accessibilityLabel(swatch.name)
-                    .accessibilityAddTraits(swatch.hex == selected ? .isSelected : [])
-                }
-            }
-            LEDColourWheelInline(hex: selected, side: 120, onChange: set)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
-    }
-
-    private func square(_ colour: Color, selected: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 2)
-            .fill(colour)
-            .frame(width: 40, height: 40)
-            .overlay(RoundedRectangle(cornerRadius: 2).stroke(selected ? theme.ink : theme.rule,
-                                                              lineWidth: selected ? 2 : 1))
-            .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -539,6 +380,7 @@ struct AdvancedPage: View {
     @ObservedObject var spotifyManager: SpotifyManager
     @Environment(\.theme) private var theme
     @AppStorage(GiphyClient.keyDefaultsKey) private var giphyKey = ""
+    @AppStorage(Onboarding.doneKey) private var onboardingDone = true
     @State private var clientID = ""
     @State private var savedNote: String?
 
@@ -587,6 +429,13 @@ struct AdvancedPage: View {
                        trailing: .none)
             }
             .padding(.top, 22)
+            BoxSection(label: "Setup") {
+                StatsPanel {
+                    // Shows first-launch setup again (ContentView swaps to it when the flag clears).
+                    BoxButtonRow(row: BoxRow(title: "Set up the box again")) { onboardingDone = false }
+                }
+                BoxFootnote(text: "Runs the first-launch steps again. Your saved covers stay.")
+            }
         }
         .onAppear { clientID = spotifyManager.storedClientIdOverride }
     }

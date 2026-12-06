@@ -136,6 +136,9 @@ enum BoxScreenKind: Equatable {
     /// Power-on and connecting: the logo and "the box" (main.cpp `showBootScreen`), until the board draws
     /// the first cover of this connection.
     case boot
+    /// Not connected: the app can't see the box, so it may be unplugged or out of range. Its screen is shown
+    /// dark (owner, 2026-12-06: unplugged, "that screen should be black"), not the searching screen.
+    case off
 }
 
 /// The box's waiting and ready screens, drawn the way the firmware draws them (main.cpp `boxStatusScreen`:
@@ -144,10 +147,37 @@ enum BoxScreenKind: Equatable {
 struct BoxScreenMirror: View {
     let kind: BoxScreenKind
     let side: CGFloat
+    /// Day / night for an off-screen render (`frame565`); nil = follow the app's theme.
+    var nightOverride: Bool? = nil
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var night: Bool { theme.colorScheme == .dark }
+    private var night: Bool { nightOverride ?? (theme.colorScheme == .dark) }
+
+    /// The box's own screen as the panel's frame (240 x 240, RGB565 little-endian), for the old frame of the
+    /// transition the board draws from that screen into the first cover (`BLEManager.handleTransitionStart`).
+    @MainActor
+    static func frame565(kind: BoxScreenKind, night: Bool) -> Data? {
+        let renderer = ImageRenderer(content: BoxScreenMirror(kind: kind, side: 240, nightOverride: night))
+        renderer.scale = 1
+        guard let cg = renderer.cgImage else { return nil }
+        let w = 240, h = 240
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &rgba, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var out = Data(count: w * h * 2)
+        out.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
+            for i in 0..<(w * h) {
+                let r = UInt16(rgba[i * 4]), g = UInt16(rgba[i * 4 + 1]), b = UInt16(rgba[i * 4 + 2])
+                let v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+                dst[i * 2] = UInt8(v & 0xFF)
+                dst[i * 2 + 1] = UInt8(v >> 8)
+            }
+        }
+        return out
+    }
     private var bg: Color { night ? Color(hex: 0x0E0E0C) : .white }
     private var fg: Color { night ? .white : Color(hex: 0x111111) }
     private var sub: Color { night ? Color(hex: 0x8C897F) : Color(hex: 0x6B6B6B) }
@@ -159,15 +189,19 @@ struct BoxScreenMirror: View {
 
     var body: some View {
         Group {
-            if kind == .boot { bootScreen } else { statusScreen }
+            switch kind {
+            case .boot: bootScreen
+            case .off: Color.black
+            case .searching, .ready: statusScreen
+            }
         }
         .frame(width: 240, height: 240)
         .scaleEffect(side / 240, anchor: .topLeading)
         .frame(width: side, height: side, alignment: .topLeading)
         .clipped()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(kind == .searching
-            ? "Your box's screen: open the app, Bluetooth searching"
+        .accessibilityLabel(kind == .off ? "Your box isn't connected"
+            : kind == .searching ? "Your box's screen: open the app, Bluetooth searching"
             : kind == .ready ? "Your box's screen: play something, connected" : "Your box's screen: the box, connecting")
     }
 
@@ -343,6 +377,11 @@ struct CoverFlight {
     var back: UIImage? = nil
     /// Tapping the card's box flips it like tapping the cover on Now (photo / song swap).
     var onFlip: (() -> Void)? = nil
+    /// The box's turns so far (one 360 per swap), shared so the card spins with the player's box.
+    var turns: Double = 0
+    /// The status light's glow behind the box, so the card and the flying copy carry it too.
+    var glow: Color? = nil
+    var glowRainbow = false
 }
 
 private struct CoverFlightKey: EnvironmentKey {

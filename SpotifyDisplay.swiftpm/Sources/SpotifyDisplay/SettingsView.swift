@@ -37,8 +37,6 @@ struct SettingsView: View {
     @State private var confirmClear = false
     /// Each page grows out of the row (or the box card) that opened it (iOS 18 zoom; a push before that).
     @Namespace private var zoomNS
-    /// The card's box spins once when tapped, as its picture flips.
-    @State private var flipTurns: Double = 0
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -214,7 +212,8 @@ struct SettingsView: View {
     private var cardBox: some View {
         Group {
             if let housing = theme.housing {
-                BoxUnit(housing: housing, side: 64, linked: bleManager.isConnected, front: cardFront, back: coverFlight?.back)
+                BoxUnit(housing: housing, side: 64, linked: bleManager.isConnected, front: cardFront, back: nil,
+                        glow: coverFlight?.glow, glowRainbow: coverFlight?.glowRainbow ?? false)
             } else {
                 Group {
                     if let image = cardFront {
@@ -234,7 +233,8 @@ struct SettingsView: View {
             }
         }
         .opacity(coverFlight?.flying == true ? 0 : 1)
-        .rotation3DEffect(.degrees(flipTurns), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+        // Spins with the player's box when the board starts the swap's transition (`CoverFlight.turns`).
+        .rotation3DEffect(.degrees(coverFlight?.turns ?? 0), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
         .frame(width: 64)
         .contentShape(Rectangle())
         .highPriorityGesture(TapGesture().onEnded { flipBox() })
@@ -242,11 +242,7 @@ struct SettingsView: View {
     }
 
     private func flipBox() {
-        guard let flip = coverFlight?.onFlip else { return }
-        if !reduceMotion {
-            withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) { flipTurns += 360 }
-        }
-        flip()
+        coverFlight?.onFlip?()
     }
 
     private var cardDetail: String {
@@ -307,14 +303,16 @@ struct SettingsView: View {
         case .album: return "Album colour"
         case .colour: return "One colour"
         case .rainbow: return "Rainbow"
+        case .fade: return "Fade"
         case .off: return "Off in songs"
         }
     }
 
     private var loadingValue: String {
         switch bleManager.loadingColour {
-        case .gradient: return "Gradient"
+        case .gradient: return "Fade"
         case .rainbow: return "Rainbow"
+        case .none: return "None"
         default: return "One colour"
         }
     }

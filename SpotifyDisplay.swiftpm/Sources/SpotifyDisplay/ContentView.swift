@@ -20,6 +20,8 @@ struct ContentView: View {
     @State private var introTarget = IntroTarget()
     /// The intro's logo has started flying: the app's pieces move in.
     @State private var introRevealed = false
+    /// First-launch setup is finished or skipped (`OnboardingView`).
+    @AppStorage(Onboarding.doneKey) private var onboardingDone = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -79,7 +81,13 @@ struct ContentView: View {
 
     @ViewBuilder
     private var screen: some View {
-        if spotifyManager.isAuthenticated {
+        if !onboardingDone {
+            // Right after the intro on first launch (owner, 2026-12-06); the app keeps scanning underneath.
+            OnboardingView(bleManager: bleManager, spotifyManager: spotifyManager) {
+                withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.35)) { onboardingDone = true }
+            }
+            .transition(.opacity)
+        } else if spotifyManager.isAuthenticated {
             NowPlayingScreen(
                 bleManager: bleManager,
                 spotifyManager: spotifyManager,

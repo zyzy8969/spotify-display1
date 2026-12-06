@@ -54,6 +54,11 @@ final class BLEManager: NSObject, ObservableObject {
     /// BLE 1.23: what the light does while a song is on the board (consumer lights), and the static colour.
     @Published private(set) var songLight: SongLight = .current
     @Published private(set) var songLightHex: UInt32 = SongLight.staticHex
+    /// BLE 1.34: the song fade's 1-6 colours (used when `songLight == .fade`).
+    @Published private(set) var songFadeHexes: [UInt32] = SongLight.fadeHexes
+    /// BLE 1.34: how fast the loading rainbow and the song rainbow turn.
+    @Published private(set) var loadingRainbowSpeed: RainbowSpeed = .loading
+    @Published private(set) var songRainbowSpeed: RainbowSpeed = .song
     /// BLE 1.23: the colour picked from the cover on the board (`AlbumLightColour`), for `.album`.
     @Published private(set) var albumLightHex: UInt32 = AlbumLightColour.grey
     /// The loading-colour picker is on screen: the board keeps pulsing the colour (BLE_PROTOCOL 1.21).
@@ -281,6 +286,9 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var boardShowsPicture = false
     private var boardScreenGen = 0
     static let boardScreenGrace: TimeInterval = 10
+    /// main.cpp READY_SCREEN_DELAY_MS: on a connect with nothing to draw the box swaps its logo for
+    /// "play something" after this long.
+    static let readyScreenAfter: TimeInterval = 1.5
 
     private func boardScreenUp() {
         boardShowsPicture = false
@@ -2185,7 +2193,17 @@ final class BLEManager: NSObject, ObservableObject {
             log("rx      unreadable \(text)", kind: .error)
             return
         }
-        let old: Data? = event.oldBlack ? nil : boardFrame
+        // The board's own screen (logo or "play something") is up, not a picture: this transition goes from
+        // that screen into the cover, on the board and here (owner, 2026-12-06: "the board does a transition but
+        // the app doesn't"). The cover spot stops showing the screen now, and the mirror starts from it.
+        let screenUp = !boardShowsPicture
+        boardShowsPicture = true
+        var old: Data? = event.oldBlack ? nil : boardFrame
+        if !event.oldBlack, screenUp, boardFrame == nil {
+            let sinceConnect = connectedAt.map { Date().timeIntervalSince($0) } ?? 0
+            let night = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
+            old = BoxScreenMirror.frame565(kind: sinceConnect > Self.readyScreenAfter ? .ready : .boot, night: night)
+        }
         // The board's current picture is a cache hit's that is still converting: wait for it below.
         let oldTask: Task<Data?, Never>? = event.oldBlack ? nil : boardFrameTask
         let request = lastDrawRequest
@@ -2619,6 +2637,30 @@ extension BLEManager {
         throttledWrite(.lightColour) { [weak self] in self?.writeStatusLight() }
     }
 
+    /// Rainbow speeds (BLE 1.34). Setting one also selects that rainbow.
+    func setLoadingRainbowSpeed(_ speed: RainbowSpeed) {
+        loadingRainbowSpeed = speed
+        UserDefaults.standard.set(speed.rawValue, forKey: RainbowSpeed.loadingKey)
+        setLoadingColour(.rainbow)
+    }
+
+    func setSongRainbowSpeed(_ speed: RainbowSpeed) {
+        songRainbowSpeed = speed
+        UserDefaults.standard.set(speed.rawValue, forKey: RainbowSpeed.songKey)
+        setSongLight(.rainbow)
+    }
+
+    /// The song fade's colours (BLE 1.34, 1-6 of them); selects `.fade` too. Throttled like the wheel.
+    func setSongFade(_ hexes: [UInt32]) {
+        let clean = Array(hexes.prefix(LoadingColour.gradientMax)).map { $0 & 0xFFFFFF }
+        guard !clean.isEmpty else { return }
+        songFadeHexes = clean
+        songLight = .fade
+        UserDefaults.standard.set(clean.map { Int($0) }, forKey: SongLight.fadeStorageKey)
+        UserDefaults.standard.set(SongLight.fade.rawValue, forKey: SongLight.storageKey)
+        throttledWrite(.lightColour) { [weak self] in self?.writeStatusLight() }
+    }
+
     /// A new cover is on (or going onto) the board: in album mode, work out its colour and send it. The
     /// board keeps it dark through the loading pulse and green, then fades it in.
     private func updateAlbumLight() {
@@ -2646,7 +2688,8 @@ extension BLEManager {
     }
 
     /// ffe6: [level, style, colour, preview, nothing playing, song light, song R, G, B, custom R, G, B,
-    /// gradient count, gradient RGB x count] (up to 31 bytes)
+    /// gradient count, gradient RGB x count, song fade count, song fade RGB x count, loading rainbow turn
+    /// (100 ms steps), song rainbow turn (1 s steps)] (up to 52 bytes)
     /// to boards that said `CAPS:lights` (1.19-1.22 boards read only what they know and ignore the rest;
     /// they show the custom loading colour 12 as blue); just [level] to older ones (they drop any other
     /// length, which would lose the level).
@@ -2660,6 +2703,10 @@ extension BLEManager {
                nothingPlaying ? 1 : 0, UInt8(songLight.rawValue)] + rgb(song) + rgb(LightPalette.ledHex(customLoadingHex))
               // 1.24: gradient colour count, then the colours
               + [UInt8(gradientHexes.count)] + gradientHexes.map(LightPalette.ledHex).flatMap(rgb)
+              // 1.34: song fade colour count, then the colours (older boards ignore the extra bytes)
+              + [UInt8(songFadeHexes.count)] + songFadeHexes.map(LightPalette.ledHex).flatMap(rgb)
+              // 1.34: rainbow speeds
+              + [UInt8(loadingRainbowSpeed.loadingSeconds * 10), UInt8(songRainbowSpeed.songSeconds)]
             : [statusLedLevel]
         p.writeValue(Data(bytes), for: c, type: .withResponse)
     }

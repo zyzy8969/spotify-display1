@@ -2,7 +2,28 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.33** (day / night for the board's own screens.)
+Version: **1.34** (song light "fade", no loading light, rainbow speeds.)
+
+Changes in 1.34 (2026-12-06; owner-approved). Additive, no reply, no new `CAPS:`.
+- Status-light write (ffe6): `song mode` (byte 6) gains **`4` = fade**: while a song is on the board the light fades
+  from each chosen colour to the next, 3 s per colour, looping (one colour = that colour; none = the static song
+  colour in bytes 7-9).
+- The colours follow the 1.24 gradient block: `[... gradient count, gradient RGB x count, song fade count, song fade
+  RGB x count]` (then the rainbow speeds below). Song fade count = 0-6 (more is read as 6). Like every other colour from the app's
+  wheel they are gamma-decoded for the LED before they are sent.
+- Changing the colours while fade is chosen shows them at once if nothing else is lit, like a new song colour.
+- A 1.23-1.33 board reads mode 4 as off and ignores the extra bytes.
+- `colour` (byte 3) gains **`14` = none**: no loading pulse. While a cover loads the song light stays on (if it is
+  on), otherwise the LED stays dark; the green "done" still plays. A pre-1.34 board shows 14 as blue.
+- **Rainbow speeds**, 2 bytes after the song fade colours: loading rainbow turn in 100 ms steps, song rainbow turn
+  in 1 s steps; `0` = the default (0.8 s and 8 s). The app sends Slow / Normal / Fast = 16 / 8 / 4 for loading
+  (1.6 / 0.8 / 0.4 s) and 16 / 8 / 4 for the song (16 / 8 / 4 s). So the full write is
+  `[... song fade count, song fade RGB x count, loading rainbow, song rainbow]`, up to 52 bytes.
+- Firmware look only (no wire change): the 1.24 loading gradient now eases into and out of each colour
+  (smoothstep) instead of a straight blend; it is the same code as the song fade.
+- Python tools: not implemented (they never write ffe6's song light).
+
+Version 1.33 (day / night for the board's own screens.)
 
 Changes in 1.33 (2026-12-04; "the box" redesign: black and white board screens, a day / night setting).
 Additive, no reply.
@@ -407,6 +428,10 @@ sends it; the Python sender is unaffected.
   - `expectedMs` — that index's measured draw time from its last draw since boot, `0` if not drawn yet.
   - `oldBlack` — `1` if the old frame is all black (nothing was on the panel, so the board blanked its
     copy of the previous cover), else `0`.
+    Clarified 2026-12-06 (no format change): with no cover up but the board's own logo or "play something"
+    screen showing, the board now uses that screen as the old frame and sends `0`; a client with no frame of
+    its own for the panel renders the same screen (iOS `BoxScreenMirror.frame565`). `1` only when no such
+    screen is known.
 - The transitions themselves now live in a shared C++ core
   (`SpotifyDisplay.swiftpm/Sources/TransitionsCore`), compiled into both the firmware and the iOS app, so
   the app can render the same frames as the board. `TRANSITION:<name>` and every other message are unchanged.
