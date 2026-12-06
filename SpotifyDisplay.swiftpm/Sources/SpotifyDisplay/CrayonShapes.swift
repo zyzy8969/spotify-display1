@@ -409,3 +409,108 @@ struct ThemedDivider: View {
         .accessibilityHidden(true)
     }
 }
+
+// MARK: - Photo / play / pause morph
+
+/// The big square's glyph, drawn as two filled four-point shapes whose corners move from one glyph to the next
+/// (owner, 2026-12-06: "the vectors from the photo icon morph into the pause or play button"). Photo = two hills
+/// in a frame with a sun (the frame and sun fade); play = the triangle as two halves; pause = the two bars. Same
+/// 20-unit grid and end shapes as `GlyphShape`'s play and pause.
+enum MorphGlyphState: Equatable {
+    case photo, play, pause
+
+    /// Shape A's four corners, then shape B's, as x, y pairs on the 20 grid.
+    var points: [Double] {
+        switch self {
+        case .photo:
+            return [8.2, 8.4, 8.2, 8.4, 12.9, 14.8, 3.4, 14.8,
+                    13.6, 10.4, 13.6, 10.4, 16.7, 14.8, 10.0, 14.8]
+        case .play:
+            return [5.5, 3.0, 17.0, 10.0, 17.0, 10.0, 5.5, 10.3,
+                    5.5, 9.7, 17.0, 10.0, 17.0, 10.0, 5.5, 17.0]
+        case .pause:
+            return [4.4, 3.0, 8.4, 3.0, 8.4, 17.0, 4.4, 17.0,
+                    11.6, 3.0, 15.6, 3.0, 15.6, 17.0, 11.6, 17.0]
+        }
+    }
+}
+
+/// A list of numbers SwiftUI can animate between (all the corners at once).
+struct MorphPoints: VectorArithmetic {
+    var values: [Double]
+
+    static var zero: MorphPoints { MorphPoints(values: []) }
+
+    private static func combine(_ a: MorphPoints, _ b: MorphPoints, _ f: (Double, Double) -> Double) -> MorphPoints {
+        let n = max(a.values.count, b.values.count)
+        var out = [Double](repeating: 0, count: n)
+        for i in 0..<n {
+            out[i] = f(i < a.values.count ? a.values[i] : 0, i < b.values.count ? b.values[i] : 0)
+        }
+        return MorphPoints(values: out)
+    }
+
+    static func + (a: MorphPoints, b: MorphPoints) -> MorphPoints { combine(a, b, +) }
+    static func - (a: MorphPoints, b: MorphPoints) -> MorphPoints { combine(a, b, -) }
+    mutating func scale(by rhs: Double) { values = values.map { $0 * rhs } }
+    var magnitudeSquared: Double { values.reduce(0) { $0 + $1 * $1 } }
+}
+
+struct MorphGlyphShape: Shape {
+    var points: MorphPoints
+
+    var animatableData: MorphPoints {
+        get { points }
+        set { points = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let side = min(rect.width, rect.height)
+        let scale = side / 20
+        let ox = rect.midX - side / 2
+        let oy = rect.midY - side / 2
+        let v = points.values
+        var path = Path()
+        guard v.count >= 16 else { return path }
+        for shape in 0..<2 {
+            for corner in 0..<4 {
+                let i = shape * 8 + corner * 2
+                let p = CGPoint(x: ox + v[i] * scale, y: oy + v[i + 1] * scale)
+                if corner == 0 { path.move(to: p) } else { path.addLine(to: p) }
+            }
+            path.closeSubpath()
+        }
+        return path
+    }
+}
+
+struct MorphGlyph: View {
+    let state: MorphGlyphState
+    let color: Color
+    let size: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let photo = state == .photo
+        let unit = size / 20
+        ZStack {
+            // The photo's frame and sun fade as the hills turn into the play / pause shapes.
+            RoundedRectangle(cornerRadius: 1.6 * unit)
+                .stroke(color, lineWidth: 1.6 * unit)
+                .frame(width: 16 * unit, height: 12.6 * unit)
+                .scaleEffect(photo ? 1 : 0.85)
+                .opacity(photo ? 1 : 0)
+            Circle()
+                .fill(color)
+                .frame(width: 2.6 * unit, height: 2.6 * unit)
+                .offset(x: -3.4 * unit, y: -2.4 * unit)
+                .scaleEffect(photo ? 1 : 0.2)
+                .opacity(photo ? 1 : 0)
+            MorphGlyphShape(points: MorphPoints(values: state.points))
+                .fill(color)
+        }
+        .frame(width: size, height: size)
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.82), value: state)
+        .accessibilityHidden(true)
+    }
+}

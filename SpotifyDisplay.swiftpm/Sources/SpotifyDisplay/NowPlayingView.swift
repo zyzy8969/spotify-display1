@@ -133,6 +133,9 @@ struct NowPlayingScreen: View {
     /// (owner, 2026-12-06: going into Live, from Now or Settings, was choppy; coming out was smooth because
     /// nothing new is built then). Off at once when Live closes.
     @State private var liveReady = NerdMode.isOn
+    /// The last Spotify / send problem, kept up at least 4 s so a retrying poll can't make it blink.
+    @State private var heldNote: String?
+    @State private var heldNoteSince = Date.distantPast
     /// Reduce Motion crossfade: the player dips to the background and comes back.
     @State private var playerOpacity: Double = 1
     @State private var modeGen = 0
@@ -363,6 +366,14 @@ struct NowPlayingScreen: View {
         }
         .onChange(of: nerdOn) { _ in
             applyMode(compactOn)
+        }
+        .onChange(of: footerSecondary) { holdNote($0) }
+        // The names for the song-name band, even for a cover sent before this launch.
+        .task(id: spotifyManager.currentTrack?.id) {
+            if let t = spotifyManager.currentTrack {
+                bleManager.noteSongNames(trackId: t.id, title: t.name,
+                                         artist: t.artists.map(\.name).joined(separator: ", "), playing: true)
+            }
         }
         .onChange(of: layoutNerd) { on in
             if !on { liveReady = false; return }
@@ -895,8 +906,22 @@ struct NowPlayingScreen: View {
             // Owner's Figma (2026-12-05): the status line, the bar right under it with the times, then the
             // title. While a photo or GIF is up the bar keeps its space (only fades), so nothing moves.
             strip(nerd: false)
+                // A problem (no box, Spotify trouble) takes the song bar's place on its own line, so nothing
+                // below moves (owner, 2026-12-06: "not connected to display" popped on and off and moved things).
+                .opacity(songLineNote != nil ? 0 : 1)
+                .overlay(alignment: .leading) {
+                    if let note = songLineNote {
+                        Text(note)
+                            .themeText(.footnote)
+                            .foregroundStyle(theme.inkSoft)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: songLineNote)
                 .padding(.top, 10)
-                .opacity(nerd || hidePlayer ? 0 : 1)
+                .opacity(nerd || (hidePlayer && songLineNote == nil) ? 0 : 1)
                 .frame(height: nerd ? 0 : nil, alignment: .top)
                 .clipped()
                 .accessibilityHidden(nerd || hidePlayer)
@@ -939,18 +964,11 @@ struct NowPlayingScreen: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: openSpotify)
     }
 
-    /// Normal mode under the controls: the transition and brightness chips (Figma), or "Back to the
-    /// music" while a photo or GIF is up; then any Spotify problem in small words.
+    /// Normal mode under the controls: empty now. Problems show on the song bar's line (`songLineNote`), so
+    /// nothing under the controls appears and disappears (owner, 2026-12-06).
     private func normalLowerBlock(column: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let secondary = footerSecondary {
-                Text(secondary)
-                    .themeText(.footnote)
-                    .foregroundStyle(theme.inkSoft)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-            }
+            EmptyView()
         }
         .frame(width: column, alignment: .leading)
         .frame(maxWidth: .infinity)
@@ -1275,10 +1293,11 @@ struct NowPlayingScreen: View {
         return UIImage(data: data)
     }
 
-    /// The song's name can go over the cover: the box can draw it and a song (not a photo) is up.
+    /// The song's name can go over the cover: a song (not a photo) is up. Always offered (owner, 2026-12-06: the
+    /// button was missing): the app's cover shows the band at once; the box draws it too once its firmware says
+    /// `CAPS:songtext`.
     private var songTextAvailable: Bool {
-        bleManager.boardSupportsSongText && bleManager.isConnected && !bleManager.photoHold
-            && spotifyManager.currentTrack != nil
+        !bleManager.photoHold && spotifyManager.currentTrack != nil
     }
 
     private func toggleSongText() {
@@ -1325,8 +1344,28 @@ struct NowPlayingScreen: View {
         return theme.id.text(.displayReady)
     }
 
+    /// What the song bar's line says instead of the bar: no box (steady, from the connection itself), else the
+    /// held problem.
+    private var songLineNote: String? {
+        if !bleManager.isConnected { return "Not connected to your box" }
+        return heldNote
+    }
+
+    private func holdNote(_ note: String?) {
+        if let note {
+            heldNote = note
+            heldNoteSince = Date()
+            return
+        }
+        let wait = max(0, 4 - Date().timeIntervalSince(heldNoteSince))
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            if footerSecondary == nil { heldNote = nil }
+        }
+    }
+
     private var footerSecondary: String? {
-        if let error = spotifyManager.lastError, !error.isEmpty {
+        if let error = spotifyManager.lastError, !error.isEmpty,
+           error != SpotifyDisplayError.notConnected.errorDescription {
             return error
         }
         if let poll = spotifyManager.pollStatus, poll.contains("Rate limited") {
@@ -2541,7 +2580,6 @@ struct PlaybackControls: View {
     /// swap motion, instead of one button replacing another.
     private func mainButton(size: CGFloat, minFrame: CGFloat) -> some View {
         let playing = spotifyManager.isPlaying
-        let key = photoUp ? "photo" : (playing ? "pause" : "play")
         return Button {
             if photoUp { onPhoto(); return }
             // Flips at once; rapid taps send only the latest (`SpotifyManager.setPlaying`).
@@ -2555,15 +2593,9 @@ struct PlaybackControls: View {
                 }
             }
         } label: {
-            ThemedChange(key: key) {
-                if photoUp {
-                    Image(systemName: "photo")
-                        .font(.system(size: size * 0.62, weight: .semibold))
-                        .foregroundStyle(theme.onPrimary)
-                } else {
-                    GlyphIcon(glyph: playing ? .pause : .play, color: theme.onPrimary, size: size * 0.8)
-                }
-            }
+            // The photo's lines move into the play / pause shape (and back), not a swap of two icons.
+            MorphGlyph(state: photoUp ? .photo : (playing ? .pause : .play), color: theme.onPrimary,
+                       size: size * 0.8)
             .frame(width: max(minFrame, size + 16), height: max(minFrame, size + 16))
             .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
             .contentShape(Rectangle())

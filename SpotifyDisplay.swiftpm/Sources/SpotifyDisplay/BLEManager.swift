@@ -272,8 +272,15 @@ final class BLEManager: NSObject, ObservableObject {
     private var songNames: [String: (title: String, artist: String)] = [:]
     private var lastSongTextKey: Data?
 
-    func noteSongNames(trackId: String, title: String, artist: String) {
+    /// The song Now shows, for when the box's cover was sent before this launch (no names for it here).
+    private var playingTrackId: String?
+
+    func noteSongNames(trackId: String, title: String, artist: String, playing: Bool = false) {
         songNames[trackId] = (title, artist)
+        if playing {
+            playingTrackId = trackId
+            if songTextOn && songTextLayout == nil { refreshSongText() }
+        }
     }
 
     var songTextLook: SongTextLook {
@@ -287,7 +294,7 @@ final class BLEManager: NSObject, ObservableObject {
     /// magic 0xCAC4E1F2 LE, the cover's key's first 4 bytes, u16 offset, u16 total, style, position, rows, 0,
     /// then up to 480 mask bytes. The board ignores it unless that cover is on its screen. No reply.
     func refreshSongText() {
-        let names = lastConfirmedTrackId.flatMap { songNames[$0] }
+        let names = lastConfirmedTrackId.flatMap { songNames[$0] } ?? playingTrackId.flatMap { songNames[$0] }
         let wanted = songTextOn && !photoHold && names != nil
         let layout = wanted ? SongTextRenderer.make(title: names!.title, artist: names!.artist) : nil
         songTextLayout = layout

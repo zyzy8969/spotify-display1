@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PhotosUI
 
 // Text on the box (owner, 2026-12-04: "write any message ... we need a max character limit so its legible").
 // The message is drawn here as a 240x240 picture and sent like a photo: no BLE change.
@@ -21,6 +22,8 @@ struct TextMessageEntry: Codable, Identifiable, Equatable {
     /// able to move the words"). nil = centred; optional so older saved messages still load.
     var dx: Double? = nil
     var dy: Double? = nil
+    /// A photo behind the words (file name in `TextBackgrounds`); nil = the plain `paper` colour.
+    var photo: String? = nil
 
     var offset: CGSize { CGSize(width: dx ?? 0, height: dy ?? 0) }
 
@@ -97,12 +100,14 @@ final class TextMessageStore: ObservableObject {
     }
 
     /// Newest first; the same message again moves to the top instead of being listed twice.
-    func add(text: String, paper: UInt32, face: TextFace, ink: UInt32?, size: Double?, offset: CGSize = .zero) {
+    func add(text: String, paper: UInt32, face: TextFace, ink: UInt32?, size: Double?, offset: CGSize = .zero,
+             photo: String? = nil) {
         let dx: Double? = offset.width == 0 ? nil : Double(offset.width)
         let dy: Double? = offset.height == 0 ? nil : Double(offset.height)
         entries.removeAll { $0.text == text && $0.paper == paper && $0.face == face && $0.ink == ink && $0.size == size
-            && $0.dx == dx && $0.dy == dy }
-        entries.insert(TextMessageEntry(text: text, paper: paper, font: face, ink: ink, size: size, dx: dx, dy: dy), at: 0)
+            && $0.dx == dx && $0.dy == dy && $0.photo == photo }
+        entries.insert(TextMessageEntry(text: text, paper: paper, font: face, ink: ink, size: size, dx: dx, dy: dy,
+                                        photo: photo), at: 0)
         if entries.count > Self.maxKept { entries.removeLast(entries.count - Self.maxKept) }
         save()
     }
@@ -220,17 +225,31 @@ enum TextRenderer {
     }
 
     static func image(_ text: String, paper: UInt32, ink: UInt32? = nil, face: TextFace = .app,
-                      size: CGFloat? = nil, offset: CGSize = .zero, scale: CGFloat = 1) -> UIImage {
+                      size: CGFloat? = nil, offset: CGSize = .zero, photo: UIImage? = nil,
+                      scale: CGFloat = 1) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { ctx in
             QRRenderer.color(paper).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            // A photo behind the words: filled to the square (owner, 2026-12-06).
+            var under = paper
+            if let photo {
+                let k = max(side / photo.size.width, side / photo.size.height)
+                let w = photo.size.width * k, h = photo.size.height * k
+                photo.draw(in: CGRect(x: (side - w) / 2, y: (side - h) / 2, width: w, height: h))
+                under = TextBackgrounds.average(photo)
+            }
             let words = trimmed(text)
             guard !words.isEmpty else { return }
+            if photo != nil && !face.isMeme {
+                // A soft edge in the opposite colour so the words read on any part of the photo.
+                let edge = resolvedInk(ink, paper: under, face: face) == 0xFFFFFF ? UIColor.black : UIColor.white
+                ctx.cgContext.setShadow(offset: .zero, blur: 4, color: edge.withAlphaComponent(0.9).cgColor)
+            }
             let s = attributed(words, size: pointSize(words, face: face, size: size),
-                               ink: resolvedInk(ink, paper: paper, face: face), face: face)
+                               ink: resolvedInk(ink, paper: under, face: face), face: face)
             let box = side - inset * 2
             let r = s.boundingRect(with: CGSize(width: box, height: .greatestFiniteMagnitude),
                                    options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
@@ -243,13 +262,65 @@ enum TextRenderer {
     }
 
     static func boxJPEG(_ text: String, paper: UInt32, ink: UInt32?, face: TextFace, size: CGFloat?,
-                        offset: CGSize = .zero) -> Data? {
-        image(text, paper: paper, ink: ink, face: face, size: size, offset: offset).jpegData(compressionQuality: 0.95)
+                        offset: CGSize = .zero, photo: UIImage? = nil) -> Data? {
+        image(text, paper: paper, ink: ink, face: face, size: size, offset: offset, photo: photo)
+            .jpegData(compressionQuality: 0.95)
     }
 
     static func boxJPEG(_ entry: TextMessageEntry) -> Data? {
         boxJPEG(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face, size: entry.size.map { CGFloat($0) },
-                offset: entry.offset)
+                offset: entry.offset, photo: entry.photo.flatMap { TextBackgrounds.image($0) })
+    }
+}
+
+/// Photos picked as message backgrounds: kept as square 480 px JPEGs in Application Support, by file name.
+enum TextBackgrounds {
+    private static let folder: URL? = FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("TextBackgrounds", isDirectory: true)
+    private static var cache: [String: UIImage] = [:]
+
+    /// Crops the picked photo to a centred square, keeps it, and returns its name.
+    static func save(_ data: Data) -> String? {
+        guard let folder, let source = UIImage(data: data) else { return nil }
+        let side: CGFloat = 480
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let square = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            let k = max(side / source.size.width, side / source.size.height)
+            let w = source.size.width * k, h = source.size.height * k
+            source.draw(in: CGRect(x: (side - w) / 2, y: (side - h) / 2, width: w, height: h))
+        }
+        guard let jpeg = square.jpegData(compressionQuality: 0.9) else { return nil }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = UUID().uuidString + ".jpg"
+        guard (try? jpeg.write(to: folder.appendingPathComponent(name), options: .atomic)) != nil else { return nil }
+        cache[name] = square
+        return name
+    }
+
+    static func image(_ name: String) -> UIImage? {
+        if let hit = cache[name] { return hit }
+        guard let folder, let img = UIImage(contentsOfFile: folder.appendingPathComponent(name).path) else { return nil }
+        cache[name] = img
+        return img
+    }
+
+    /// The photo's average colour (for black or white words).
+    static func average(_ image: UIImage) -> UInt32 {
+        var px = [UInt8](repeating: 0, count: 4)
+        let ok: Bool = px.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+                  let cg = image.cgImage else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return true
+        }
+        guard ok else { return 0x000000 }
+        return UInt32(px[0]) << 16 | UInt32(px[1]) << 8 | UInt32(px[2])
     }
 }
 
@@ -261,6 +332,7 @@ struct TextPageContent: View {
 
     @ObservedObject private var store = TextMessageStore.shared
     @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var text = ""
     @State private var paper: UInt32 = 0x000000
     @State private var face = TextFace.app
@@ -271,116 +343,272 @@ struct TextPageContent: View {
     /// Words moved from the centre (panel pixels), by dragging them on the preview.
     @State private var offset: CGSize = .zero
     @State private var dragFrom: CGSize?
+    /// A photo behind the words (its file in `TextBackgrounds`), instead of the plain colour.
+    @State private var photo: String?
+    @State private var photoPick: PhotosPickerItem?
+    /// The one setting that is open (owner, 2026-12-06: "you shouldn't have to scroll ... click so things expand").
+    @State private var openPart: TextPart?
+    @State private var recentOpen = false
     @FocusState private var editing: Bool
+
+    enum TextPart: String, CaseIterable, Identifiable {
+        case size = "Size", font = "Font", words = "Words", background = "Background"
+        var id: String { rawValue }
+    }
 
     private var words: String { TextRenderer.trimmed(text) }
     private var lineCount: Int { text.components(separatedBy: "\n").count }
+    private var photoImage: UIImage? { photo.flatMap { TextBackgrounds.image($0) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            BoxSection(label: "Message", top: 0) {
-                ZStack(alignment: .topLeading) {
-                    if text.isEmpty {
-                        Text("Write anything")
-                            .themeText(.row)
+            messageField
+
+            // The exact picture the box gets. Drag the words to move them.
+            preview
+                .padding(.top, 12)
+
+            // Four tabs; one opens at a time under them, so the page fits without scrolling.
+            HStack(spacing: 6) {
+                ForEach(TextPart.allCases) { part in partTab(part) }
+            }
+            .padding(.top, 14)
+
+            if let part = openPart {
+                partPanel(part)
+                    .padding(.top, 10)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            Button {
+                guard !words.isEmpty,
+                      let jpeg = TextRenderer.boxJPEG(words, paper: paper, ink: ink, face: face,
+                                                      size: size.map { CGFloat($0) }, offset: offset,
+                                                      photo: photoImage) else { return }
+                editing = false
+                store.add(text: words, paper: paper, face: face, ink: ink, size: size, offset: offset, photo: photo)
+                onShow(jpeg)
+            } label: {
+                Text("Show on box")
+                    .themeText(.button)
+                    .foregroundStyle(theme.onPrimary)
+                    .frame(maxWidth: .infinity, minHeight: 52 * ui)
+                    .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
+            }
+            .buttonStyle(ThemedPressStyle())
+            .disabled(words.isEmpty)
+            .opacity(words.isEmpty ? 0.4 : 1)
+            .padding(.top, 14)
+
+            if !store.entries.isEmpty {
+                Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { recentOpen.toggle() } } label: {
+                    HStack {
+                        StatsEyebrow(text: "RECENT \u{00B7} \(store.entries.count)")
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12 * ui, weight: .semibold))
                             .foregroundStyle(theme.inkFaint)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 12)
-                            .allowsHitTesting(false)
+                            .rotationEffect(.degrees(recentOpen ? 180 : 0))
                     }
-                    TextEditor(text: $text)
-                        .themeText(.row)
-                        .foregroundStyle(theme.ink)
-                        .scrollContentBackground(.hidden)
-                        .focused($editing)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .frame(minHeight: 96 * ui)
-                        .accessibilityLabel("Message for your box")
-                        .accessibilityValue("\(text.count) of \(TextRenderer.maxCharacters) characters")
+                    .frame(minHeight: 44 * ui)
+                    .contentShape(Rectangle())
                 }
-                .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
-                .overlay(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).stroke(theme.rule, lineWidth: 1))
-                .onChange(of: text) { newValue in
-                    let clamped = TextRenderer.clamp(newValue)
-                    if clamped != newValue { text = clamped }
-                }
-                HStack {
-                    Text("\(text.count) / \(TextRenderer.maxCharacters) · " + (
-                        text.count >= TextRenderer.maxCharacters ? "limit reached"
-                            : lineCount >= TextRenderer.maxLines ? "\(TextRenderer.maxLines) lines at most"
-                            : size == nil ? "bigger when shorter" : "your size"))
-                        .themeText(.eyebrow)
-                        .monospacedDigit()
-                        .foregroundStyle(text.count >= TextRenderer.maxCharacters ? theme.destructive : theme.inkFaint)
-                    Spacer(minLength: 8)
-                    if editing {
-                        Button { editing = false } label: {
-                            Text("Done")
-                                .themeText(.rowValue)
-                                .foregroundStyle(theme.ink)
-                                .frame(minWidth: 44 * ui, minHeight: 32 * ui, alignment: .trailing)
-                                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .padding(.top, 8)
+                .accessibilityValue(recentOpen ? "Open" : "Closed")
+                if recentOpen {
+                    StatsPanel {
+                        ForEach(store.entries) { entry in
+                            if entry.id != store.entries.first?.id { StatsPanelRule() }
+                            recentRow(entry)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Closes the keyboard")
+                    }
+                    .transition(.opacity)
+                    BoxFootnote(text: "Tap one to show it again. Touch and hold to edit or delete it.")
+                        .padding(.top, 8)
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.9), value: openPart)
+        // Tapping anywhere off the field closes the keyboard (owner, 2026-12-05: it only closed with Done).
+        // A background takes only taps nothing in front of it handled, so buttons and the field still work.
+        .background(
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { editing = false }
+        )
+        .onChange(of: photoPick) { item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let name = TextBackgrounds.save(data) {
+                    await MainActor.run {
+                        photo = name
+                        photoPick = nil
                     }
                 }
             }
+        }
+    }
 
-            // The exact picture the box gets, shown larger. Drag the words to move them.
-            Image(uiImage: TextRenderer.image(text, paper: paper, ink: ink, face: face,
-                                              size: size.map { CGFloat($0) }, offset: offset, scale: 3))
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: 240 * ui)
-                .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
-                .overlay {
-                    GeometryReader { g in
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .gesture(
-                                DragGesture(minimumDistance: 2)
-                                    .onChanged { v in
-                                        editing = false
-                                        let from = dragFrom ?? offset
-                                        if dragFrom == nil { dragFrom = offset }
-                                        let k = TextRenderer.side / max(1, g.size.width)
-                                        offset = TextRenderer.clampedOffset(
-                                            words, face: face, size: size.map { CGFloat($0) },
-                                            offset: CGSize(width: from.width + v.translation.width * k,
-                                                           height: from.height + v.translation.height * k))
-                                    }
-                                    .onEnded { _ in dragFrom = nil }
-                            )
-                            .onTapGesture { editing = false }
-                    }
+    private var messageField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("Write anything")
+                        .themeText(.row)
+                        .foregroundStyle(theme.inkFaint)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .allowsHitTesting(false)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 18)
-                .accessibilityLabel(words.isEmpty ? "Empty preview" : "Preview: \(words)")
-                .accessibilityAction(named: "Centre the words") { offset = .zero }
+                TextEditor(text: $text)
+                    .themeText(.row)
+                    .foregroundStyle(theme.ink)
+                    .scrollContentBackground(.hidden)
+                    .focused($editing)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .frame(height: 72 * ui)
+                    .accessibilityLabel("Message for your box")
+                    .accessibilityValue("\(text.count) of \(TextRenderer.maxCharacters) characters")
+            }
+            .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+            .overlay(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).stroke(theme.rule, lineWidth: 1))
+            .onChange(of: text) { newValue in
+                let clamped = TextRenderer.clamp(newValue)
+                if clamped != newValue { text = clamped }
+            }
             HStack {
-                Text(offset == .zero ? "Drag the words to move them" : "Moved")
+                Text("\(text.count) / \(TextRenderer.maxCharacters) · " + (
+                    text.count >= TextRenderer.maxCharacters ? "limit reached"
+                        : lineCount >= TextRenderer.maxLines ? "\(TextRenderer.maxLines) lines at most"
+                        : offset == .zero ? "drag the words to move them" : "moved"))
                     .themeText(.eyebrow)
-                    .foregroundStyle(theme.inkFaint)
+                    .monospacedDigit()
+                    .foregroundStyle(text.count >= TextRenderer.maxCharacters ? theme.destructive : theme.inkFaint)
                 Spacer(minLength: 8)
-                if offset != .zero {
+                if editing {
+                    Button { editing = false } label: {
+                        Text("Done")
+                            .themeText(.rowValue)
+                            .foregroundStyle(theme.ink)
+                            .frame(minWidth: 44 * ui, minHeight: 28 * ui, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Closes the keyboard")
+                } else if offset != .zero {
                     Button { withAnimation(.easeOut(duration: 0.2)) { offset = .zero } } label: {
                         Text("Centre")
                             .themeText(.rowValue)
                             .foregroundStyle(theme.ink)
-                            .frame(minWidth: 44 * ui, minHeight: 32 * ui, alignment: .trailing)
+                            .frame(minWidth: 44 * ui, minHeight: 28 * ui, alignment: .trailing)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Puts the words back in the middle")
                 }
             }
-            .padding(.top, 6)
+        }
+    }
 
-            BoxSection(label: "Size") {
+    private var preview: some View {
+        Image(uiImage: TextRenderer.image(text, paper: paper, ink: ink, face: face,
+                                          size: size.map { CGFloat($0) }, offset: offset, photo: photoImage, scale: 3))
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: 200 * ui)
+            .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
+            .overlay {
+                GeometryReader { g in
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 2)
+                                .onChanged { v in
+                                    editing = false
+                                    let from = dragFrom ?? offset
+                                    if dragFrom == nil { dragFrom = offset }
+                                    let k = TextRenderer.side / max(1, g.size.width)
+                                    offset = TextRenderer.clampedOffset(
+                                        words, face: face, size: size.map { CGFloat($0) },
+                                        offset: CGSize(width: from.width + v.translation.width * k,
+                                                       height: from.height + v.translation.height * k))
+                                }
+                                .onEnded { _ in dragFrom = nil }
+                        )
+                        .onTapGesture { editing = false }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel(words.isEmpty ? "Empty preview" : "Preview: \(words)")
+            .accessibilityAction(named: "Centre the words") { offset = .zero }
+    }
+
+    /// A tab: its name and what is set now; tap to open it (or close it again).
+    private func partTab(_ part: TextPart) -> some View {
+        let on = openPart == part
+        return Button {
+            editing = false
+            openPart = on ? nil : part
+        } label: {
+            VStack(spacing: 3) {
+                Text(part.rawValue.uppercased())
+                    .themeText(.eyebrow)
+                    .foregroundStyle(on ? theme.ink : theme.inkFaint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                tabValue(part)
+                    .frame(height: 18 * ui)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52 * ui)
+            .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(on ? theme.artSurface : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).stroke(on ? theme.ink : theme.rule, lineWidth: on ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(part.rawValue)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityHint(on ? "Closes it" : "Opens it")
+    }
+
+    @ViewBuilder
+    private func tabValue(_ part: TextPart) -> some View {
+        switch part {
+        case .size:
+            Text(size.map { "\(Int($0))" } ?? "Auto")
+                .themeText(.rowValue)
+                .foregroundStyle(theme.ink)
+        case .font:
+            Text(face.isMeme ? "AA" : "Aa")
+                .font(Font(face.uiFont(16 * ui)))
+                .foregroundStyle(theme.ink)
+        case .words:
+            Rectangle()
+                .fill(Color(hex: TextRenderer.resolvedInk(ink, paper: paper, face: face)))
+                .frame(width: 16 * ui, height: 16 * ui)
+                .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
+        case .background:
+            if let img = photoImage {
+                Image(uiImage: img).resizable().scaledToFill()
+                    .frame(width: 16 * ui, height: 16 * ui).clipped()
+                    .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
+            } else {
+                Rectangle()
+                    .fill(Color(hex: paper))
+                    .frame(width: 16 * ui, height: 16 * ui)
+                    .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func partPanel(_ part: TextPart) -> some View {
+        switch part {
+        case .size:
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 12) {
                     Button { size = nil } label: {
                         Text("Auto")
@@ -414,64 +642,46 @@ struct TextPageContent: View {
                     BoxFootnote(text: "Made smaller so the whole message fits.")
                 }
             }
-
-            BoxSection(label: "Font") {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(TextFace.allCases) { option in fontChip(option) }
-                    }
-                    .padding(1)
+        case .font:
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(TextFace.allCases) { option in fontChip(option) }
                 }
+                .padding(1)
             }
-
+        case .words:
             // Only colours the box shows exactly (`ScreenPalette`, owner 2026-12-06).
-            BoxSection(label: "Words") {
-                ScreenColourGrid(label: "Words", selected: ink, auto: { ink = nil }, autoOn: ink == nil) { ink = $0 }
-            }
-
-            BoxSection(label: "Background") {
-                ScreenColourGrid(label: "Background", selected: paper) { paper = $0 }
-            }
-
-            Button {
-                guard !words.isEmpty,
-                      let jpeg = TextRenderer.boxJPEG(words, paper: paper, ink: ink, face: face,
-                                                      size: size.map { CGFloat($0) }, offset: offset) else { return }
-                editing = false
-                store.add(text: words, paper: paper, face: face, ink: ink, size: size, offset: offset)
-                onShow(jpeg)
-            } label: {
-                Text("Show on box")
-                    .themeText(.button)
-                    .foregroundStyle(theme.onPrimary)
-                    .frame(maxWidth: .infinity, minHeight: 52 * ui)
-                    .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
-            }
-            .buttonStyle(ThemedPressStyle())
-            .disabled(words.isEmpty)
-            .opacity(words.isEmpty ? 0.4 : 1)
-            .padding(.top, 18)
-
-            if !store.entries.isEmpty {
-                BoxSection(label: "Recent · \(store.entries.count)") {
-                    StatsPanel {
-                        ForEach(store.entries) { entry in
-                            if entry.id != store.entries.first?.id { StatsPanelRule() }
-                            recentRow(entry)
+            ScreenColourGrid(label: "Words", selected: ink, auto: { ink = nil }, autoOn: ink == nil) { ink = $0 }
+        case .background:
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    PhotosPicker(selection: $photoPick, matching: .images) {
+                        Label(photo == nil ? "Use a photo" : "Another photo", systemImage: "photo")
+                            .themeText(.rowValue)
+                            .foregroundStyle(theme.ink)
+                            .frame(minHeight: 36 * ui)
+                            .padding(.horizontal, 12)
+                            .overlay(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).stroke(theme.rule, lineWidth: 1))
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityHint("Puts one of your photos behind the words")
+                    if photo != nil {
+                        Button { photo = nil } label: {
+                            Text("Remove photo")
+                                .themeText(.rowValue)
+                                .foregroundStyle(theme.destructive)
+                                .frame(minHeight: 36 * ui)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
                 }
-                BoxFootnote(text: "Tap one to show it again. Touch and hold to edit or delete it.")
-                    .padding(.top, 10)
+                ScreenColourGrid(label: "Background", selected: photo == nil ? paper : nil) {
+                    paper = $0
+                    photo = nil
+                }
             }
         }
-        // Tapping anywhere off the field closes the keyboard (owner, 2026-12-05: it only closed with Done).
-        // A background takes only taps nothing in front of it handled, so buttons and the field still work.
-        .background(
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { editing = false }
-        )
     }
 
     private func swatch(_ hex: UInt32, on: Bool, label: String, action: @escaping () -> Void) -> some View {
@@ -515,13 +725,14 @@ struct TextPageContent: View {
         Button {
             if let jpeg = TextRenderer.boxJPEG(entry) {
                 store.add(text: entry.text, paper: entry.paper, face: entry.face, ink: entry.ink, size: entry.size,
-                          offset: entry.offset)
+                          offset: entry.offset, photo: entry.photo)
                 onShow(jpeg)
             }
         } label: {
             HStack(spacing: 12) {
                 Image(uiImage: TextRenderer.image(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face,
-                                          size: entry.size.map { CGFloat($0) }, offset: entry.offset, scale: 0.25))
+                                          size: entry.size.map { CGFloat($0) }, offset: entry.offset,
+                                          photo: entry.photo.flatMap { TextBackgrounds.image($0) }, scale: 0.25))
                     .resizable()
                     .frame(width: 40 * ui, height: 40 * ui)
                     .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
@@ -546,6 +757,7 @@ struct TextPageContent: View {
             Button {
                 text = entry.text; paper = entry.paper; face = entry.face; ink = entry.ink; size = entry.size
                 offset = entry.offset
+                photo = entry.photo
             } label: {
                 Label("Edit", systemImage: "pencil")
             }

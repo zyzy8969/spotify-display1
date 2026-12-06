@@ -4,6 +4,16 @@ Last updated: 2026-12-06
 
 ## What was committed
 
+- **2026-12-06 (owner's list 2), `feat/redesign`, app only:** the big square's glyph is a real morph
+  (`MorphGlyph` in CrayonShapes: photo hills -> play halves / pause bars). Problems sit on the song bar's line
+  (`songLineNote`: "Not connected to your box" steady; Spotify errors held 4 s) and nothing under the controls
+  appears any more. Text page: four tabs (Size, Font, Words, Background) open one at a time, Recent folds, so it
+  fits without scrolling; Background can be a photo (`TextBackgrounds`, saved with the message). Song name: the Aa
+  square and the title tap are always offered (were hidden until the board said `CAPS:songtext`, i.e. until the
+  1.36 firmware is flashed); the app's cover shows the band at once, the box after flashing. Device checks: morph
+  both ways while playing and paused; unplug the box (line under the status says so, nothing jumps); Text page
+  fits on an iPhone without scrolling, photo background reads; Aa on/off.
+
 - **2026-12-06 (owner's list), `feat/redesign`, app only:** song name band picked: bottom, words right-aligned,
   title 24 px (smaller only for long titles, min 15), artist 0.72x, band as tall as the lines need up to 120 rows
   (Figma 11, "PICKED"). Settings' box card keeps the old picture until the box starts drawing the new one (it
