@@ -9,10 +9,17 @@ Changes in 1.35 (2026-12-06; owner-approved). Additive, one new message, no repl
   from SD or replayed from memory; `<ms>` = 0) and each time it loops (`<ms>` = how long that loop really took,
   which is longer than the GIF's own timing when the board decodes 240 px frames as it plays). The app restarts
   the cover's copy of the GIF at each one and plays it at the measured length, so both stay in step. Not logged.
-- Older apps log it as an unknown message and ignore it; an older board never sends it (the app's copy then
+- **Only while the app is on screen:** the status-light write (ffe6) gains one last byte after the 1.34 rainbow
+  speeds, **`app on screen`** (1 = the app is in the foreground, 0 = background). The app sends it with every
+  status-light write and writes again when the app comes to or leaves the foreground. The board sends
+  `ANIM_LOOP` only while it is 1, from `loop()` only, because a GATT notify wakes a suspended app and a looping
+  GIF would wake the phone every few seconds. A disconnect resets it to 0; a pre-1.35 app never sends the byte,
+  so it never gets `ANIM_LOOP`.
+- Older apps would log it as an unknown message and ignore it; an older board never sends it (the app's copy then
   runs on its own timing, as before). The Python tools ignore it.
 - Unrelated to the protocol, same firmware: the board's night screens draw the mono line white (was #8C897F),
-  and a new song colour glides in instead of restarting the light.
+  and a new song colour glides in instead of restarting the light. The LED's confirmation / connected green is
+  pure green `#00FF00` (was Spotify green `#1DB954`, which read teal); the app's mirror matches.
 
 Version 1.34 (song light "fade", no loading light, rainbow speeds.)
 
@@ -48,7 +55,7 @@ Additive, no reply.
   (Space Grotesk Bold, Geist Mono, from `src/box_fonts.h`, made by `tools/gen_box_fonts.py`), with grey mono lines
   (`#8C897F` night, `#6B6B6B` day) "BLUETOOTH · SEARCHING", "CONNECTED · ON SPOTIFY", "INSERT CARD · RESTART". The
   logo's small inner square (low right, as in the app) is blue `#0A84FF` while searching (flashing with the status
-  LED) and green `#3DDC84` when connected (the status LED stays Spotify green `#1DB954`); at power-on the logo and
+  LED) and green `#3DDC84` when connected (the status LED's green is `#00FF00` since 1.35's firmware; was `#1DB954`); at power-on the logo and
   "the box" sweep one slow rainbow (3 s) in step with the status LED.
 - The board keeps the theme in NVS (survives power-off), default night, and redraws the board screen at once if
   one is up (never over a cover or a GIF).

@@ -274,7 +274,7 @@ struct StatusLightPage: View {
             StatsPanel {
                 legendRow(Color(hex: 0x0A84FF), "Looking for your phone")
                 StatsPanelRule()
-                legendRow(Color(hex: 0x1DB954), "Connected")
+                legendRow(Color(hex: 0x00FF00), "Connected")
                 StatsPanelRule()
                 legendRow(nil, "A cover on its way", detail: "your loading colour")
                 StatsPanelRule()

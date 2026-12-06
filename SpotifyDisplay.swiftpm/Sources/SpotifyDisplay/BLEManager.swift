@@ -343,6 +343,15 @@ final class BLEManager: NSObject, ObservableObject {
     /// How long the board's last full loop really took (nil until one finished): the cover's copy plays at
     /// this length.
     @Published private(set) var animLoopSeconds: Double?
+    /// The app is in the foreground (BLE 1.35): sent as the status-light write's last byte, so the board's
+    /// per-loop GIF notify never wakes the phone in the background.
+    private var appOnScreen = true
+
+    func setAppOnScreen(_ on: Bool) {
+        guard on != appOnScreen else { return }
+        appOnScreen = on
+        writeStatusLight()
+    }
     /// A whole GIF is going over BLE right now (5-10 s): the main screen says so.
     @Published private(set) var sendingAnimation = false
     /// Rough send time of that GIF, in seconds.
@@ -2710,6 +2719,8 @@ extension BLEManager {
         guard let p = peripheral, let c = statusLedChar else { return }
         // Wheel colours are gamma-decoded for the LED (`LightPalette.ledHex`); the album colour already is.
         let song = songLight == .album ? albumLightHex : LightPalette.ledHex(songLightHex)
+        // 1.35 (a background relaunch by state restoration is never "on screen").
+        let onScreen: UInt8 = appOnScreen && UIApplication.shared.applicationState != .background ? 1 : 0
         func rgb(_ hex: UInt32) -> [UInt8] { [UInt8((hex >> 16) & 0xFF), UInt8((hex >> 8) & 0xFF), UInt8(hex & 0xFF)] }
         let bytes: [UInt8] = boardSupportsLights
             ? [statusLedLevel, UInt8(lightStyle.rawValue), UInt8(loadingColour.rawValue), lightPreviewHold ? 1 : 0,
@@ -2720,6 +2731,8 @@ extension BLEManager {
               + [UInt8(songFadeHexes.count)] + songFadeHexes.map(LightPalette.ledHex).flatMap(rgb)
               // 1.34: rainbow speeds
               + [UInt8(loadingRainbowSpeed.loadingSeconds * 10), UInt8(songRainbowSpeed.songSeconds)]
+              // 1.35: the app is on screen (the board sends ANIM_LOOP only then)
+              + [onScreen]
             : [statusLedLevel]
         p.writeValue(Data(bytes), for: c, type: .withResponse)
     }

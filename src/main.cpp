@@ -245,6 +245,9 @@ static void notifyImageTransferRejected(const char* utf8message) {
 
 // BLE Connection state
 bool deviceConnected = false;
+// BLE_PROTOCOL 1.35: last byte of the status-light write, 1 = the app is on screen. ANIM_LOOP goes out only
+// then (a notify wakes a suspended app; a looping GIF would wake the phone every few seconds). 0 on disconnect.
+volatile bool appOnScreen = false;
 bool oldDeviceConnected = false;
 // Disconnects counted by the callback. loop() compares counts, not just the flag: a connection that starts
 // and ends while loop() is busy (a transition takes ~1 s) used to leave the flag where it was, so the
@@ -562,6 +565,7 @@ class MyServerCallbacks: public NimBLEServerCallbacks {
         bleDisconnectCount++;
         nextDrawTransition = 0xFF;
         ledIdleRainbow = false;  // 1.22: the app sends it again after reconnecting
+        appOnScreen = false;     // 1.35: the app says so again after reconnecting
         peerAddrValid = false;
         uint8_t notReady = 0x00;
         pStatusChar->setValue(&notReady, 1);
@@ -1362,6 +1366,7 @@ class StatusLedCallbacks: public NimBLECharacteristicCallbacks {
                             if (loadMs != ledLoadRainbowMs && ledLoadColour == LED_LOAD_RAINBOW) ledColourChanged = true;
                             ledLoadRainbowMs = loadMs;
                             ledSongRainbowMs = songMs;
+                            if (value.length() >= r + 3) appOnScreen = (uint8_t)value[r + 2] != 0;  // 1.35
                         }
                     }
                 }
@@ -2910,7 +2915,7 @@ void clearCacheDirectory() {
 
 #define LED_RGB_BLUE   0x0050FF
 #define LED_RGB_ORANGE 0xFF5A00
-#define LED_RGB_GREEN  0x1DB954  // Spotify green (owner, 2026-12-04)
+#define LED_RGB_GREEN  0x00FF00  // pure green: "it worked" (owner, 2026-12-06: Spotify green 0x1DB954 read teal)
 #define LED_RGB_RED    0xFF0000
 
 enum LedMode : uint8_t { LED_OFF, LED_CACHE, LED_NEW, LED_BOTH, LED_WAITING, LED_TRANSFER, LED_DONE, LED_ERROR,
@@ -3564,7 +3569,7 @@ static void animNotifyLoop(bool start) {
   const unsigned long now = millis();
   const unsigned long loopMs = (!start && animLoopStartAt) ? now - animLoopStartAt : 0;
   animLoopStartAt = now;
-  if (!deviceConnected || !pMsgChar) return;
+  if (!deviceConnected || !pMsgChar || !appOnScreen) return;  // only while the app is on screen (1.35)
   char msg[32];
   snprintf(msg, sizeof(msg), "ANIM_LOOP:%lu", loopMs);
   pMsgChar->setValue(msg);

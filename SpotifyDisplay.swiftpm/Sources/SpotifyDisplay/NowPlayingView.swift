@@ -381,9 +381,18 @@ struct NowPlayingScreen: View {
             // The box starts drawing the flipped picture: the old one goes behind now, as the front changes.
             if swapFront != nil, swapBack == nil {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { swapBack = shownImage }
-                // The box turns over as the new picture's transition plays on it.
+                // The box turns over as the new picture's transition plays on it, for as long as that
+                // transition takes (owner, 2026-12-06), 0.4-2.5 s so a quick one doesn't snap and slo-mo
+                // doesn't look stuck. A timed curve, so the turn starts and ends with the transition.
                 if !reduceMotion {
-                    withAnimation(.spring(response: 0.8, dampingFraction: 0.86)) { flipTurns += 360 }
+                    let start = bleManager.transitionStart
+                    var seconds = Double(start?.expectedMs ?? 0) / 1000
+                    if seconds <= 0, let index = start?.index, let info = TransitionCatalog.info(id: index) {
+                        seconds = info.duration / max(0.25, Double(start?.speedPercent ?? 100) / 100)
+                    }
+                    if seconds <= 0 { seconds = 0.8 }
+                    seconds = min(2.5, max(0.4, seconds))
+                    withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: seconds)) { flipTurns += 360 }
                 }
             }
         }
@@ -2024,7 +2033,7 @@ enum StripColors {
 
     static func check(_ theme: Theme) -> Color { led(0x0050FF, theme) }   // LED_RGB_BLUE
     static func fresh(_ theme: Theme) -> Color { led(0xFF5A00, theme) }   // LED_RGB_ORANGE
-    static func done(_ theme: Theme) -> Color { led(0x1DB954, theme) }    // LED_RGB_GREEN
+    static func done(_ theme: Theme) -> Color { led(0x00FF00, theme) }    // LED_RGB_GREEN (pure green since 2026-12-06)
     static func error(_ theme: Theme) -> Color { led(0xFF0000, theme) }   // LED_RGB_RED
 
     /// Consumer loading colours, as the LED shows them (white is black on a light page).

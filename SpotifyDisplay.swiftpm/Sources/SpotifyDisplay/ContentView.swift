@@ -89,6 +89,7 @@ struct ContentView: View {
         .onChange(of: boxDark) { _ in bleManager.applyBoardTheme() }
         .onChange(of: scenePhase) { newPhase in
             spotifyManager.scenePhaseDidChange(newPhase)
+            bleManager.setAppOnScreen(newPhase == .active)
         }
         .onDisappear {
             spotifyManager.stopMonitoring()

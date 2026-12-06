@@ -4,6 +4,14 @@ Last updated: 2026-12-05
 
 ## What was committed
 
+- **2026-12-06 (side-chat requests), `feat/redesign`:** the box's flip turn now lasts as long as the board's
+  transition (`TRANSITION_START` expectedMs, 0.4-2.5 s, timed ease-in-out; owner wants to see how it looks).
+  `ANIM_LOOP` goes out only while the app is on screen (status-light write's last byte, `appOnScreen`; reset on
+  disconnect). LED confirmation / connected green is pure `#00FF00` (was `#1DB954`, read teal), app mirror too.
+  The GIF tag at the cover's top left was removed in the side chat (landed in ec641cb). Device checks: flip a
+  photo with a slow transition and with a quick one (the turn ends with the transition); background the app
+  during a GIF (no wakes; Live log shows no ANIM_LOOP until it is back); the done pulse is clearly green.
+
 - **2026-12-06 (latest), `feat/redesign`, BLE 1.35 (owner-approved):** GIF loop sync. The board notifies
   `ANIM_LOOP:<ms>` at a GIF's start and every loop (`animNotifyLoop`); the app restarts the cover's copy and
   plays it at the measured loop length (`BLEManager.animLoopCount` / `animLoopSeconds` → `ArtStage` →
