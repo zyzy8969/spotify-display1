@@ -435,6 +435,10 @@ struct LaunchIntro: View {
     @State private var settled = false
     @State private var flying = false
     @State private var wordSize: CGSize = .zero
+    /// The header has said where its logo is. Kept in state, not read from `target` in `run()`: that task
+    /// holds the view as it was at launch, before the header reported, so it always faded (owner,
+    /// 2026-12-06: the logo should fly to the corner).
+    @State private var hasLanding = false
 
     /// The logo is drawn at this side and scaled when it flies, so its stroke shrinks with it.
     private static let side: CGFloat = 88
@@ -473,6 +477,8 @@ struct LaunchIntro: View {
             }
         }
         .ignoresSafeArea()
+        .onAppear { hasLanding = target.mark != nil }
+        .onChange(of: target) { hasLanding = $0.mark != nil }
         .task { await run() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("the box. Looking for your box")
@@ -490,12 +496,13 @@ struct LaunchIntro: View {
         withAnimation(.easeInOut(duration: 0.35)) { settled = true }
         try? await Task.sleep(nanoseconds: 450_000_000)
         onReveal()
-        guard target.mark != nil else {
+        guard hasLanding else {
             onFinished(true)
             return
         }
-        withAnimation(.spring(response: 0.6, dampingFraction: 0.86)) { flying = true }
-        try? await Task.sleep(nanoseconds: 700_000_000)
+        // The same glide as the keychain's flight into Settings' box card.
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { flying = true }
+        try? await Task.sleep(nanoseconds: 750_000_000)
         onFinished(false)
     }
 

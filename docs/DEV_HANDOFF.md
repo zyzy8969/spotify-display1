@@ -4,6 +4,14 @@ Last updated: 2026-12-06
 
 ## What was committed
 
+- **2026-12-06 (launch intro), `feat/redesign`, app only:** the intro's logo now really flies to the header's
+  top-left corner. `LaunchIntro.run()` read `target` from the view as it was at launch (before the header
+  reported its logo frame), so it always faded; it now reads `hasLanding` state kept in step with `target`.
+  The flight uses the keychain-to-Settings glide (spring 0.55 / 0.9). The header logo's inner square lands white,
+  then fades to the status colour 0.3 s later (`BrandMark.lit`: green connected, flashing blue looking, red on a
+  failed send). Device checks: cold launch with the box on (lands, square turns green) and off (turns flashing
+  blue); setup / first launch still fades; Reduce Motion fades.
+
 - **2026-12-06 (big screens + spins), `feat/redesign`, app only:** big screens fit without scrolling. Settings,
   its pages (`BoxSubpage`) and Stats put their sections side by side (`PageColumns` in ThemeComponents: as many
   300 pt x UI-scale columns as fit, up to 3, reading order, balanced); iPad portrait 2, landscape 3; phones and

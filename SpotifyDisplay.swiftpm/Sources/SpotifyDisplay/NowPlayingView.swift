@@ -1690,6 +1690,9 @@ struct BrandMark: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.introCovering) private var introCovering
+    /// At launch the square lands white (the intro's colour), then fades into the status colour: green
+    /// connected, flashing blue while looking (owner, 2026-12-06).
+    @State private var lit = true
     @ScaledMetric(relativeTo: .headline) private var baseMark: CGFloat = 19
     @Environment(\.uiScale) private var uiScale
     private var mark: CGFloat { baseMark * uiScale }
@@ -1725,6 +1728,13 @@ struct BrandMark: View {
         }
         // The launch intro's logo flies in to this spot; this one shows once it has landed.
         .opacity(introCovering ? 0 : 1)
+        .onAppear { if introCovering { lit = false } }
+        .onChange(of: introCovering) { covering in
+            guard !covering, !lit else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { lit = true }
+            }
+        }
     }
 
     /// Tells the launch intro where this piece sits on screen.
@@ -1737,7 +1747,12 @@ struct BrandMark: View {
     @ViewBuilder
     private var inner: some View {
         let side = mark * 0.36
-        if flashes && !reduceMotion {
+        if !lit {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(theme.ink)
+                .frame(width: side, height: side)
+                .offset(x: side * 0.35, y: side * 0.35)
+        } else if flashes && !reduceMotion {
             // Same 0.5 s on / off as the box's searching flash.
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let on = Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
