@@ -163,6 +163,7 @@ private extension Data {
 
 /// The Photos page (header photo icon): add a photo from the phone, or pick one already shown before.
 struct PhotoLibraryView: View {
+    @Environment(\.uiScale) private var ui
     /// A new photo picked from the phone's library.
     let onPicked: (PhotosPickerItem) -> Void
     /// A saved photo chosen (its exact JPEG).
@@ -224,11 +225,11 @@ struct PhotoLibraryView: View {
                             .themeText(.eyebrow)
                             .foregroundStyle(theme.inkFaint)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 12 * ui, weight: .semibold))
                             .foregroundStyle(theme.inkFaint)
                     }
                     .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .frame(maxWidth: .infinity, minHeight: 54 * ui)
                     .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
                     .contentShape(Rectangle())
                 }
@@ -268,7 +269,7 @@ struct PhotoLibraryView: View {
                             } label: {
                                 Text(selecting ? "Done" : "Select")
                                     .foregroundStyle(theme.ink)
-                                    .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                                    .frame(minWidth: 44 * ui, minHeight: 32 * ui, alignment: .trailing)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -284,7 +285,7 @@ struct PhotoLibraryView: View {
                             Text(selected.isEmpty ? "Delete" : "Delete \(selected.count)")
                                 .themeText(.button)
                                 .foregroundStyle(Color.white)
-                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .frame(maxWidth: .infinity, minHeight: 48 * ui)
                                 .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.destructive))
                         }
                         .buttonStyle(ThemedPressStyle())
@@ -398,6 +399,7 @@ struct PhotoLibraryView: View {
 
 /// A saved photo's square thumbnail, decoded off the main thread.
 private struct PhotoThumb: View {
+    @Environment(\.uiScale) private var ui
     let item: PhotoLibrary.Item
     @State private var image: UIImage?
     @Environment(\.theme) private var theme
@@ -420,9 +422,9 @@ private struct PhotoThumb: View {
             .overlay(alignment: .topTrailing) {
                 if item.isFavorite {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 10 * ui, weight: .bold))
                         .foregroundStyle(Color.white)
-                        .frame(width: 20, height: 20)
+                        .frame(width: 20 * ui, height: 20 * ui)
                         .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.72)))
                         .padding(5)
                         .accessibilityHidden(true)

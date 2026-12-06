@@ -218,6 +218,7 @@ enum TextRenderer {
 
 /// Library > Text: write a message, pick a font and colours, see it as the box will, show it.
 struct TextPageContent: View {
+    @Environment(\.uiScale) private var ui
     /// Sends the message's 240x240 JPEG to the box (like a photo) and goes back to Now.
     let onShow: (Data) -> Void
 
@@ -254,7 +255,7 @@ struct TextPageContent: View {
                         .focused($editing)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .frame(minHeight: 96)
+                        .frame(minHeight: 96 * ui)
                         .accessibilityLabel("Message for your box")
                         .accessibilityValue("\(text.count) of \(TextRenderer.maxCharacters) characters")
                 }
@@ -278,7 +279,7 @@ struct TextPageContent: View {
                             Text("Done")
                                 .themeText(.rowValue)
                                 .foregroundStyle(theme.ink)
-                                .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                                .frame(minWidth: 44 * ui, minHeight: 32 * ui, alignment: .trailing)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -306,7 +307,7 @@ struct TextPageContent: View {
                         Text("Auto")
                             .themeText(.eyebrow)
                             .foregroundStyle(size == nil ? theme.onPrimary : theme.ink)
-                            .frame(width: 52, height: 32)
+                            .frame(width: 52 * ui, height: 32 * ui)
                             .background(RoundedRectangle(cornerRadius: 2).fill(size == nil ? theme.primaryFill : Color.clear))
                             .overlay(RoundedRectangle(cornerRadius: 2).stroke(size == nil ? Color.clear : theme.rule, lineWidth: 1))
                             .contentShape(Rectangle())
@@ -315,7 +316,7 @@ struct TextPageContent: View {
                     .accessibilityLabel("Automatic size")
                     .accessibilityAddTraits(size == nil ? .isSelected : [])
                     Text("A")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 12 * ui, weight: .semibold))
                         .foregroundStyle(theme.inkFaint)
                         .accessibilityHidden(true)
                     Slider(value: Binding(
@@ -325,7 +326,7 @@ struct TextPageContent: View {
                     .tint(theme.sliderTint)
                     .accessibilityLabel("Letter size")
                     Text("A")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: 20 * ui, weight: .semibold))
                         .foregroundStyle(theme.inkFaint)
                         .accessibilityHidden(true)
                 }
@@ -364,7 +365,7 @@ struct TextPageContent: View {
                 Text("Show on box")
                     .themeText(.button)
                     .foregroundStyle(theme.onPrimary)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 52 * ui)
                     .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
             }
             .buttonStyle(ThemedPressStyle())
@@ -398,7 +399,7 @@ struct TextPageContent: View {
         Button(action: action) {
             Rectangle()
                 .fill(Color(hex: hex))
-                .frame(width: 30, height: 30)
+                .frame(width: 30 * ui, height: 30 * ui)
                 .overlay(Rectangle().stroke(on ? theme.ink : theme.rule, lineWidth: on ? 2 : 1))
                 .padding(3)
                 .contentShape(Rectangle())
@@ -421,7 +422,7 @@ struct TextPageContent: View {
                     .foregroundStyle(on ? theme.ink : theme.inkFaint)
                     .lineLimit(1)
             }
-            .frame(width: 72, height: 64)
+            .frame(width: 72 * ui, height: 64 * ui)
             .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(on ? theme.artSurface : Color.clear))
             .overlay(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).stroke(on ? theme.ink : theme.rule, lineWidth: on ? 2 : 1))
             .contentShape(Rectangle())
@@ -442,7 +443,7 @@ struct TextPageContent: View {
                 Image(uiImage: TextRenderer.image(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face,
                                           size: entry.size.map { CGFloat($0) }, scale: 0.25))
                     .resizable()
-                    .frame(width: 40, height: 40)
+                    .frame(width: 40 * ui, height: 40 * ui)
                     .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
                     .accessibilityHidden(true)
                 Text(entry.text.replacingOccurrences(of: "\n", with: " "))
@@ -452,7 +453,7 @@ struct TextPageContent: View {
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12 * ui, weight: .semibold))
                     .foregroundStyle(theme.inkFaint)
             }
             .padding(.horizontal, 14)

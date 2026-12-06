@@ -46,6 +46,7 @@ struct NowStatusLine: View {
 
 /// A square chip: "✦ Pixel dissolve ›".
 struct NowChip: View {
+    @Environment(\.uiScale) private var ui
     let symbol: String
     let text: String
     let hint: String
@@ -56,18 +57,18 @@ struct NowChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12 * ui, weight: .semibold))
                 Text(text)
                     .themeText(.row)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10 * ui, weight: .semibold))
                     .foregroundStyle(theme.inkFaint)
             }
             .foregroundStyle(theme.ink)
             .padding(.horizontal, 10)
-            .frame(minHeight: 36)
+            .frame(minHeight: 36 * ui)
             .overlay(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).stroke(theme.rule, lineWidth: 1))
             .contentShape(Rectangle())
         }
@@ -78,6 +79,7 @@ struct NowChip: View {
 
 /// The small brightness control the "☼ 70%" chip opens.
 struct BrightnessSheet: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -109,7 +111,7 @@ struct BrightnessSheet: View {
                 Text("Done")
                     .themeText(.button)
                     .foregroundStyle(theme.onPrimary)
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .frame(maxWidth: .infinity, minHeight: 48 * ui)
                     .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
             }
             .buttonStyle(ThemedPressStyle())
@@ -324,18 +326,19 @@ enum SpotifyApp {
 
 /// Full-width "Open Spotify" button, shown in place of the controls while nothing plays.
 struct OpenSpotifyButton: View {
+    @Environment(\.uiScale) private var ui
     @Environment(\.theme) private var theme
 
     var body: some View {
         Button { SpotifyApp.open() } label: {
             HStack(spacing: 10) {
                 Image(systemName: "play.fill")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 15 * ui, weight: .bold))
                 Text("Open Spotify")
                     .themeText(.button)
             }
             .foregroundStyle(theme.onPrimary)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: 52 * ui)
             .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
             .contentShape(Rectangle())
         }
@@ -417,6 +420,7 @@ extension EnvironmentValues {
 /// corner while the screen behind them fades in (owner, 2026-12-05), and the header's own logo takes over in
 /// the same place. With no header to land on (signed out) or Reduce Motion, it fades out instead.
 struct LaunchIntro: View {
+    @Environment(\.uiScale) private var ui
     let target: IntroTarget
     /// The app's pieces can come in now (the logo starts flying, or the intro starts fading).
     var onReveal: () -> Void = {}

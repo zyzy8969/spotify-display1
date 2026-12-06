@@ -11,6 +11,7 @@ enum Onboarding {
 }
 
 struct OnboardingView: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
     @ObservedObject var spotifyManager: SpotifyManager
     let onDone: () -> Void
@@ -68,9 +69,9 @@ struct OnboardingView: View {
         HStack(spacing: 12) {
             Button { go(-1) } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 17 * ui, weight: .semibold))
                     .foregroundStyle(theme.ink)
-                    .frame(width: 44, height: 44, alignment: .leading)
+                    .frame(width: 44 * ui, height: 44 * ui, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(ThemedPressStyle())
@@ -88,7 +89,7 @@ struct OnboardingView: View {
                 Text("Skip all")
                     .themeText(.rowValue)
                     .foregroundStyle(theme.inkSoft)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 44 * ui)
                     .contentShape(Rectangle())
             }
             .buttonStyle(ThemedPressStyle())
@@ -125,7 +126,7 @@ struct OnboardingView: View {
             Text(title)
                 .themeText(.button)
                 .foregroundStyle(fill == nil ? theme.onPrimary : Color.black)
-                .frame(maxWidth: .infinity, minHeight: 54)
+                .frame(maxWidth: .infinity, minHeight: 54 * ui)
                 .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(fill ?? theme.primaryFill))
                 .opacity(dim ? 0.35 : 1)
                 .contentShape(Rectangle())
@@ -138,7 +139,7 @@ struct OnboardingView: View {
             Text(title)
                 .themeText(.rowValue)
                 .foregroundStyle(theme.inkSoft)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44 * ui)
                 .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())
@@ -229,9 +230,9 @@ struct OnboardingView: View {
         scrolling {
             heading("Connect your box", "Switch it on and keep it close. It connects on its own.")
             ZStack {
-                if !bleManager.isConnected { PulseRings(side: 190, color: theme.display) }
-                BoxScreenMirror(kind: bleManager.isConnected ? .ready : .searching, side: 170)
-                    .frame(width: 170, height: 170)
+                if !bleManager.isConnected { PulseRings(side: 190 * ui, color: theme.display) }
+                BoxScreenMirror(kind: bleManager.isConnected ? .ready : .searching, side: 170 * ui)
+                    .frame(width: 170 * ui, height: 170 * ui)
                     .clipShape(RoundedRectangle(cornerRadius: 3))
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color(hex: 0x1C1B19)))
@@ -295,13 +296,13 @@ struct OnboardingView: View {
         HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: 1)
                 .fill(on ? theme.spotify : theme.display)
-                .frame(width: 8, height: 8)
+                .frame(width: 8 * ui, height: 8 * ui)
             Text(title).themeText(.row).foregroundStyle(theme.ink)
             Spacer(minLength: 8)
             Text(detail).themeText(.rowValue).foregroundStyle(theme.inkSoft).lineLimit(1)
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 54)
+        .frame(minHeight: 54 * ui)
         .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
         .accessibilityElement(children: .combine)
     }
@@ -310,16 +311,16 @@ struct OnboardingView: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 18 * ui, weight: .medium))
                     .foregroundStyle(theme.ink)
-                    .frame(width: 32)
+                    .frame(width: 32 * ui)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).themeText(.row).foregroundStyle(theme.ink)
                     Text(detail).themeText(.footnote).foregroundStyle(theme.inkFaint)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13 * ui, weight: .semibold))
                     .foregroundStyle(theme.inkSoft)
             }
             .padding(16)

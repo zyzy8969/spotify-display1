@@ -9,6 +9,7 @@ import ImageIO
 /// grid. Whatever you tap is shown on the keychain (BLE_PROTOCOL 1.25) and on the app's cover.
 @MainActor
 struct GifPageContent: View {
+    @Environment(\.uiScale) private var ui
     let onSend: (GifChoice) -> Void
     let close: () -> Void
 
@@ -100,11 +101,11 @@ struct GifPageContent: View {
                     .foregroundStyle(theme.inkFaint)
             }
             Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 12 * ui, weight: .semibold))
                 .foregroundStyle(theme.inkFaint)
         }
         .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, minHeight: 54)
+        .frame(maxWidth: .infinity, minHeight: 54 * ui)
         .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
         .contentShape(Rectangle())
     }
@@ -162,7 +163,7 @@ struct GifPageContent: View {
                     } label: {
                         Text(selecting ? "Done" : "Select")
                             .foregroundStyle(theme.ink)
-                            .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                            .frame(minWidth: 44 * ui, minHeight: 32 * ui, alignment: .trailing)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -178,7 +179,7 @@ struct GifPageContent: View {
                     Text(selected.isEmpty ? "Delete" : "Delete \(selected.count)")
                         .themeText(.button)
                         .foregroundStyle(Color.white)
-                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .frame(maxWidth: .infinity, minHeight: 48 * ui)
                         .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.destructive))
                 }
                 .buttonStyle(ThemedPressStyle())
@@ -249,7 +250,7 @@ struct GifPageContent: View {
                 }
                 .themeText(.rowValue)
                 .foregroundStyle(theme.ink)
-                .frame(minHeight: 44)
+                .frame(minHeight: 44 * ui)
             }
             if let error = search.error {
                 Text(error)
@@ -266,7 +267,7 @@ struct GifPageContent: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14 * ui, weight: .semibold))
                 .foregroundStyle(theme.inkSoft)
                 .padding(.leading, 12)
                 .accessibilityHidden(true)
@@ -283,9 +284,9 @@ struct GifPageContent: View {
                     search.clearSearch()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13 * ui, weight: .semibold))
                         .foregroundStyle(theme.inkFaint)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 44 * ui, height: 44 * ui)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -293,7 +294,7 @@ struct GifPageContent: View {
                 .accessibilityHint("Shows recommended GIFs again")
             }
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: 44 * ui)
         .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
     }
 
@@ -326,7 +327,7 @@ struct GifPageContent: View {
                 }
             }
             if search.searching {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 44)
+                ProgressView().frame(maxWidth: .infinity, minHeight: 44 * ui)
             } else if search.canLoadMore {
                 Button {
                     Task { await search.load(reset: false) }
@@ -334,7 +335,7 @@ struct GifPageContent: View {
                     Text("More")
                         .themeText(.rowValue)
                         .foregroundStyle(theme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .frame(maxWidth: .infinity, minHeight: 44 * ui)
                         .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
                         .contentShape(Rectangle())
                 }
@@ -422,6 +423,7 @@ struct TrimRequest: Identifiable {
 /// A recent GIF's square (Figma): it plays (GIPHY) or shows its first frame (made from a video), with a
 /// small "GIF" tag and a star on starred ones.
 private struct RecentGifTile: View {
+    @Environment(\.uiScale) private var ui
     let item: GifLibrary.Item
     @Environment(\.theme) private var theme
     /// How long one loop plays, once known (owner, 2026-12-04: "show the time in the top right corner
@@ -455,7 +457,7 @@ private struct RecentGifTile: View {
         .overlay(alignment: .topLeading) {
             if item.isFavorite {
                 Image(systemName: "star.fill")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10 * ui, weight: .bold))
                     .foregroundStyle(Color.white)
                     .shadow(color: .black.opacity(0.5), radius: 1)
                     .padding(6)
@@ -542,6 +544,7 @@ enum GifDuration {
 
 /// The select-mode mark on a tile: a square check, filled blue when picked, a dim veil over unpicked tiles.
 struct SelectMark: View {
+    @Environment(\.uiScale) private var ui
     let on: Bool
     @Environment(\.theme) private var theme
 
@@ -554,11 +557,11 @@ struct SelectMark: View {
                 .overlay {
                     if on {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: 11 * ui, weight: .bold))
                             .foregroundStyle(Color.white)
                     }
                 }
-                .frame(width: 20, height: 20)
+                .frame(width: 20 * ui, height: 20 * ui)
                 .padding(5)
         }
         .accessibilityHidden(true)

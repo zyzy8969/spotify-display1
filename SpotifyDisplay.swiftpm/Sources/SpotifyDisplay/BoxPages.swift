@@ -51,6 +51,7 @@ struct BoxSection<Content: View>: View {
 
 /// One panel row: title, optional value, an optional trailing mark (chevron, check, external link).
 struct BoxRow: View {
+    @Environment(\.uiScale) private var ui
     enum Trailing { case none, chevron, check, external }
     let title: String
     var value: String? = nil
@@ -79,25 +80,25 @@ struct BoxRow: View {
                 EmptyView()
             case .chevron:
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13 * ui, weight: .semibold))
                     .foregroundStyle(theme.inkSoft)
                     .accessibilityHidden(true)
             case .check:
                 Image(systemName: "checkmark")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15 * ui, weight: .semibold))
                     .foregroundStyle(theme.ink)
                     .transition(.opacity.combined(with: .scale(scale: 0.7)))
                     .accessibilityHidden(true)
             case .external:
                 Image(systemName: "arrow.up.right.square")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 14 * ui, weight: .medium))
                     .foregroundStyle(theme.inkSoft)
                     .accessibilityHidden(true)
             }
         }
         .padding(.leading, 16)
         .padding(.trailing, 14)
-        .frame(minHeight: 50)
+        .frame(minHeight: 50 * ui)
         .contentShape(Rectangle())
     }
 }
@@ -139,6 +140,7 @@ extension View {
 
 /// A text field on a flat panel with a 1 pt outline (Figma: GIPHY key, Client ID).
 struct BoxField: View {
+    @Environment(\.uiScale) private var ui
     let prompt: String
     @Binding var text: String
     var onSubmit: () -> Void = {}
@@ -154,7 +156,7 @@ struct BoxField: View {
             .submitLabel(.done)
             .onSubmit(onSubmit)
             .padding(.horizontal, 14)
-            .frame(minHeight: 46)
+            .frame(minHeight: 46 * ui)
             .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
             .overlay(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).stroke(theme.rule, lineWidth: 1))
     }
@@ -180,6 +182,7 @@ struct BoxFootnote: View {
 /// board at once (the same BLE calls as before; no protocol change). The developer lights are gone from
 /// the app: opening this page puts a box still set to them back on the calm lights.
 struct StatusLightPage: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -214,7 +217,7 @@ struct StatusLightPage: View {
                     .toggleStyle(ThemedToggleStyle())
                     .padding(.leading, 16)
                     .padding(.trailing, 10)
-                    .frame(minHeight: 54)
+                    .frame(minHeight: 54 * ui)
                     if isOn {
                         StatsPanelRule()
                         slider
@@ -263,7 +266,7 @@ struct StatusLightPage: View {
                 .fill(colour ?? Color.clear)
                 .overlay(RoundedRectangle(cornerRadius: 2).stroke(colour == nil ? theme.rule : Color.clear,
                                                                   style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-                .frame(width: 14, height: 14)
+                .frame(width: 14 * ui, height: 14 * ui)
                 .accessibilityHidden(true)
             Text(title)
                 .themeText(.row)
@@ -276,7 +279,7 @@ struct StatusLightPage: View {
             }
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 48)
+        .frame(minHeight: 48 * ui)
         .accessibilityElement(children: .combine)
     }
 
@@ -297,11 +300,11 @@ struct StatusLightPage: View {
                 .themeText(.rowValue)
                 .monospacedDigit()
                 .foregroundStyle(theme.inkSoft)
-                .frame(minWidth: 44, alignment: .trailing)
+                .frame(minWidth: 44 * ui, alignment: .trailing)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 50)
+        .frame(minHeight: 50 * ui)
     }
 
     // MARK: During a song
@@ -377,6 +380,7 @@ struct SpotifyAccountPage: View {
 // MARK: - Advanced (Figma 14)
 
 struct AdvancedPage: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var spotifyManager: SpotifyManager
     @Environment(\.theme) private var theme
     @AppStorage(GiphyClient.keyDefaultsKey) private var giphyKey = ""
@@ -454,7 +458,7 @@ struct AdvancedPage: View {
             Text(title)
                 .themeText(.rowValue)
                 .foregroundStyle(theme.ink)
-                .frame(minHeight: 44)
+                .frame(minHeight: 44 * ui)
                 .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())
@@ -466,6 +470,7 @@ struct AdvancedPage: View {
 /// Covers, photos and GIFs (from the owner's videos) saved on the box's card, newest first, from the
 /// phone's own record (`ShownCovers`): the board reports only how many it keeps, not which.
 struct SavedOnBoxPage: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
     @ObservedObject private var store = ShownCovers.shared
     @Environment(\.theme) private var theme
@@ -584,7 +589,7 @@ struct SavedOnBoxPage: View {
                     Text(option.rawValue)
                         .themeText(.footnote)
                         .foregroundStyle(on ? theme.background : theme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .frame(maxWidth: .infinity, minHeight: 36 * ui)
                         .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
                             .fill(on ? theme.ink : theme.artSurface))
                 }
@@ -598,7 +603,7 @@ struct SavedOnBoxPage: View {
     private var search: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 15 * ui, weight: .medium))
                 .foregroundStyle(theme.inkSoft)
                 .accessibilityHidden(true)
             TextField("", text: $query, prompt: Text("Search").foregroundColor(theme.inkSoft))
@@ -611,14 +616,14 @@ struct SavedOnBoxPage: View {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(theme.inkFaint)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 32 * ui, height: 32 * ui)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
             }
         }
         .padding(.horizontal, 14)
-        .frame(minHeight: 46)
+        .frame(minHeight: 46 * ui)
         .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
     }
 
@@ -699,6 +704,7 @@ struct SavedThumb: View {
 /// neighbour shows underneath. The first card grows out of its tile; closing puts the picture back into
 /// the tile of whichever card is on top (the grid scrolls to it underneath).
 struct SavedItemDeck: View {
+    @Environment(\.uiScale) private var ui
     let entries: [ShownCovers.Entry]
     @Binding var selected: ShownCovers.Entry?
     let zoom: Namespace.ID
@@ -765,11 +771,11 @@ struct SavedItemDeck: View {
                 Spacer()
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13 * ui, weight: .semibold))
                         .foregroundStyle(theme.ink)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 34 * ui, height: 34 * ui)
                         .background(RoundedRectangle(cornerRadius: 3).fill(theme.artSurface))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 44 * ui, height: 44 * ui)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -865,9 +871,9 @@ struct SavedItemDeck: View {
     private func arrow(_ system: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: system)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 17 * ui, weight: .semibold))
                 .foregroundStyle(theme.ink)
-                .frame(width: 52, height: 52)
+                .frame(width: 52 * ui, height: 52 * ui)
                 .overlay(RoundedRectangle(cornerRadius: 3).stroke(theme.inkSoft, lineWidth: 1.5))
                 .contentShape(Rectangle())
         }
@@ -882,6 +888,7 @@ struct SavedItemDeck: View {
 /// more like a file", plain dates like 12/6/27 11:32pm, no transition). Things recorded before this page
 /// existed show a dash.
 struct SavedItemCard: View {
+    @Environment(\.uiScale) private var ui
     let entry: ShownCovers.Entry
     let image: UIImage?
     /// Set on the top card: its picture is the one that flies to and from the grid.
@@ -894,7 +901,7 @@ struct SavedItemCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
                 picture
-                    .frame(width: 112, height: 112)
+                    .frame(width: 112 * ui, height: 112 * ui)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(kindLabel)
@@ -1022,7 +1029,7 @@ struct SavedItemCard: View {
             Text(label.uppercased())
                 .themeText(.eyebrow)
                 .foregroundStyle(theme.inkSoft)
-                .frame(width: 88, alignment: .leading)
+                .frame(width: 88 * ui, alignment: .leading)
             Text(value)
                 .themeText(.mono)
                 .foregroundStyle(theme.ink)
@@ -1059,6 +1066,7 @@ private struct CardPart: ViewModifier {
 /// The bottom sheet that confirms clearing the box's card: a red warning square, the count, what is
 /// lost, a red Clear and a Cancel.
 struct ClearCoversSheet: View {
+    @Environment(\.uiScale) private var ui
     let count: Int?
     let onClear: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -1068,9 +1076,9 @@ struct ClearCoversSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
                 .stroke(theme.destructive, lineWidth: 1.5)
-                .frame(width: 44, height: 44)
+                .frame(width: 44 * ui, height: 44 * ui)
                 .overlay(Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 20, weight: .medium))
+                    .font(.system(size: 20 * ui, weight: .medium))
                     .foregroundStyle(theme.destructive))
                 .accessibilityHidden(true)
             Text(count.map { "Clear \($0.formatted()) covers?" } ?? "Clear saved covers?")
@@ -1089,7 +1097,7 @@ struct ClearCoversSheet: View {
                 Text("Clear covers")
                     .themeText(.button)
                     .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 52 * ui)
                     .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.destructive))
             }
             .buttonStyle(ThemedPressStyle())
@@ -1097,7 +1105,7 @@ struct ClearCoversSheet: View {
                 Text("Cancel")
                     .themeText(.button)
                     .foregroundStyle(theme.ink)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 52 * ui)
                     .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.background))
             }
             .buttonStyle(ThemedPressStyle())

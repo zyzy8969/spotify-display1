@@ -15,7 +15,9 @@ Last updated: 2026-12-05
   - Bigger screens size up (`UIScale`, ContentView, read from the whole window so the keyboard never changes
     it): ×1.08 on Pro Max and the Duo closed, ×1.2 on iPad and Mac, capped at height ÷ 700. It scales the
     themed text, the margins, the column cap (600 × scale), the header squares and logo, and the playback
-    controls. The other pages' own fixed sizes (cards, squares, icons) are NOT scaled yet.
+    controls. Every other page's fixed sizes scale too (2026-12-06: icon and row heights, squares, cards,
+    thumbnails, `.system(size:)` icons, via `@Environment(\.uiScale) private var ui`); left at 1x on purpose:
+    the launch intro, the setup logo and the Settings box card (they hand off to fixed-size flights), and the box mirrors.
   - Figma: section 1's light frames redrawn (short cards, wheel square, 852 tall with Continue in place).
     Section 6's Light frames have the wheel square. Section 10 redrawn with the scale, and the iPhone Duo
     added: 466×678 closed and 951×669 open (Figma's own presets).

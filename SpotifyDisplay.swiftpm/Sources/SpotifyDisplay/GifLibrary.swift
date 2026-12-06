@@ -197,6 +197,7 @@ enum PhotoLibraryTrim {
 /// A recent / starred GIF's square: GIPHY ones play their preview, video ones show their first frame.
 /// A star in the corner marks favourites.
 struct SavedGifThumb: View {
+    @Environment(\.uiScale) private var ui
     let item: GifLibrary.Item
     @Environment(\.theme) private var theme
 
@@ -221,7 +222,7 @@ struct SavedGifThumb: View {
         .overlay(alignment: .topTrailing) {
             if item.isFavorite {
                 Image(systemName: "star.fill")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 12 * ui, weight: .bold))
                     .foregroundStyle(.yellow)
                     .padding(4)
                     .background(Circle().fill(.black.opacity(0.45)))

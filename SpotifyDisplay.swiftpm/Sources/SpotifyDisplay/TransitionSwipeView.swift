@@ -7,6 +7,7 @@ import SwiftUI
 /// Opened from `TransitionPickerView`, whose `onChange(of: disabledRaw)` (still live under this
 /// sheet) sends the new mask to the board, so this view doesn't send it a second time.
 struct TransitionSwipeView: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
 
     @Environment(\.dismiss) private var dismiss
@@ -96,16 +97,16 @@ struct TransitionSwipeView: View {
                     Text("Close")
                         .themeText(.rowValue)
                         .foregroundStyle(theme.ink)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .frame(minWidth: 44 * ui, minHeight: 44 * ui, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ThemedPressStyle())
                 Spacer()
                 Button { undo() } label: {
                     Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 16 * ui, weight: .semibold))
                         .foregroundStyle(theme.ink)
-                        .frame(width: 44, height: 44, alignment: .trailing)
+                        .frame(width: 44 * ui, height: 44 * ui, alignment: .trailing)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ThemedPressStyle())
@@ -157,7 +158,7 @@ struct TransitionSwipeView: View {
                         .monospacedDigit()
                         .foregroundStyle(selected ? theme.onPrimary : theme.inkSoft)
                         .padding(.horizontal, 7)
-                        .frame(minHeight: 24)
+                        .frame(minHeight: 24 * ui)
                         .background(
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(selected ? theme.primaryFill : Color.clear)
@@ -167,7 +168,7 @@ struct TransitionSwipeView: View {
                                 .stroke(selected ? Color.clear : theme.rule, lineWidth: 1)
                         )
                         // 44 pt tall target around the small chip.
-                        .frame(minHeight: 44)
+                        .frame(minHeight: 44 * ui)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -290,7 +291,7 @@ struct TransitionSwipeView: View {
 
     private func stamp(_ text: String, color: Color, angle: Double) -> some View {
         Text(text)
-            .font(.system(size: 26, weight: .heavy, design: .monospaced))
+            .font(.system(size: 26 * ui, weight: .heavy, design: .monospaced))
             .foregroundStyle(color)
             .padding(.horizontal, 10)
             .padding(.vertical, 2)
@@ -333,9 +334,9 @@ struct TransitionSwipeView: View {
         Button(action: action) {
             VStack(spacing: 10) {
                 Image(systemName: system)
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.system(size: 22 * ui, weight: .bold))
                     .foregroundStyle(filled ? theme.onPrimary : theme.ink)
-                    .frame(width: 64, height: 64)
+                    .frame(width: 64 * ui, height: 64 * ui)
                     .background(
                         RoundedRectangle(cornerRadius: 3)
                             .fill(filled ? theme.primaryFill : Color.clear)
@@ -392,7 +393,7 @@ struct TransitionSwipeView: View {
                 .themeText(.rowValue)
                 .foregroundStyle(theme.ink)
                 .underline()
-                .frame(minHeight: 44)
+                .frame(minHeight: 44 * ui)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

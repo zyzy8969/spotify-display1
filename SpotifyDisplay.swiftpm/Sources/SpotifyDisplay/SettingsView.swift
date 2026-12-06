@@ -7,6 +7,7 @@ import UIKit
 /// covers saved on the box, clearing them). Sub-pages are pushed on a NavigationStack (`BoxRoute`,
 /// BoxPages.swift). Still opens as a sheet from older entry points (then its header closes it).
 struct SettingsView: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var spotifyManager: SpotifyManager
     @ObservedObject var bleManager: BLEManager
 
@@ -119,7 +120,7 @@ struct SettingsView: View {
                         }
                         .padding(.leading, 16)
                         .padding(.trailing, 10)
-                        .frame(minHeight: 54)
+                        .frame(minHeight: 54 * ui)
                         StatsPanelRule()
                         BoxButtonRow(row: BoxRow(title: "Spotify",
                                                  value: spotifyManager.isAuthenticated ? "Signed in" : "Signed out")) {
@@ -175,7 +176,7 @@ struct SettingsView: View {
                     HStack(spacing: 8) {
                         RoundedRectangle(cornerRadius: 1)
                             .fill(bleManager.isConnected ? theme.spotify : theme.display)
-                            .frame(width: 7, height: 7)
+                            .frame(width: 7 * ui, height: 7 * ui)
                         Text(bleManager.isConnected ? "Connected" : theme.id.text(.lookingForDisplay))
                             .themeText(.sheetTitle)
                             .foregroundStyle(theme.ink)
@@ -235,7 +236,7 @@ struct SettingsView: View {
         .opacity(coverFlight?.flying == true ? 0 : 1)
         // Spins with the player's box when the board starts the swap's transition (`CoverFlight.turns`).
         .rotation3DEffect(.degrees(coverFlight?.turns ?? 0), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
-        .frame(width: 64)
+        .frame(width: 64 * ui)
         .contentShape(Rectangle())
         .highPriorityGesture(TapGesture().onEnded { flipBox() })
         .accessibilityHidden(true)
@@ -264,7 +265,7 @@ struct SettingsView: View {
             }
             Image(systemName: "sun.max.fill").foregroundStyle(theme.inkSoft).accessibilityHidden(true)
         }
-        .font(.system(size: 14, weight: .medium))
+        .font(.system(size: 14 * ui, weight: .medium))
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
     }
@@ -280,7 +281,7 @@ struct SettingsView: View {
         .toggleStyle(ThemedToggleStyle())
         .padding(.leading, 16)
         .padding(.trailing, 10)
-        .frame(minHeight: 54)
+        .frame(minHeight: 54 * ui)
     }
 
     // MARK: Values
@@ -328,6 +329,7 @@ struct SettingsView: View {
 /// Day or night, as a small square segmented switch (Figma "Appearance"). The switch fades the whole
 /// app (`ThemeFade`).
 struct DayNightPicker: View {
+    @Environment(\.uiScale) private var ui
     @Binding var dark: Bool
     @Environment(\.theme) private var theme
 
@@ -347,12 +349,12 @@ struct DayNightPicker: View {
             ThemeFade.perform { dark = isNight }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 11, weight: .medium))
+                Image(systemName: icon).font(.system(size: 11 * ui, weight: .medium))
                 Text(title).themeText(.footnote)
             }
             .foregroundStyle(selected ? theme.ink : theme.inkSoft)
             .padding(.horizontal, 10)
-            .frame(minHeight: 32)
+            .frame(minHeight: 32 * ui)
             .background(RoundedRectangle(cornerRadius: 2).fill(selected ? theme.background : Color.clear))
             .contentShape(Rectangle())
         }
@@ -373,6 +375,7 @@ struct ThemedToggleStyle: ToggleStyle {
 }
 
 struct ThemedToggleBody: View {
+    @Environment(\.uiScale) private var ui
     let configuration: ToggleStyleConfiguration
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -392,7 +395,7 @@ struct ThemedToggleBody: View {
                 Spacer(minLength: 12)
                 track
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: 44 * ui)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -415,10 +418,10 @@ struct ThemedToggleBody: View {
             }
             RoundedRectangle(cornerRadius: 2)
                 .fill(isOn ? theme.toggleOnKnob : theme.toggleOff)
-                .frame(width: 20, height: 20)
+                .frame(width: 20 * ui, height: 20 * ui)
                 .padding(5)
         }
-        .frame(width: 50, height: 30)
+        .frame(width: 50 * ui, height: 30 * ui)
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
     }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 /// speed. The choice is stored as the list of switched-off indices (`TransitionPrefs`) and sent to the
 /// board as a bitmask (BLE_PROTOCOL 1.12), so it applies to cache hits and new songs alike.
 struct TransitionPickerView: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
 
     @Environment(\.dismiss) private var dismiss
@@ -103,7 +104,7 @@ struct TransitionPickerView: View {
                 Text("Done")
                     .themeText(.rowValue)
                     .foregroundStyle(theme.ink)
-                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .frame(minWidth: 44 * ui, minHeight: 44 * ui, alignment: .trailing)
                     .contentShape(Rectangle())
             }
             .buttonStyle(ThemedPressStyle())
@@ -150,7 +151,7 @@ struct TransitionPickerView: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14 * ui, weight: .semibold))
                 .foregroundStyle(theme.inkFaint)
                 .accessibilityHidden(true)
             TextField("Search transitions", text: $query)
@@ -165,9 +166,9 @@ struct TransitionPickerView: View {
                     query = ""
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 12 * ui, weight: .bold))
                         .foregroundStyle(theme.inkFaint)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 44 * ui, height: 44 * ui)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -176,7 +177,7 @@ struct TransitionPickerView: View {
             }
         }
         .padding(.horizontal, 12)
-        .frame(minHeight: 44)
+        .frame(minHeight: 44 * ui)
         .background(RoundedRectangle(cornerRadius: 3).fill(theme.artSurface))
         .overlay(
             RoundedRectangle(cornerRadius: 3)
@@ -244,10 +245,10 @@ struct TransitionPickerView: View {
                         if on {
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(theme.primaryFill)
-                                .frame(width: 18, height: 18)
+                                .frame(width: 18 * ui, height: 18 * ui)
                                 .overlay(
                                     Image(systemName: "checkmark")
-                                        .font(.system(size: 10, weight: .heavy))
+                                        .font(.system(size: 10 * ui, weight: .heavy))
                                         .foregroundStyle(theme.onPrimary)
                                 )
                                 .padding(6)
@@ -412,12 +413,12 @@ struct TransitionPickerView: View {
                         .themeText(.eyebrow)
                         .foregroundStyle(theme.inkFaint)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 10 * ui, weight: .bold))
                         .foregroundStyle(theme.inkFaint)
                         .rotationEffect(.degrees(showMore ? 90 : 0))
                     Spacer(minLength: 0)
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44 * ui, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -473,7 +474,7 @@ struct TransitionPickerView: View {
             Text(title)
                 .themeText(.row)
                 .foregroundStyle(theme.ink)
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 48 * ui, alignment: .leading)
                 .padding(.horizontal, 14)
                 .contentShape(Rectangle())
         }
@@ -517,7 +518,7 @@ struct TransitionPickerView: View {
                 .themeText(.footnote)
                 .foregroundStyle(theme.ink)
                 .padding(.horizontal, 8)
-                .frame(minHeight: 44)
+                .frame(minHeight: 44 * ui)
                 .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())
@@ -530,7 +531,7 @@ struct TransitionPickerView: View {
             Text("Reset all transitions")
                 .themeText(.rowValue)
                 .foregroundStyle(theme.destructive)
-                .frame(minHeight: 44)
+                .frame(minHeight: 44 * ui)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

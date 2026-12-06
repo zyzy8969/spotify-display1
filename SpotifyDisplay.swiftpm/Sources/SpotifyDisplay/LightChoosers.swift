@@ -17,6 +17,7 @@ extension EnvironmentValues {
 /// One choice: a small swatch, a name and a line under it. Selected = outlined, with a check.
 /// Compact: swatch and name on one line, no line under it.
 struct LightCard<Swatch: View>: View {
+    @Environment(\.uiScale) private var ui
     let title: String
     let detail: String
     let selected: Bool
@@ -42,7 +43,7 @@ struct LightCard<Swatch: View>: View {
 
     private var check: some View {
         Image(systemName: "checkmark")
-            .font(.system(size: 14, weight: .semibold))
+            .font(.system(size: 14 * ui, weight: .semibold))
             .foregroundStyle(theme.ink)
             .transition(.opacity.combined(with: .scale(scale: 0.7)))
     }
@@ -50,7 +51,7 @@ struct LightCard<Swatch: View>: View {
     private var short: some View {
         HStack(spacing: 10) {
             swatch()
-                .frame(width: 24, height: 24)
+                .frame(width: 24 * ui, height: 24 * ui)
                 .clipShape(RoundedRectangle(cornerRadius: 3))
             Text(title)
                 .themeText(.rowValue)
@@ -61,14 +62,14 @@ struct LightCard<Swatch: View>: View {
             if selected { check }
         }
         .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: 52)
+        .frame(maxWidth: .infinity, minHeight: 52 * ui)
     }
 
     private var tall: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 swatch()
-                    .frame(width: 32, height: 32)
+                    .frame(width: 32 * ui, height: 32 * ui)
                     .clipShape(RoundedRectangle(cornerRadius: 3))
                 Spacer(minLength: 4)
                 if selected { check }
@@ -87,7 +88,7 @@ struct LightCard<Swatch: View>: View {
                 .padding(.top, 2)
         }
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 104 * ui, alignment: .topLeading)
     }
 }
 
@@ -133,13 +134,14 @@ struct LightCardGrid<Content: View>: View {
 
 /// A palette square; the picked one is outlined.
 struct LightSquare: View {
+    @Environment(\.uiScale) private var ui
     let hex: UInt32
     let selected: Bool
     @Environment(\.theme) private var theme
     var body: some View {
         RoundedRectangle(cornerRadius: 2)
             .fill(Color(hex: hex))
-            .frame(width: 40, height: 40)
+            .frame(width: 40 * ui, height: 40 * ui)
             .overlay(RoundedRectangle(cornerRadius: 2).stroke(selected ? theme.ink : theme.rule,
                                                               lineWidth: selected ? 2 : 1))
             .contentShape(Rectangle())
@@ -150,6 +152,7 @@ struct LightSquare: View {
 /// (owner, 2026-12-06: "color selector should be one of the squares then it popups"). Outlined, with the
 /// picked colour in its middle, while the colour is not one of the presets.
 struct LightWheelSquare: View {
+    @Environment(\.uiScale) private var ui
     let hex: UInt32
     let title: String
     let set: (UInt32) -> Void
@@ -168,11 +171,11 @@ struct LightWheelSquare: View {
                 if custom {
                     RoundedRectangle(cornerRadius: 2)
                         .fill(Color(hex: hex))
-                        .frame(width: 16, height: 16)
+                        .frame(width: 16 * ui, height: 16 * ui)
                         .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.5))
                 }
             }
-            .frame(width: 40, height: 40)
+            .frame(width: 40 * ui, height: 40 * ui)
             .clipShape(RoundedRectangle(cornerRadius: 2))
             .overlay(RoundedRectangle(cornerRadius: 2).stroke(custom ? theme.ink : theme.rule,
                                                               lineWidth: custom ? 2 : 1))
@@ -232,6 +235,7 @@ struct LightColourPanel: View {
 /// Fade: the chosen colours as squares (the one being edited is outlined), + to add one, presets and the
 /// wheel change the outlined one, Remove drops it. Used for the loading fade and the song fade.
 struct LightFadePanel: View {
+    @Environment(\.uiScale) private var ui
     let hexes: [UInt32]
     @Binding var stop: Int
     let noun: String
@@ -264,9 +268,9 @@ struct LightFadePanel: View {
                     } label: {
                         RoundedRectangle(cornerRadius: 2)
                             .stroke(theme.rule, lineWidth: 1)
-                            .frame(width: 40, height: 40)
+                            .frame(width: 40 * ui, height: 40 * ui)
                             .overlay(Image(systemName: "plus")
-                                .font(.system(size: 15, weight: .medium))
+                                .font(.system(size: 15 * ui, weight: .medium))
                                 .foregroundStyle(theme.ink))
                             .contentShape(Rectangle())
                     }
@@ -284,7 +288,7 @@ struct LightFadePanel: View {
                         Text("Remove")
                             .themeText(.rowValue)
                             .foregroundStyle(theme.destructive)
-                            .frame(minWidth: 44, minHeight: 44)
+                            .frame(minWidth: 44 * ui, minHeight: 44 * ui)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(ThemedPressStyle())
@@ -332,6 +336,7 @@ struct RainbowSpeedPanel: View {
 
 /// While a song plays: Match the cover / One colour / Fade / Rainbow / Off, then the picked one's options.
 struct SongLightChooser: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
     @Binding var stop: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -370,7 +375,7 @@ struct SongLightChooser: View {
             HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(Color(hex: bleManager.albumLightHex))
-                    .frame(width: 14, height: 14)
+                    .frame(width: 14 * ui, height: 14 * ui)
                     .accessibilityHidden(true)
                 BoxFootnote(text: "Now: picked from the cover on your box. Black-and-white covers get white.")
             }

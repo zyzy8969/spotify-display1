@@ -49,6 +49,7 @@ struct LifetimeStatsView: View {
 /// Top of a sub-page: a back link ("< Box", or a bare "Live"), an optional trailing word ("Done"), and
 /// the page's big title. Both links close the page.
 struct StatsSubpageHeader: View {
+    @Environment(\.uiScale) private var ui
     let backTitle: String
     let title: String
     var showsChevron = true
@@ -70,7 +71,7 @@ struct StatsSubpageHeader: View {
                             .themeText(.headerLink)
                             .foregroundStyle(theme.headerLink)
                     }
-                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .frame(minWidth: 44 * ui, minHeight: 44 * ui, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(ThemedPressStyle())
@@ -81,7 +82,7 @@ struct StatsSubpageHeader: View {
                         Text(trailingTitle)
                             .themeText(.headerLink)
                             .foregroundStyle(theme.headerLink)
-                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .frame(minWidth: 44 * ui, minHeight: 44 * ui, alignment: .trailing)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(ThemedPressStyle())
@@ -218,6 +219,7 @@ struct StatsTile: View {
 /// stacked bar (white / grey / blue) and a legend with "count · avg s". The app-open / background
 /// split the owner asked for (2026-12-03) stays as a faint line under the legend.
 struct SongSourceSummary: View {
+    @Environment(\.uiScale) private var ui
     let entries: [TransferLogEntry]
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -275,7 +277,7 @@ struct SongSourceSummary: View {
                 }
             }
         }
-        .frame(height: 10)
+        .frame(height: 10 * ui)
         .background(theme.artSurface)
         .clipShape(RoundedRectangle(cornerRadius: 2))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: sources.map(\.entries.count))
@@ -288,7 +290,7 @@ struct SongSourceSummary: View {
         return HStack(alignment: .center, spacing: 10) {
             Rectangle()
                 .fill(source.color)
-                .frame(width: 9, height: 9)
+                .frame(width: 9 * ui, height: 9 * ui)
                 .accessibilityHidden(true)
             Text(source.label)
                 .themeText(.rowValue)
@@ -299,7 +301,7 @@ struct SongSourceSummary: View {
                 .monospacedDigit()
                 .foregroundStyle(theme.ink)
         }
-        .frame(minHeight: 28)
+        .frame(minHeight: 28 * ui)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(source.label): \(source.entries.count)"
@@ -327,6 +329,7 @@ struct SongSourceSummary: View {
 /// Figma's "Sent over Bluetooth" is a byte total the app does not keep; the count of covers sent
 /// new is shown instead.
 struct AllTimeStats: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
     @Environment(\.theme) private var theme
     @State private var confirmReset = false
@@ -360,7 +363,7 @@ struct AllTimeStats: View {
                     Text("Reset all-time stats")
                         .themeText(.rowValue)
                         .foregroundStyle(theme.destructive)
-                        .frame(minHeight: 44)
+                        .frame(minHeight: 44 * ui)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ThemedPressStyle())

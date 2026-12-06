@@ -234,6 +234,7 @@ enum QRRenderer {
 // MARK: - Library > QR (Figma 20)
 
 struct QRPageContent: View {
+    @Environment(\.uiScale) private var ui
     /// Sends the code's 240x240 JPEG to the box (like a photo) and goes back to Now.
     let onShow: (Data) -> Void
 
@@ -294,7 +295,7 @@ struct QRPageContent: View {
             }
             Spacer(minLength: 6)
             Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13 * ui, weight: .semibold))
                 .foregroundStyle(theme.inkSoft)
         }
         .padding(.horizontal, 12)
@@ -333,6 +334,7 @@ struct QRCodeView: View {
 // MARK: - New (Figma 21)
 
 struct QRNewSheet: View {
+    @Environment(\.uiScale) private var ui
     let onShow: (Data) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
@@ -374,7 +376,7 @@ struct QRNewSheet: View {
                                 .themeText(.rowValue)
                                 .foregroundStyle(theme.ink)
                                 .padding(.horizontal, 12)
-                                .frame(minHeight: 46)
+                                .frame(minHeight: 46 * ui)
                                 .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
                         }
                         .buttonStyle(ThemedPressStyle())
@@ -399,7 +401,7 @@ struct QRNewSheet: View {
                     Text("Show on box")
                         .themeText(.button)
                         .foregroundStyle(theme.onPrimary)
-                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .frame(maxWidth: .infinity, minHeight: 52 * ui)
                         .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
                 }
                 .buttonStyle(ThemedPressStyle())
@@ -473,7 +475,7 @@ struct QRNewSheet: View {
             Text(label)
                 .themeText(.headerLink)
                 .foregroundStyle(theme.headerLink)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(minWidth: 44 * ui, minHeight: 44 * ui)
                 .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())
@@ -483,6 +485,7 @@ struct QRNewSheet: View {
 // MARK: - Saved code (Figma 22)
 
 struct QRDetailSheet: View {
+    @Environment(\.uiScale) private var ui
     let entry: QRCodeEntry
     let onShow: (Data) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -513,7 +516,7 @@ struct QRDetailSheet: View {
                     Text("Show on box")
                         .themeText(.button)
                         .foregroundStyle(theme.onPrimary)
-                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .frame(maxWidth: .infinity, minHeight: 52 * ui)
                         .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
                 }
                 .buttonStyle(ThemedPressStyle())
@@ -563,6 +566,7 @@ struct QRDetailSheet: View {
 /// Colours for a new code: Classic / Inverted presets, then square swatches for the code, the background
 /// and the inside of the box mark. Warns when the contrast is too low to scan.
 struct QRStyleEditor: View {
+    @Environment(\.uiScale) private var ui
     @Binding var style: QRStyle
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -607,7 +611,7 @@ struct QRStyleEditor: View {
             Text(title)
                 .themeText(.rowValue)
                 .foregroundStyle(selected ? theme.ink : theme.inkSoft)
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .frame(maxWidth: .infinity, minHeight: 40 * ui)
                 .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
                     .fill(selected ? theme.rule : theme.artSurface))
         }

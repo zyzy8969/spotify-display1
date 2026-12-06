@@ -8,6 +8,7 @@ import SwiftUI
 /// chip takes them back down). The caller provides the side margins and the smaller text
 /// (`themeTextScale`).
 struct NerdLogView: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
     @ObservedObject var spotifyManager: SpotifyManager
     /// Nerd mode is showing this (it stays in the tree, collapsed, in normal mode).
@@ -136,7 +137,7 @@ struct NerdLogView: View {
             Text(open ? "\u{2039} Less" : "All \u{203A}")
                 .themeText(.eyebrow)
                 .foregroundStyle(theme.headerLink)
-                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .frame(minWidth: 44 * ui, minHeight: 44 * ui, alignment: .trailing)
                 .padding(.vertical, -14)
                 .contentShape(Rectangle())
         }
@@ -164,7 +165,7 @@ struct NerdLogView: View {
                         }
                     }
                     Color.clear
-                        .frame(height: 16)
+                        .frame(height: 16 * ui)
                         .id(Self.bottomID)
                         .onAppear {
                             bottomVisible = true
@@ -242,7 +243,7 @@ struct NerdLogView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.down")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 9 * ui, weight: .bold))
                 Text(theme.id.text(.newestLine))
                     .themeText(.eyebrow)
                     .lineLimit(1)
@@ -251,7 +252,7 @@ struct NerdLogView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 2).fill(theme.primaryFill))
-            .frame(minWidth: 44, minHeight: 44, alignment: .bottomTrailing)
+            .frame(minWidth: 44 * ui, minHeight: 44 * ui, alignment: .bottomTrailing)
             .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())
@@ -382,6 +383,7 @@ struct LiveDetails: View {
 /// Nerd mode: the last few transfers since the app was opened on one panel, each with its NEW / HIT /
 /// AHEAD badge, its time and how long it took. "All" opens the Transfers page.
 struct CacheHistory: View {
+    @Environment(\.uiScale) private var ui
     let entries: [TransferLogEntry]
     var limit = 3
     /// Shared with the expanded list, so each picture moves between the two.
@@ -401,7 +403,7 @@ struct CacheHistory: View {
                             .themeText(.eyebrow)
                             .foregroundStyle(theme.headerLink)
                             // Small label, full 44 pt target (it sits on the eyebrow line).
-                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .frame(minWidth: 44 * ui, minHeight: 44 * ui, alignment: .trailing)
                             .padding(.vertical, -14)
                             .contentShape(Rectangle())
                     }
@@ -481,6 +483,7 @@ enum SessionStats {
 /// The session log on a page of its own (from "All" beside "Session log"): every kept line, newest at
 /// the bottom, opening scrolled to it. Lines can be selected and copied.
 struct FullSessionLogView: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
@@ -513,7 +516,7 @@ struct FullSessionLogView: View {
                                 .id(line.id)
                         }
                         Color.clear
-                            .frame(height: 24)
+                            .frame(height: 24 * ui)
                             .id(Self.bottomID)
                     }
                     .padding(.horizontal, theme.margin)
@@ -576,6 +579,7 @@ private extension View {
 /// One transfer in the expanded Live list: picture, name, seconds and badge on one line, the mono summary
 /// under it. Smaller than the Transfers page's rows so more fit.
 struct DenseTransferRow: View {
+    @Environment(\.uiScale) private var ui
     let entry: TransferLogEntry
     var thumbs: Namespace.ID? = nil
     /// Showing every detail under the row.
@@ -610,7 +614,7 @@ struct DenseTransferRow: View {
                         .foregroundStyle(theme.inkFaint)
                         .lineLimit(1)
                         .fixedSize()
-                        .frame(minWidth: 96, alignment: .leading)
+                        .frame(minWidth: 96 * ui, alignment: .leading)
                     Text(row.1)
                         .themeText(.statCaption)
                         .monospacedDigit()
@@ -680,10 +684,10 @@ struct DenseTransferRow: View {
                     .themeText(.eyebrow)
                     .foregroundStyle(theme.inkFaint)
             }
-            .frame(minWidth: 44, alignment: .trailing)
+            .frame(minWidth: 44 * ui, alignment: .trailing)
             if onToggle != nil {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11 * ui, weight: .semibold))
                     .foregroundStyle(theme.inkFaint)
                     .rotationEffect(.degrees(open ? 180 : 0))
                     .accessibilityHidden(true)

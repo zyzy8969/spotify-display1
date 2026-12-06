@@ -3,6 +3,7 @@ import SwiftUI
 /// Signed-out screen (Crayon "signed out" artboard; Quiet reuses it with its tokens, Keyring swaps the
 /// doodle for its drawn keychain).
 struct SignedOutScreen: View {
+    @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
     @ObservedObject var spotifyManager: SpotifyManager
     let onOpen: (Panel) -> Void
@@ -102,7 +103,7 @@ struct SignedOutScreen: View {
             }
             .padding(.horizontal, 32)
             .padding(.vertical, 12)
-            .frame(minHeight: 54)
+            .frame(minHeight: 54 * ui)
             .background(PrimaryButtonBackground())
             .contentShape(Rectangle())
         }

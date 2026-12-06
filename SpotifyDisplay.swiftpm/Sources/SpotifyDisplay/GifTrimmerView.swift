@@ -8,6 +8,7 @@ import UIKit
 /// the range back; the page reads the frames and passes `progress` in, shown under the filmstrip.
 @MainActor
 struct GifTrimmerView: View {
+    @Environment(\.uiScale) private var ui
     let url: URL
     /// 0...1 while the GIF is being made; nil before.
     let progress: Double?
@@ -78,7 +79,7 @@ struct GifTrimmerView: View {
                 Text("Cancel")
                     .themeText(.row)
                     .foregroundStyle(theme.ink)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 44 * ui)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -91,7 +92,7 @@ struct GifTrimmerView: View {
                 Text("Make GIF")
                     .themeText(.button)
                     .foregroundStyle(canMake ? theme.ink : theme.inkFaint)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 44 * ui)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -188,9 +189,9 @@ struct GifTrimmerView: View {
         ZStack {
             Rectangle().stroke(Color.white, lineWidth: 2)
             HStack(spacing: 0) {
-                Rectangle().fill(Color.white).frame(width: 5)
+                Rectangle().fill(Color.white).frame(width: 5 * ui)
                 Spacer(minLength: 0)
-                Rectangle().fill(Color.white).frame(width: 5)
+                Rectangle().fill(Color.white).frame(width: 5 * ui)
             }
         }
         .frame(width: width, height: stripHeight)
@@ -200,7 +201,7 @@ struct GifTrimmerView: View {
     /// An invisible 28 pt touch area over a bracket.
     private func handle(leading: Bool) -> some View {
         Color.clear
-            .frame(width: 28, height: stripHeight)
+            .frame(width: 28 * ui, height: stripHeight)
             .contentShape(Rectangle())
     }
 

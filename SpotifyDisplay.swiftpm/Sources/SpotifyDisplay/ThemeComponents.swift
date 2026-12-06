@@ -395,6 +395,7 @@ extension EnvironmentValues {
 /// Two or three square segments on one flat panel (Figma: Photos / GIFs, On / All / Shuffle).
 /// The chosen one is a raised block in the page colour; switching slides it.
 struct BoxSegmented<Value: Hashable>: View {
+    @Environment(\.uiScale) private var ui
     @Binding var selection: Value
     let options: [(Value, String)]
     @Environment(\.theme) private var theme
@@ -412,7 +413,7 @@ struct BoxSegmented<Value: Hashable>: View {
                     Text(title)
                         .themeText(.rowValue)
                         .foregroundStyle(on ? theme.ink : theme.inkFaint)
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .frame(maxWidth: .infinity, minHeight: 36 * ui)
                         .background {
                             if on {
                                 RoundedRectangle(cornerRadius: 2)
