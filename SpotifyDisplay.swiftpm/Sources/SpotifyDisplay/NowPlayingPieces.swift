@@ -182,7 +182,8 @@ struct BoxScreenMirror: View {
     }
     private var bg: Color { night ? Color(hex: 0x0E0E0C) : .white }
     private var fg: Color { night ? .white : Color(hex: 0x111111) }
-    private var sub: Color { night ? Color(hex: 0x8C897F) : Color(hex: 0x6B6B6B) }
+    // Night: white like the board (owner, 2026-12-06: "no grey"); day keeps the grey.
+    private var sub: Color { night ? Color(hex: 0xFFFFFF) : Color(hex: 0x6B6B6B) }
     private static let blue = Color(hex: 0x0A84FF)
     private static let green = Color(hex: 0x3DDC84)
 

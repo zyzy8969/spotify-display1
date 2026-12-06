@@ -334,6 +334,18 @@ struct GifThumb: View {
 struct AnimatedImageView: UIViewRepresentable {
     let image: UIImage
     var pixelated = false
+    /// A change restarts the animation from its first frame (the box's GIF started a loop, BLE 1.35).
+    var restartKey = 0
+    /// One loop's length; nil = the image's own duration.
+    var loopSeconds: Double? = nil
+
+    final class Coordinator {
+        var restartKey = Int.min
+        weak var image: UIImage?
+        var loopSeconds: Double?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UIImageView {
         let view = UIImageView()
@@ -349,7 +361,23 @@ struct AnimatedImageView: UIViewRepresentable {
 
     func updateUIView(_ view: UIImageView, context: Context) {
         view.layer.magnificationFilter = pixelated ? .nearest : .linear
-        if view.image !== image { view.image = image }
+        let c = context.coordinator
+        guard let frames = image.images, frames.count > 1 else {
+            if view.image !== image { view.image = image }
+            return
+        }
+        // Frames played by the view itself, so a loop can be restarted and its length set.
+        if c.image !== image || c.restartKey != restartKey || c.loopSeconds != loopSeconds {
+            c.image = image
+            c.restartKey = restartKey
+            c.loopSeconds = loopSeconds
+            view.stopAnimating()
+            view.image = frames[0]
+            view.animationImages = frames
+            view.animationDuration = loopSeconds ?? image.duration
+            view.animationRepeatCount = 0
+            view.startAnimating()
+        }
     }
 }
 

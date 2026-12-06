@@ -1074,7 +1074,9 @@ struct NowPlayingScreen: View {
             value: artValue,
             event: bleManager.transitionEvent,
             // A GIF on the keychain plays here too, frame for frame (only while it is the front card).
-            animation: shownIsPhoto ? bleManager.playingAnimation : nil
+            animation: shownIsPhoto ? bleManager.playingAnimation : nil,
+            animationLoop: bleManager.animLoopCount,
+            animationLoopSeconds: bleManager.animLoopSeconds
         )
         // Where the cover flies from / back to when Settings opens and closes (no case: the cover alone).
         .background {

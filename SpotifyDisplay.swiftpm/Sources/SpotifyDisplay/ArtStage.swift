@@ -28,6 +28,9 @@ struct ArtStage: View {
     /// A GIF playing on the keychain (BLE_PROTOCOL 1.25): plays over `image` (its poster) with the
     /// keychain's own frames (240 px, or 120 for GIFs saved before BLE 1.31) and timing, pixels kept sharp like its screen. Reduce Motion: poster.
     var animation: UIImage? = nil
+    /// BLE 1.35: the box's GIF loop count and real loop length, so `animation` restarts in step with it.
+    var animationLoop = 0
+    var animationLoopSeconds: Double? = nil
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -224,7 +227,8 @@ struct ArtStage: View {
     @ViewBuilder
     private func artLayer(_ image: UIImage?) -> some View {
         if let animation, !reduceMotion, let image, image === self.image {
-            AnimatedImageView(image: animation, pixelated: true)
+            AnimatedImageView(image: animation, pixelated: true, restartKey: animationLoop,
+                              loopSeconds: animationLoopSeconds)
                 .frame(width: side, height: side)
                 .allowsHitTesting(false)  // the cover tap (back to Spotify) must still reach the card
         } else if let image {

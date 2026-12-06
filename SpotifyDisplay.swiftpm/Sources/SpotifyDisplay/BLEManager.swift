@@ -337,6 +337,12 @@ final class BLEManager: NSObject, ObservableObject {
     /// The GIF on the keychain right now (BLE_PROTOCOL 1.25), as the cover plays it: the board's own
     /// 120 px frames and timing. nil when anything else is shown.
     @Published private(set) var playingAnimation: UIImage?
+    /// BLE 1.35: bumped at each `ANIM_LOOP:` (the board's GIF showed frame 0), so the cover's copy restarts
+    /// in step with the box.
+    @Published private(set) var animLoopCount = 0
+    /// How long the board's last full loop really took (nil until one finished): the cover's copy plays at
+    /// this length.
+    @Published private(set) var animLoopSeconds: Double?
     /// A whole GIF is going over BLE right now (5-10 s): the main screen says so.
     @Published private(set) var sendingAnimation = false
     /// Rough send time of that GIF, in seconds.
@@ -2024,6 +2030,13 @@ final class BLEManager: NSObject, ObservableObject {
             if let n = Int(text.dropFirst(3)) { boardRxBytes = n }
             writeDrainContinuation?.resume()
             writeDrainContinuation = nil
+            return
+        }
+        if text.hasPrefix("ANIM_LOOP:") {
+            // 1.35: one per GIF loop; not logged. 0 = a GIF just started (its real loop length comes next time).
+            let ms = Int(text.dropFirst("ANIM_LOOP:".count)) ?? 0
+            if ms == 0 { animLoopSeconds = nil } else if ms >= 100 { animLoopSeconds = Double(ms) / 1000 }
+            animLoopCount &+= 1
             return
         }
         if text.hasPrefix("ERROR") {

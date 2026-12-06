@@ -2,7 +2,19 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.34** (song light "fade", no loading light, rainbow speeds.)
+Version: **1.35** (GIF loop sync.)
+
+Changes in 1.35 (2026-12-06; owner-approved). Additive, one new message, no reply, no new `CAPS:`.
+- Message (notify) **`ANIM_LOOP:<ms>`**: the board's GIF just showed frame 0. Sent when a GIF starts (new,
+  from SD or replayed from memory; `<ms>` = 0) and each time it loops (`<ms>` = how long that loop really took,
+  which is longer than the GIF's own timing when the board decodes 240 px frames as it plays). The app restarts
+  the cover's copy of the GIF at each one and plays it at the measured length, so both stay in step. Not logged.
+- Older apps log it as an unknown message and ignore it; an older board never sends it (the app's copy then
+  runs on its own timing, as before). The Python tools ignore it.
+- Unrelated to the protocol, same firmware: the board's night screens draw the mono line white (was #8C897F),
+  and a new song colour glides in instead of restarting the light.
+
+Version 1.34 (song light "fade", no loading light, rainbow speeds.)
 
 Changes in 1.34 (2026-12-06; owner-approved). Additive, no reply, no new `CAPS:`.
 - Status-light write (ffe6): `song mode` (byte 6) gains **`4` = fade**: while a song is on the board the light fades

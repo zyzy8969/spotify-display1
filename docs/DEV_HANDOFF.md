@@ -4,6 +4,14 @@ Last updated: 2026-12-05
 
 ## What was committed
 
+- **2026-12-06 (latest), `feat/redesign`, BLE 1.35 (owner-approved):** GIF loop sync. The board notifies
+  `ANIM_LOOP:<ms>` at a GIF's start and every loop (`animNotifyLoop`); the app restarts the cover's copy and
+  plays it at the measured loop length (`BLEManager.animLoopCount` / `animLoopSeconds` → `ArtStage` →
+  `AnimatedImageView.restartKey` / `loopSeconds`). Board night screens: the mono line is white, no grey
+  (`BOX_NIGHT_SUB`, and `BoxScreenMirror` in the app). Firmware builds; not flashed. Device checks: a 240 px
+  GIF (15 s) and a short one stay frame-matched with the app over several loops; replay and SD GIFs too; the
+  boot / searching screen's small line is white on night, grey on day.
+
 - **2026-12-06 (later), `feat/redesign`, owner's list (app + firmware, no BLE protocol change):**
   - Rows (`BoxRow`) put the value under the title when both don't fit (setup's "While a song plays ·
     Match the cover" was cut off).

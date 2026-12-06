@@ -1832,7 +1832,7 @@ static uint16_t box565Lerp(uint16_t a, uint16_t b, float k) {
 // Geist Mono) rendered anti-aliased from src/box_fonts.h, and Figma's colours.
 #define BOX_NIGHT_BG  0x0861   // #0E0E0C
 #define BOX_NIGHT_FG  0xFFFF   // white
-#define BOX_NIGHT_SUB 0x8C4F   // #8C897F  the grey mono line
+#define BOX_NIGHT_SUB 0xFFFF   // white (owner, 2026-12-06: no grey on night; was #8C897F)
 #define BOX_DAY_BG    0xFFFF   // white
 #define BOX_DAY_FG    0x1082   // #111111
 #define BOX_DAY_SUB   0x6B4D   // #6B6B6B
@@ -3555,6 +3555,22 @@ static void animStop() {
   Serial.println("Animation stopped");
 }
 
+// BLE_PROTOCOL 1.35: "ANIM_LOOP:<ms>" when the GIF shows frame 0 (its start, then every loop), <ms> = how long
+// the loop just finished really took (0 at the start). The app restarts its copy then and plays it at that
+// length, so it stays in step (owner, 2026-12-06: "the gifs on board isnt synced with the ones on app"); the
+// board runs slower than the GIF's own timing when it decodes 240 px frames as it plays.
+static unsigned long animLoopStartAt = 0;
+static void animNotifyLoop(bool start) {
+  const unsigned long now = millis();
+  const unsigned long loopMs = (!start && animLoopStartAt) ? now - animLoopStartAt : 0;
+  animLoopStartAt = now;
+  if (!deviceConnected || !pMsgChar) return;
+  char msg[32];
+  snprintf(msg, sizeof(msg), "ANIM_LOOP:%lu", loopMs);
+  pMsgChar->setValue(msg);
+  bleNotify(pMsgChar);
+}
+
 // Next frame when it is due. Plain full-frame draws (~23 ms at 40 MHz SPI); BLE keeps receiving meanwhile.
 static void animTick() {
   if (!animActive || !deviceConnected || imageTransferComplete || cacheCheckPending) return;
@@ -3565,6 +3581,7 @@ static void animTick() {
   animIndex = (uint16_t)((animIndex + 1) % anim.count);
   animRenderFrame(animIndex);
   gfx->draw16bitRGBBitmap(0, 0, imageBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+  if (animIndex == 0) animNotifyLoop(false);
   // Keep the GIF's own pace, but never try to catch up after a stall (a transition, an SD save).
   animNextAt += animDelayMs(animIndex);
   if ((long)(now - animNextAt) > 0) animNextAt = now + animDelayMs(animIndex);
@@ -3619,6 +3636,7 @@ static bool animStartFromPacked(const AnimHeader& a, size_t bodyBytes, String* t
   notifyDrawn();
   animActive = true;
   animNextAt = millis() + animDelayMs(0);
+  animNotifyLoop(true);
   Serial.printf("⚡ Animation: %u frames, %s draw %lums\n", (unsigned)a.count, transitionName->c_str(),
                 millis() - displayStart);
   return true;
@@ -4204,6 +4222,7 @@ void loop() {
       notifyDrawn();
       animActive = true;
       animNextAt = millis() + animDelayMs(0);
+      animNotifyLoop(true);
       String msg = "TRANSITION:" + transitionName;
       pMsgChar->setValue(msg.c_str());
       bleNotify(pMsgChar);
@@ -4247,6 +4266,7 @@ void loop() {
       notifyDrawn();
       animActive = true;
       animNextAt = millis() + animDelayMs(0);
+      animNotifyLoop(true);
       where = "memory";
     } else {
       AnimHeader a;
