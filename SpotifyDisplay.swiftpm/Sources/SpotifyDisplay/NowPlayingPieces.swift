@@ -23,6 +23,7 @@ struct NowStatusLine: View {
                     }
                 } else {
                     words.foregroundStyle(rainbow ? Color(hue: 0.6, saturation: 1, brightness: 1) : color)
+                        .animation(.easeInOut(duration: 0.6), value: color)
                 }
             }
                 .lineLimit(1)

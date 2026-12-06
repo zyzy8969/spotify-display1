@@ -582,22 +582,55 @@ struct DenseTransferRow: View {
                         .themeText(.rowValue)
                         .foregroundStyle(theme.ink)
                         .lineLimit(1)
-                    Spacer(minLength: 6)
                     TransferBadge(entry: entry)
+                    Spacer(minLength: 0)
                 }
                 Text(TransferText.summary(entry))
                     .themeText(.statCaption)
                     .monospacedDigit()
-                    .foregroundStyle(theme.inkFaint)
+                    .foregroundStyle(theme.inkSoft)
                     .lineLimit(1)
+                // Phases, background, transition (owner, 2026-12-05: "some more info").
+                if !detail.isEmpty {
+                    Text(detail)
+                        .themeText(.statCaption)
+                        .monospacedDigit()
+                        .foregroundStyle(theme.inkFaint)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
+            Spacer(minLength: 6)
+            // Speed on air, big enough to compare down the list; "card" under a dash for a cache hit.
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(rateValue)
+                    .themeText(.rowValue)
+                    .monospacedDigit()
+                    .foregroundStyle(entry.kbPerSecond == nil ? theme.inkFaint : theme.ink)
+                Text(rateUnit)
+                    .themeText(.eyebrow)
+                    .foregroundStyle(theme.inkFaint)
+            }
+            .frame(minWidth: 44, alignment: .trailing)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(TransferBadge.spoken(entry)) at \(TransferText.title(entry)), \(StatsFormat.spoken(entry.totalMs)) seconds"
+                + (entry.kbPerSecond.map { ", \(Int($0.rounded())) kilobytes a second" } ?? "")
         )
+    }
+
+    private var detail: String { TransferText.detail(entry) }
+
+    private var rateValue: String {
+        if let rate = entry.kbPerSecond { return "\(Int(rate.rounded()))" }
+        return "\u{2014}"
+    }
+
+    private var rateUnit: String {
+        entry.kbPerSecond == nil && entry.cacheHit ? "CARD" : "KB/S"
     }
 }
 

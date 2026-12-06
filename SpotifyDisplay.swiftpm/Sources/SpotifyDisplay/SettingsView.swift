@@ -162,8 +162,8 @@ struct SettingsView: View {
     private var boxCard: some View {
         Button { path.append(.saved) } label: {
             HStack(spacing: 16) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.rule)
+                // The keychain's own case around the cover, like on Now (owner, 2026-12-05: not a grey border).
+                cardCase {
                     Group {
                         if let data = bleManager.currentAlbumArt, let image = UIImage(data: data) {
                             Image(uiImage: image).resizable().scaledToFill()
@@ -171,7 +171,7 @@ struct SettingsView: View {
                             theme.background
                         }
                     }
-                    .frame(width: 44, height: 44)
+                    .frame(width: KeychainMetrics.screenSide(for: 64), height: KeychainMetrics.screenSide(for: 64))
                     .clipShape(RoundedRectangle(cornerRadius: 2))
                     // The player's cover flies in here when Settings opens (and back out when it closes).
                     .background {
@@ -181,7 +181,7 @@ struct SettingsView: View {
                     }
                     .opacity(coverFlight?.flying == true ? 0 : 1)
                 }
-                .frame(width: 64, height: 64)
+                .frame(width: 64)
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
@@ -210,6 +210,15 @@ struct SettingsView: View {
         .buttonStyle(ThemedPressStyle())
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens what is saved on your box")
+    }
+
+    @ViewBuilder
+    private func cardCase<Screen: View>(@ViewBuilder _ screen: @escaping () -> Screen) -> some View {
+        if let housing = theme.housing {
+            KeychainHousing(housing: housing, side: 64, linked: bleManager.isConnected, screen: screen)
+        } else {
+            screen()
+        }
     }
 
     private var cardDetail: String {

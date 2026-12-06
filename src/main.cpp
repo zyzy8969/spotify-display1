@@ -2819,7 +2819,12 @@ enum LedMode : uint8_t { LED_OFF, LED_CACHE, LED_NEW, LED_BOTH, LED_WAITING, LED
 #define LED_PREVIEW_MS 3200           // consumer: a new loading colour pulses twice so you can see it
 #define LED_PREVIEW_HOLD_MS 120000    // consumer: the colour picker's held preview gives up after this
 #define LED_IDLE_RAINBOW_MS 6000      // consumer, 1.22: one colour wheel while nothing is playing
-#define LED_GREEN_PULSE_MS 500        // consumer: one short green "confirmed" pulse after DRAWN
+// Consumer "confirmed" after DRAWN: green rises, holds at full, then fades into the song light (owner,
+// 2026-12-05: "green for its normal amount then start the fade into the other color").
+#define LED_GREEN_RISE_MS  200
+#define LED_GREEN_HOLD_MS  500        // full green (the old pulse's length)
+#define LED_GREEN_MORPH_MS 600        // green -> the song light's colour (or -> off)
+#define LED_GREEN_PULSE_MS (LED_GREEN_RISE_MS + LED_GREEN_HOLD_MS + LED_GREEN_MORPH_MS)
 #define LED_LOADING_TIMEOUT_MS 12000  // consumer: a load that never finishes (phone gave up) goes dark
 #define LED_ERROR_BLINK_MS 170        // three red blinks, 2.9 a second
 // Consumer loading colours, index = the 1.19 colour byte. The app shows the same six.
@@ -3026,7 +3031,7 @@ static bool ledUpdateConsumer(unsigned long t) {
       const unsigned long now = millis();
       uint32_t next = 0;
       const bool hasNext = ledSongTarget(now, &next);
-      const unsigned long rise = LED_GREEN_PULSE_MS * 2 / 5;
+      const unsigned long rise = LED_GREEN_RISE_MS;
       if (t >= LED_GREEN_PULSE_MS) {
         ledMode = LED_OFF;
         // 1.23: the song light fades in from here; after a morph it is already at full level.
@@ -3038,7 +3043,11 @@ static bool ledUpdateConsumer(unsigned long t) {
         ledShow(LED_RGB_GREEN, (uint16_t)(sinf((float)t / (float)rise * (float)M_PI_2) * 255.0f));
         return true;
       }
-      const float k = (float)(t - rise) / (float)(LED_GREEN_PULSE_MS - rise);  // 0..1
+      if (t < rise + LED_GREEN_HOLD_MS) {
+        ledShow(LED_RGB_GREEN, 255);
+        return true;
+      }
+      const float k = (float)(t - rise - LED_GREEN_HOLD_MS) / (float)LED_GREEN_MORPH_MS;  // 0..1
       const float e = k * k * (3.0f - 2.0f * k);                               // smoothstep
       if (!hasNext) {
         ledShow(LED_RGB_GREEN, (uint16_t)((1.0f - e) * 255.0f));

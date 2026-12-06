@@ -4,6 +4,19 @@ Last updated: 2026-12-05
 
 ## What was committed
 
+- **2026-12-05, `feat/redesign` (after 91501e6, NOT committed yet):** Settings move on one soft spring (player
+  scales to 0.96 and fades, Settings rises, cover glides); the box card shows the cover inside the keychain case
+  (`KeychainHousing`, 64 pt) instead of a grey frame; header: while Settings is open the gear is selected and Live
+  never is; Saved on your box: a tile's picture grows into a file-info card over a dimmed page (`SavedItemCard`,
+  `matchedGeometryEffect`, no sheet), rows Kind / Created / Last shown / Times shown / Last load / Size / Key /
+  Path, dates `M/d/yy h:mma` ("12/6/27 11:32pm"), no transition row; white loading colour shows as #111111 on a
+  day page; green done: firmware LED_DONE rises 200 ms, holds full green 500 ms, then fades over 600 ms into the
+  next colour (app strip mirrors it: rise 0.2 s, hold 0.7 s). Firmware builds; no BLE change.
+  Then: the saved-item card became a swipe deck (`SavedItemDeck`): left = next, right = previous (rubber band
+  at the ends), the neighbour shows underneath like the transition swipe deck, "3 OF 48" on top, ‹ › buttons;
+  the grid scrolls to the top card underneath so closing flies the picture back to its tile. Card is compact
+  (112 pt picture beside the title, file rows below) so it fits without scrolling. Live's expanded transfers:
+  each row adds the phase/transition line and a right-hand KB/s column ("CARD" for a cache hit).
 - **2026-12-05, `feat/redesign` (after 4d46ba3, NOT committed yet, app only):** intro: the cover grows in and the
   words and controls rise as the logo flies (`introHidesApp`); Settings no longer uses the Live layout: the
   player fades, Settings comes in under the header and the cover flies into its box card (`CoverFlight`,

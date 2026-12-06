@@ -237,6 +237,7 @@ struct NowPlayingScreen: View {
                     }
                     .padding(.bottom, bottomPad)
                     .opacity(settingsOpen ? 0 : playerOpacity)
+                    .scaleEffect(settingsOpen && !reduceMotion ? 0.96 : 1, anchor: .top)
                     .allowsHitTesting(!settingsOpen)
                     .accessibilityHidden(settingsOpen)
                     if settingsOpen {
@@ -244,7 +245,7 @@ struct NowPlayingScreen: View {
                         SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
                             .environment(\.tabPage, { setSettings(false) })
                             .environment(\.coverFlight, CoverFlight(namespace: coverNS, atCard: coverAtCard, flying: coverFlying))
-                            .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : ModeMotion.lowerRise)))
+                            .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 24)))
                     }
                 }
             }
@@ -389,14 +390,19 @@ struct NowPlayingScreen: View {
         // The copy starts where the cover is now; both places are laid out, so it can.
         coverAtCard = !open
         coverFlying = flies
+        // One soft spring for everything (owner, 2026-12-05: "smoother"): the player settles back and fades,
+        // Settings rises in, and the cover glides into the card's case, all on the same curve.
+        let glide: Animation = reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.55, dampingFraction: 0.9)
         if open {
-            withAnimation(.easeOut(duration: 0.22)) { settingsOpen = true }
+            withAnimation(glide) { settingsOpen = true }
         }
         DispatchQueue.main.async {
-            withAnimation(ModeMotion.spring) { coverAtCard = open }
-            // Closing: Settings goes as the cover leaves its card.
-            if !open { withAnimation(.easeOut(duration: 0.22)) { settingsOpen = false } }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+            withAnimation(glide) {
+                coverAtCard = open
+                // Closing: Settings goes as the cover leaves its card.
+                if !open { settingsOpen = false }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                 if coverAtCard == open { coverFlying = false }
             }
         }
@@ -484,7 +490,9 @@ struct NowPlayingScreen: View {
         stripRun = succeeded ? .finished(at: now, from: reached) : .ended(at: now, from: reached)
         stripToken &+= 1
         let token = stripToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + StripTiming.settleAfter) {
+        // Consumer lights: back to the song colour when the box's green starts fading into it.
+        let settle = bleManager.lightStyle == .consumer && succeeded ? StripTiming.consumerGreenHold : StripTiming.settleAfter
+        DispatchQueue.main.asyncAfter(deadline: .now() + settle) {
             guard token == stripToken else { return }
             // A failed send stays red (like the board's LED) until the next send or the error clears.
             if case .ended = stripRun, stripFailed { return }
@@ -503,7 +511,9 @@ struct NowPlayingScreen: View {
             displayOn: bleManager.isConnected,
             extras: HeaderExtras(
                 nerdEnabled: nerdEnabled,
-                nerdMode: nerdMode,
+                // Only one page square is lit: while Settings is open it is the gear, never Live (owner, 2026-12-05).
+                nerdMode: nerdMode && !settingsOpen,
+                settingsOpen: settingsOpen,
                 onToggleNerdMode: {
                     // From Settings, Live takes the lower area (and stays on).
                     if settingsOpen { nerdMode = true; setSettings(false) } else { nerdMode.toggle() }
@@ -1458,6 +1468,8 @@ struct HeaderExtras {
     /// Settings > Nerd mode is on: the Live square shows.
     let nerdEnabled: Bool
     let nerdMode: Bool
+    /// Settings is open over the player: the gear square shows selected.
+    var settingsOpen = false
     let onToggleNerdMode: () -> Void
 }
 
@@ -1498,7 +1510,8 @@ struct StatusHeader: View {
                         .accessibilityHint("Photos, GIFs, QR codes and text for your box")
                 }
                 if showsSettings {
-                    HeaderSquare(symbol: "gearshape", label: theme.id.text(.settings)) { onOpen(.settings) }
+                    HeaderSquare(symbol: "gearshape", label: theme.id.text(.settings),
+                                 selected: extras?.settingsOpen ?? false) { onOpen(.settings) }
                 }
             }
             .padding(.trailing, -3)
@@ -1853,7 +1866,10 @@ enum StripTiming {
     /// Rainbow loading colour: one hue turn (firmware `LED_LOAD_RAINBOW_MS`).
     static let consumerRainbowLoading = 0.8
     /// Firmware `LED_GREEN_PULSE_MS`: the short green "confirmed" pulse after DRAWN.
-    static let consumerGreenPulse = 0.5
+    /// Firmware LED_DONE (consumer): green rises in 0.2 s and holds full until 0.7 s, then fades into the
+    /// song light over 0.6 s. The app holds green as long, then its glow and words fade over the same 0.6 s.
+    static let consumerGreenRise = 0.2
+    static let consumerGreenHold = 0.7
     static let consumerBreathPeriod = 2.5
     static let consumerRainbow = 1.0
     static let consumerAmberPeriod = 2.0
@@ -1906,8 +1922,9 @@ enum StripColors {
         colour == .white ? white(theme) : Color(hex: colour.hex)
     }
 
+    /// White on a white page would vanish: black there (owner, 2026-12-05).
     static func white(_ theme: Theme) -> Color {
-        theme.colorScheme == .dark ? Color(hex: 0xFFFFFF) : Color(hex: 0x8C8C8C)
+        theme.colorScheme == .dark ? Color(hex: 0xFFFFFF) : Color(hex: 0x111111)
     }
 
     static func amber(_ theme: Theme) -> Color {
@@ -2155,8 +2172,9 @@ struct LiveStrip: View {
         case .finished(let at, _):
             // Fully drawn (DRAWN): one short green "confirmed" pulse, like the LED.
             let dt = now.timeIntervalSince(at)
-            guard dt < StripTiming.consumerGreenPulse else { return dark }
-            return lit(StripColors.done(theme), reduceMotion ? 1 : sin(dt / StripTiming.consumerGreenPulse * .pi))
+            guard dt < StripTiming.consumerGreenHold else { return dark }
+            let rise = min(1, dt / StripTiming.consumerGreenRise)
+            return lit(StripColors.done(theme), reduceMotion ? 1 : sin(rise * .pi / 2))
         case .ended(let at, let from):
             if failed {
                 return Look(fill: 1, color: StripColors.error(theme), opacity: 1, dashedTrack: false, marker: .failed)

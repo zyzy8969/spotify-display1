@@ -600,8 +600,10 @@ struct SavedOnBoxPage: View {
     @Environment(\.theme) private var theme
     @State private var query = ""
     @State private var show: Filter = .all
-    /// The tile tapped: its details sheet (owner, 2026-12-05).
+    /// The tile tapped: its file card grows out of the tile (owner, 2026-12-05: not a swipe-up sheet).
     @State private var selected: ShownCovers.Entry?
+    @Namespace private var zoom
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Filter: String, CaseIterable, Identifiable {
         case all = "All", songs = "Songs", photos = "Photos", gifs = "GIFs"
@@ -618,7 +620,32 @@ struct SavedOnBoxPage: View {
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 3)
 
+    /// Same soft spring as the Settings move, so it feels like the rest of the app.
+    private var zoomMotion: Animation {
+        reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.88)
+    }
+
+    private func open(_ entry: ShownCovers.Entry?) {
+        withAnimation(zoomMotion) { selected = entry }
+    }
+
     var body: some View {
+        ZStack {
+            page
+            if selected != nil {
+                SavedItemDeck(entries: filtered, selected: $selected, zoom: zoom,
+                              thumbnail: { store.thumbnail(for: $0) },
+                              onMove: { id in gridScroll?.scrollTo(id, anchor: .center) },
+                              onClose: { open(nil) })
+                    .zIndex(1)
+            }
+        }
+    }
+
+    /// Scrolls the grid behind the deck to the card on top, so closing flies the picture back to its tile.
+    @State private var gridScroll: ScrollViewProxy?
+
+    private var page: some View {
         BoxSubpage(title: "Saved on your box") {
             StatsTileRow(items: [
                 StatsTileItem(value: bleManager.sdCacheEntryCount.map { $0.formatted() } ?? "—", caption: "On the card"),
@@ -637,22 +664,22 @@ struct SavedOnBoxPage: View {
                 BoxFootnote(text: emptyText)
                     .padding(.top, 20)
             } else {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                    ForEach(filtered) { entry in
-                        Button { selected = entry } label: { cell(entry) }
-                            .buttonStyle(ThemedPressStyle())
-                            .accessibilityHint("Shows when it was on your box and its file on the card")
+                ScrollViewReader { proxy in
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                        ForEach(filtered) { entry in
+                            Button { open(entry) } label: { cell(entry) }
+                                .buttonStyle(ThemedPressStyle())
+                                .accessibilityHint("Shows its details; swipe to go through the rest")
+                                .disabled(selected != nil)
+                                .id(entry.id)
+                        }
                     }
+                    .onAppear { gridScroll = proxy }
                 }
                 .padding(.top, 14)
                 // Redraw cells when a thumbnail lands.
                 .id(store.thumbsVersion)
             }
-        }
-        .sheet(item: $selected) { entry in
-            SavedItemSheet(entry: entry, image: store.thumbnail(for: entry.id))
-                .environment(\.theme, theme)
-                .preferredColorScheme(theme.colorScheme)
         }
     }
 
@@ -729,10 +756,10 @@ struct SavedOnBoxPage: View {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
                 .overlay {
-                    if let image = store.thumbnail(for: entry.id) {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    } else {
-                        theme.artSurface
+                    // While its card is open the picture lives in the card; the tile keeps its place.
+                    if selected?.id != entry.id {
+                        SavedThumb(image: store.thumbnail(for: entry.id))
+                            .matchedGeometryEffect(id: entry.id, in: zoom)
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
@@ -777,86 +804,300 @@ struct SavedOnBoxPage: View {
 
 // MARK: - One saved item
 
-/// What the box knows about one saved cover, photo or GIF: the picture, when it was on the box, how
-/// it got there the last time and its file on the card (owner, 2026-12-05: "see what time and cache
-/// name and details"). Things recorded before this page existed show a dash.
-struct SavedItemSheet: View {
-    let entry: ShownCovers.Entry
+/// A saved picture, square, cropped to fill (the grid tile and the card share it, so it can fly between them).
+struct SavedThumb: View {
     let image: UIImage?
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
+        Color.clear
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    theme.artSurface
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: theme.artCornerRadius))
+    }
+}
+
+/// Every saved item as a stack of file cards you swipe through (owner, 2026-12-05: "swipe through all of
+/// them somewhat similar to the transition selector but you can see info about every one"). Left goes to
+/// the next, right back to the one before; the card follows the finger with a little tilt and the
+/// neighbour shows underneath. The first card grows out of its tile; closing puts the picture back into
+/// the tile of whichever card is on top (the grid scrolls to it underneath).
+struct SavedItemDeck: View {
+    let entries: [ShownCovers.Entry]
+    @Binding var selected: ShownCovers.Entry?
+    let zoom: Namespace.ID
+    let thumbnail: (String) -> UIImage?
+    let onMove: (String) -> Void
+    let onClose: () -> Void
+
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drag: CGFloat = 0
+    /// The top card flying off: -1 left (to the next), +1 right (to the one before).
+    @State private var flying: CGFloat = 0
+    /// The card first opened is the only one whose words rise in; later cards arrive whole.
+    @State private var firstID: String?
+    /// The opening zoom is over: coming back to the first card later doesn't replay its rise.
+    @State private var settled = false
+
+    private let threshold: CGFloat = 90
+
+    private var index: Int {
+        guard let id = selected?.id else { return 0 }
+        return entries.firstIndex { $0.id == id } ?? 0
+    }
+
+    var body: some View {
+        ZStack {
+            theme.background.opacity(0.94)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { if flying == 0 { onClose() } }
+                .accessibilityHidden(true)
+            VStack(spacing: 0) {
+                topBar
+                    .padding(.horizontal, theme.margin)
+                Spacer(minLength: 8)
+                if let current = selected {
+                    stack(current)
+                        .padding(.horizontal, theme.margin)
+                }
+                Spacer(minLength: 12)
+                arrows
+                    .padding(.bottom, 16)
+            }
+        }
+        .onAppear {
+            guard firstID == nil else { return }
+            firstID = selected?.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { settled = true }
+        }
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, onClose)
+    }
+
+    // MARK: Top bar
+
+    /// "3 OF 48" in the middle like the transition deck, the close square on the right.
+    private var topBar: some View {
+        ZStack {
+            Text("\(index + 1) of \(entries.count)")
+                .themeText(.eyebrow)
+                .monospacedDigit()
+                .foregroundStyle(theme.inkSoft)
+            HStack {
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.ink)
+                        .frame(width: 34, height: 34)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(theme.artSurface))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    // MARK: Cards
+
+    /// The way the top card is going: negative shows the next one underneath, positive the one before.
+    private var lean: CGFloat { drag + flying * threshold }
+
+    private func neighbour(_ step: Int) -> ShownCovers.Entry? {
+        let i = index + step
+        return entries.indices.contains(i) ? entries[i] : nil
+    }
+
+    private func stack(_ current: ShownCovers.Entry) -> some View {
+        let under = lean < 0 ? neighbour(1) : (lean > 0 ? neighbour(-1) : nil)
+        let pull = min(1, abs(lean) / threshold)
+        return ZStack {
+            if let under {
+                SavedItemCard(entry: under, image: thumbnail(under.id), zoom: nil, risesIn: false)
+                    .scaleEffect(0.94 + 0.06 * pull)
+                    .opacity(0.5 + 0.5 * pull)
+                    .accessibilityHidden(true)
+            }
+            SavedItemCard(entry: current, image: thumbnail(current.id), zoom: zoom,
+                          risesIn: !settled && current.id == firstID)
+                .offset(x: drag + flying * 600)
+                .rotationEffect(.degrees(Double(drag + flying * 600) / 26), anchor: .bottom)
+                .gesture(swipe)
+                .accessibilityAction(named: "Next") { go(1) }
+                .accessibilityAction(named: "Previous") { go(-1) }
+        }
+        .id(current.id)
+    }
+
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                guard flying == 0 else { return }
+                var x = value.translation.width
+                // Rubber band at either end of the list.
+                if (x < 0 && neighbour(1) == nil) || (x > 0 && neighbour(-1) == nil) { x /= 4 }
+                drag = x
+            }
+            .onEnded { value in
+                let projected = value.predictedEndTranslation.width
+                if (value.translation.width < -threshold || projected < -threshold * 2.5), neighbour(1) != nil {
+                    go(1)
+                } else if (value.translation.width > threshold || projected > threshold * 2.5), neighbour(-1) != nil {
+                    go(-1)
+                } else {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { drag = 0 }
+                }
+            }
+    }
+
+    /// Fly the top card off (left for the next, right for the one before), then the one underneath is on top.
+    private func go(_ step: Int) {
+        guard flying == 0, let target = neighbour(step) else { return }
+        let land = {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) {
+                flying = 0
+                drag = 0
+                selected = target
+            }
+            onMove(target.id)
+        }
+        if reduceMotion { land(); return }
+        withAnimation(.easeIn(duration: 0.2)) { flying = step > 0 ? -1 : 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: land)
+    }
+
+    // MARK: Buttons
+
+    private var arrows: some View {
+        HStack(spacing: 40) {
+            arrow("chevron.left", label: "Previous", enabled: neighbour(-1) != nil) { go(-1) }
+            Text("Swipe")
+                .themeText(.eyebrow)
+                .foregroundStyle(theme.inkFaint)
+                .accessibilityHidden(true)
+            arrow("chevron.right", label: "Next", enabled: neighbour(1) != nil) { go(1) }
+        }
+    }
+
+    private func arrow(_ system: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: system)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(theme.ink)
+                .frame(width: 52, height: 52)
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(theme.inkSoft, lineWidth: 1.5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ThemedPressStyle())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.3)
+        .accessibilityLabel(label)
+    }
+}
+
+/// One saved cover, photo or GIF as a card laid out like a file's info (owner, 2026-12-05: "make it look
+/// more like a file", plain dates like 12/6/27 11:32pm, no transition). Things recorded before this page
+/// existed show a dash.
+struct SavedItemCard: View {
+    let entry: ShownCovers.Entry
+    let image: UIImage?
+    /// Set on the top card: its picture is the one that flies to and from the grid.
+    let zoom: Namespace.ID?
+    /// The words rise in after the picture (the first card only).
+    var risesIn = false
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                picture
+                    .frame(width: 112, height: 112)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
                     Text(kindLabel)
                         .themeText(.eyebrow)
                         .foregroundStyle(theme.inkFaint)
-                    Spacer()
-                    Button("Done") { dismiss() }
-                        .themeText(.button)
-                        .foregroundStyle(theme.headerLink)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                }
-                Color.clear
-                    .aspectRatio(1, contentMode: .fit)
-                    .overlay {
-                        if let image {
-                            Image(uiImage: image).resizable().scaledToFill()
-                        } else {
-                            theme.artSurface
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: theme.artCornerRadius))
-                    .frame(maxWidth: 220)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 6)
-                    .accessibilityHidden(true)
-                Text(entry.title)
-                    .themeText(.sheetTitle)
-                    .foregroundStyle(theme.ink)
-                    .padding(.top, 18)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .themeText(.row)
-                        .foregroundStyle(theme.inkSoft)
-                        .padding(.top, 2)
-                }
-                StatsPanel {
-                    row("Last on your box", Self.when(entry.lastShown))
-                    StatsPanelRule()
-                    row("First on your box", entry.firstShown.map(Self.when) ?? "\u{2014}")
-                    StatsPanelRule()
-                    row("Times shown", entry.timesShown.map { $0.formatted() } ?? "\u{2014}")
-                    StatsPanelRule()
-                    row("Last time", lastTime)
-                    StatsPanelRule()
-                    row("Transition", entry.lastTransition ?? "\u{2014}")
-                }
-                .padding(.top, 18)
-                StatsEyebrow(text: "On the memory card")
-                    .padding(.top, 20)
-                    .padding(.bottom, 6)
-                StatsPanel {
-                    monoRow("Cache key", entry.cacheKey ?? "\u{2014}")
-                    StatsPanelRule()
-                    monoRow("File", entry.cardPath ?? "\u{2014}")
-                }
-                if entry.cacheKey == nil {
-                    Text("The key and file are recorded from the next time it shows on your box.")
-                        .themeText(.footnote)
-                        .foregroundStyle(theme.inkSoft)
+                    Text(entry.title)
+                        .themeText(.sheetTitle)
+                        .foregroundStyle(theme.ink)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 8)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .themeText(.footnote)
+                            .foregroundStyle(theme.inkSoft)
+                            .lineLimit(2)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(CardPart(on: risesIn, delay: 0.1))
             }
-            .padding(.horizontal, theme.margin)
-            .padding(.top, 12)
-            .padding(.bottom, 32)
+            info
+                .padding(.top, 14)
+                .modifier(CardPart(on: risesIn, delay: 0.14))
+            if entry.cacheKey == nil {
+                Text("The key and path are recorded from the next time it shows on your box.")
+                    .themeText(.footnote)
+                    .foregroundStyle(theme.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                    .modifier(CardPart(on: risesIn, delay: 0.14))
+            }
         }
-        .background(theme.background.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 3)
+                .fill(theme.artSurface)
+                .shadow(color: .black.opacity(0.18), radius: 14, y: 8)
+                .modifier(CardPart(on: risesIn, delay: 0.04))
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        if let zoom {
+            SavedThumb(image: image).matchedGeometryEffect(id: entry.id, in: zoom)
+        } else {
+            SavedThumb(image: image)
+        }
+    }
+
+    /// Finder's Get Info, in the app's mono: label left, value right, a rule between rows.
+    private var info: some View {
+        VStack(spacing: 0) {
+            field("Kind", kindName)
+            rule
+            field("Created", entry.firstShown.map(Self.stamp) ?? "\u{2014}")
+            rule
+            field("Last shown", Self.stamp(entry.lastShown))
+            rule
+            field("Times shown", entry.timesShown.map { $0.formatted() } ?? "\u{2014}")
+            rule
+            field("Last load", lastLoad)
+            rule
+            field("Size", size)
+            rule
+            field("Key", entry.cacheKey ?? "\u{2014}", long: true)
+            rule
+            field("Path", entry.cardPath ?? "\u{2014}", long: true)
+        }
+    }
+
+    private var rule: some View {
+        Rectangle().fill(theme.rule).frame(height: 1)
     }
 
     private var kindLabel: String {
@@ -867,60 +1108,78 @@ struct SavedItemSheet: View {
         }
     }
 
+    private var kindName: String {
+        switch entry.resolvedKind {
+        case .song: return "Song cover"
+        case .photo: return "Photo"
+        case .gif: return "GIF"
+        }
+    }
+
     private var subtitle: String {
         [entry.artist, entry.album ?? ""].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
     }
 
-    /// "From the card · 0.3 s" or "Sent new · 1.8 s · 62 KB".
-    private var lastTime: String {
+    /// "From card · 0.3 s" or "Sent new · 1.8 s".
+    private var lastLoad: String {
         guard let fromCard = entry.lastFromCard else { return "\u{2014}" }
-        var parts = [fromCard ? "From the card" : "Sent new"]
+        var parts = [fromCard ? "From card" : "Sent new"]
         if let ms = entry.lastMs { parts.append(String(format: "%.1f s", Double(ms) / 1000)) }
-        if !fromCard, let bytes = entry.lastBytes, bytes > 0 { parts.append("\(max(1, bytes / 1024)) KB") }
         return parts.joined(separator: " \u{00B7} ")
     }
 
-    /// "Today 14:32", "Yesterday 09:05", "3 Dec 2026, 18:20".
-    static func when(_ date: Date) -> String {
-        let cal = Calendar.current
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if cal.isDateInToday(date) { return "Today \(time)" }
-        if cal.isDateInYesterday(date) { return "Yesterday \(time)" }
-        return date.formatted(date: .abbreviated, time: .shortened)
+    /// Bytes over the air the last time it was sent new.
+    private var size: String {
+        guard let bytes = entry.lastBytes, bytes > 0 else { return "\u{2014}" }
+        return "\(max(1, bytes / 1024)) KB"
     }
 
-    private func row(_ label: String, _ value: String) -> some View {
+    private static let stampFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "M/d/yy h:mma"
+        f.amSymbol = "am"
+        f.pmSymbol = "pm"
+        return f
+    }()
+
+    /// "12/6/27 11:32pm": a plain date and time, like a file's.
+    static func stamp(_ date: Date) -> String { stampFormat.string(from: date) }
+
+    private func field(_ label: String, _ value: String, long: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label)
-                .themeText(.rowValue)
+            Text(label.uppercased())
+                .themeText(.eyebrow)
                 .foregroundStyle(theme.inkSoft)
-            Spacer(minLength: 8)
-            Text(value)
-                .themeText(.rowValue)
-                .foregroundStyle(theme.ink)
-                .multilineTextAlignment(.trailing)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .accessibilityElement(children: .combine)
-    }
-
-    /// Long hex and paths: label above, the value in mono on its own line, selectable to copy.
-    private func monoRow(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .themeText(.rowValue)
-                .foregroundStyle(theme.inkSoft)
+                .frame(width: 88, alignment: .leading)
             Text(value)
                 .themeText(.mono)
                 .foregroundStyle(theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+                .multilineTextAlignment(.leading)
+                .lineLimit(long ? 3 : 1)
+                .minimumScaleFactor(long ? 0.8 : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 2)
+        .padding(.vertical, 7)
+    }
+}
+
+/// The card's words and panel come in just after the picture starts to grow, rising a little.
+private struct CardPart: ViewModifier {
+    let on: Bool
+    let delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(!on || shown ? 1 : 0)
+            .offset(y: !on || shown || reduceMotion ? 0 : 10)
+            .onAppear {
+                guard on else { return }
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.28).delay(delay)) { shown = true }
+            }
     }
 }
 
