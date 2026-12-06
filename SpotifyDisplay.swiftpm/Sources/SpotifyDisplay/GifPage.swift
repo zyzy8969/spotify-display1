@@ -379,8 +379,21 @@ struct GifPageContent: View {
         videoTask = Task {
             // A cancelled pick must not stop the spinner of the pick that replaced it.
             defer { if !Task.isCancelled { loadingVideo = false } }
-            guard let movie = try? await item.loadTransferable(type: PickedMovie.self) else {
-                if !Task.isCancelled { videoError = "Could not read that video." }
+            var movie: PickedMovie?
+            var reason: String?
+            do {
+                movie = try await item.loadTransferable(type: PickedMovie.self)
+            } catch {
+                reason = error.localizedDescription
+            }
+            // No file: try the bytes (some videos only come that way).
+            if movie == nil, !Task.isCancelled, let data = try? await item.loadTransferable(type: Data.self) {
+                movie = PickedMovie.fromData(data)
+            }
+            guard let movie else {
+                if !Task.isCancelled {
+                    videoError = "Could not read that video." + (reason.map { " (\($0))" } ?? "")
+                }
                 return
             }
             if Task.isCancelled {

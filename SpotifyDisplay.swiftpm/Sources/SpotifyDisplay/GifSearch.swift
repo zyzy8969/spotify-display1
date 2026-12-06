@@ -241,16 +241,41 @@ struct PickedMovie: Transferable {
     let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
+        // The exact types first, then any movie (owner, 2026-12-06: "it keeps saying could not read that video").
+        FileRepresentation(contentType: .quickTimeMovie) { movie in
+            SentTransferredFile(movie.url)
+        } importing: { received in
+            try copy(received.file, ext: "mov")
+        }
+        FileRepresentation(contentType: .mpeg4Movie) { movie in
+            SentTransferredFile(movie.url)
+        } importing: { received in
+            try copy(received.file, ext: "mp4")
+        }
         FileRepresentation(contentType: .movie) { movie in
             SentTransferredFile(movie.url)
         } importing: { received in
-            let ext = received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
-            let copy = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension(ext)
-            try FileManager.default.copyItem(at: received.file, to: copy)
-            return PickedMovie(url: copy)
+            try copy(received.file, ext: "mov")
         }
+    }
+
+    /// Copies the picker's file (it is deleted after this returns). AVFoundation goes by the file's extension, so a
+    /// missing or odd one is replaced by the type's own.
+    static func copy(_ file: URL, ext fallback: String) throws -> PickedMovie {
+        let known = ["mov", "mp4", "m4v", "3gp"]
+        let own = file.pathExtension.lowercased()
+        let copy = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(known.contains(own) ? own : fallback)
+        try FileManager.default.copyItem(at: file, to: copy)
+        return PickedMovie(url: copy)
+    }
+
+    /// Last resort when no file came: the video's bytes, written to a .mov.
+    static func fromData(_ data: Data) -> PickedMovie? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("mov")
+        return (try? data.write(to: url)) != nil ? PickedMovie(url: url) : nil
     }
 }
 

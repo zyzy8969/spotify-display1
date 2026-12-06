@@ -129,6 +129,10 @@ struct NowPlayingScreen: View {
     @AppStorage(NerdMode.enabledKey) private var nerdEnabled = false
     /// Nerd mode as laid out right now. Follows `nerdOn` through `applyMode`.
     @State private var layoutNerd = NerdMode.isOn
+    /// Live's log and lists start building once the switch into Live has finished moving, not on its first frame
+    /// (owner, 2026-12-06: going into Live, from Now or Settings, was choppy; coming out was smooth because
+    /// nothing new is built then). Off at once when Live closes.
+    @State private var liveReady = NerdMode.isOn
     /// Reduce Motion crossfade: the player dips to the background and comes back.
     @State private var playerOpacity: Double = 1
     @State private var modeGen = 0
@@ -274,7 +278,11 @@ struct NowPlayingScreen: View {
                         SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
                             .environment(\.tabPage, { setSettings(false) })
                             .environment(\.coverFlight, CoverFlight(namespace: coverNS, atCard: coverAtCard, flying: coverFlying,
-                                                                   front: swapFront ?? shownImage, back: backImage,
+                                                                   // The card keeps the old picture until the box starts
+                                                                   // drawing the new one (owner, 2026-12-06: it showed the
+                                                                   // new one, flipped, then showed it again).
+                                                                   front: (swapBack != nil ? swapFront : nil) ?? shownImage,
+                                                                   back: backImage,
                                                                    onFlip: { coverTapped() }, turns: flipTurns,
                                                                    glow: ledGlow.color, glowRainbow: ledGlow.rainbow))
                             .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 24)))
@@ -355,6 +363,12 @@ struct NowPlayingScreen: View {
         }
         .onChange(of: nerdOn) { _ in
             applyMode(compactOn)
+        }
+        .onChange(of: layoutNerd) { on in
+            if !on { liveReady = false; return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.45)) {
+                if layoutNerd { withAnimation(.easeOut(duration: 0.2)) { liveReady = true } }
+            }
         }
         .onChange(of: bleManager.currentAlbumArt) { newData in
             // During a fresh send this is the picture being sent: hold it until the board confirms.
@@ -984,7 +998,7 @@ struct NowPlayingScreen: View {
     /// Nerd mode under the progress line: the live details (first, right under the song and its
     /// controls) + cache history + session log.
     private func nerdLowerBlock(size: CGSize, scrolls: Bool) -> some View {
-        NerdLogView(bleManager: bleManager, spotifyManager: spotifyManager, active: layoutNerd && !settingsOpen)
+        NerdLogView(bleManager: bleManager, spotifyManager: spotifyManager, active: layoutNerd && liveReady && !settingsOpen)
             .environment(\.themeTextScale, ArtMetrics.compactTextScale)
         .frame(height: scrolls ? max(300, size.height * 0.6) : nil)
         .frame(maxHeight: scrolls ? nil : CGFloat.infinity, alignment: .top)

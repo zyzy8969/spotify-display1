@@ -4,6 +4,17 @@ Last updated: 2026-12-06
 
 ## What was committed
 
+- **2026-12-06 (owner's list), `feat/redesign`, app only:** song name band picked: bottom, words right-aligned,
+  title 24 px (smaller only for long titles, min 15), artist 0.72x, band as tall as the lines need up to 120 rows
+  (Figma 11, "PICKED"). Settings' box card keeps the old picture until the box starts drawing the new one (it
+  showed the new one, flipped, then showed it again). GIF from a video: the picker asks for QuickTime / MPEG-4 /
+  any movie, fixes odd file extensions, falls back to the raw bytes, and shows the reason if it still fails. Live:
+  the log and lists start building 0.45 s after the switch into Live (the first frames were choppy from Now and
+  from Settings). Text page: drag the words on the preview to move them (kept on the square, saved with the
+  message, "Centre" resets). Device checks: band on long / short titles; Settings flip shows old -> transition ->
+  new once; make a GIF from a few videos (camera, screen recording, downloaded); Now -> Live and Settings -> Live
+  smooth; move text, show it, reopen it from Recent.
+
 - **2026-12-06 (song name), `feat/redesign`, BLE 1.36 (owner-approved):** the song's title and artist over the
   cover on the box and on the app's cover. The app lays the words out (`SongText.swift`) and sends a 1-bit band mask
   (cache characteristic, magic 0xCAC4E1F2, tagged with the cover's key); the board paints it on the panel only

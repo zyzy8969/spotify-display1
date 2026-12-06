@@ -17,6 +17,12 @@ struct TextMessageEntry: Codable, Identifiable, Equatable {
     var ink: UInt32? = nil
     /// Letter size in panel pixels; nil = the biggest that fits.
     var size: Double? = nil
+    /// Where the words sit, moved from the centre by this many panel pixels (owner, 2026-12-06: "you should be
+    /// able to move the words"). nil = centred; optional so older saved messages still load.
+    var dx: Double? = nil
+    var dy: Double? = nil
+
+    var offset: CGSize { CGSize(width: dx ?? 0, height: dy ?? 0) }
 
     var face: TextFace { font ?? .app }
 }
@@ -91,9 +97,12 @@ final class TextMessageStore: ObservableObject {
     }
 
     /// Newest first; the same message again moves to the top instead of being listed twice.
-    func add(text: String, paper: UInt32, face: TextFace, ink: UInt32?, size: Double?) {
-        entries.removeAll { $0.text == text && $0.paper == paper && $0.face == face && $0.ink == ink && $0.size == size }
-        entries.insert(TextMessageEntry(text: text, paper: paper, font: face, ink: ink, size: size), at: 0)
+    func add(text: String, paper: UInt32, face: TextFace, ink: UInt32?, size: Double?, offset: CGSize = .zero) {
+        let dx: Double? = offset.width == 0 ? nil : Double(offset.width)
+        let dy: Double? = offset.height == 0 ? nil : Double(offset.height)
+        entries.removeAll { $0.text == text && $0.paper == paper && $0.face == face && $0.ink == ink && $0.size == size
+            && $0.dx == dx && $0.dy == dy }
+        entries.insert(TextMessageEntry(text: text, paper: paper, font: face, ink: ink, size: size, dx: dx, dy: dy), at: 0)
         if entries.count > Self.maxKept { entries.removeLast(entries.count - Self.maxKept) }
         save()
     }
@@ -187,8 +196,31 @@ enum TextRenderer {
         return min(max(minPoint, size), fit)
     }
 
+    /// Where the words' block goes: centred, moved by `offset` (panel pixels), kept wholly on the square.
+    static func placement(height: CGFloat, width: CGFloat, offset: CGSize) -> CGPoint {
+        let left = min(max(0, (side - width) / 2 + offset.width), max(0, side - width))
+        let top = min(max(0, (side - height) / 2 + offset.height), max(0, side - height))
+        return CGPoint(x: left, y: top)
+    }
+
+    /// The offset as it can actually be drawn (the words stay on the square).
+    static func clampedOffset(_ text: String, face: TextFace, size: CGFloat?, offset: CGSize) -> CGSize {
+        let words = trimmed(text)
+        guard !words.isEmpty else { return .zero }
+        let r = blockSize(words, face: face, size: size)
+        let p = placement(height: r.height, width: r.width, offset: offset)
+        return CGSize(width: p.x - (side - r.width) / 2, height: p.y - (side - r.height) / 2)
+    }
+
+    private static func blockSize(_ words: String, face: TextFace, size: CGFloat?) -> CGSize {
+        let s = attributed(words, size: pointSize(words, face: face, size: size), ink: 0, face: face)
+        let r = s.boundingRect(with: CGSize(width: side - inset * 2, height: .greatestFiniteMagnitude),
+                               options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+        return CGSize(width: min(side - inset * 2, ceil(r.width)), height: r.height)
+    }
+
     static func image(_ text: String, paper: UInt32, ink: UInt32? = nil, face: TextFace = .app,
-                      size: CGFloat? = nil, scale: CGFloat = 1) -> UIImage {
+                      size: CGFloat? = nil, offset: CGSize = .zero, scale: CGFloat = 1) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -202,17 +234,22 @@ enum TextRenderer {
             let box = side - inset * 2
             let r = s.boundingRect(with: CGSize(width: box, height: .greatestFiniteMagnitude),
                                    options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-            s.draw(with: CGRect(x: inset, y: (side - r.height) / 2, width: box, height: r.height),
+            // Centred lines in a box as wide as the widest line, placed where the person moved it.
+            let w = min(box, ceil(r.width))
+            let at = placement(height: r.height, width: w, offset: offset)
+            s.draw(with: CGRect(x: at.x, y: at.y, width: w, height: r.height),
                    options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         }
     }
 
-    static func boxJPEG(_ text: String, paper: UInt32, ink: UInt32?, face: TextFace, size: CGFloat?) -> Data? {
-        image(text, paper: paper, ink: ink, face: face, size: size).jpegData(compressionQuality: 0.95)
+    static func boxJPEG(_ text: String, paper: UInt32, ink: UInt32?, face: TextFace, size: CGFloat?,
+                        offset: CGSize = .zero) -> Data? {
+        image(text, paper: paper, ink: ink, face: face, size: size, offset: offset).jpegData(compressionQuality: 0.95)
     }
 
     static func boxJPEG(_ entry: TextMessageEntry) -> Data? {
-        boxJPEG(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face, size: entry.size.map { CGFloat($0) })
+        boxJPEG(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face, size: entry.size.map { CGFloat($0) },
+                offset: entry.offset)
     }
 }
 
@@ -231,6 +268,9 @@ struct TextPageContent: View {
     @State private var ink: UInt32?
     /// Letter size on the box (panel pixels); nil = Auto, the biggest that fits.
     @State private var size: Double?
+    /// Words moved from the centre (panel pixels), by dragging them on the preview.
+    @State private var offset: CGSize = .zero
+    @State private var dragFrom: CGSize?
     @FocusState private var editing: Bool
 
     private var words: String { TextRenderer.trimmed(text) }
@@ -288,18 +328,57 @@ struct TextPageContent: View {
                 }
             }
 
-            // The exact picture the box gets, shown larger.
+            // The exact picture the box gets, shown larger. Drag the words to move them.
             Image(uiImage: TextRenderer.image(text, paper: paper, ink: ink, face: face,
-                                              size: size.map { CGFloat($0) }, scale: 3))
+                                              size: size.map { CGFloat($0) }, offset: offset, scale: 3))
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: 240)
+                .frame(maxWidth: 240 * ui)
                 .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
+                .overlay {
+                    GeometryReader { g in
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .gesture(
+                                DragGesture(minimumDistance: 2)
+                                    .onChanged { v in
+                                        editing = false
+                                        let from = dragFrom ?? offset
+                                        if dragFrom == nil { dragFrom = offset }
+                                        let k = TextRenderer.side / max(1, g.size.width)
+                                        offset = TextRenderer.clampedOffset(
+                                            words, face: face, size: size.map { CGFloat($0) },
+                                            offset: CGSize(width: from.width + v.translation.width * k,
+                                                           height: from.height + v.translation.height * k))
+                                    }
+                                    .onEnded { _ in dragFrom = nil }
+                            )
+                            .onTapGesture { editing = false }
+                    }
+                }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 18)
                 .accessibilityLabel(words.isEmpty ? "Empty preview" : "Preview: \(words)")
-                .onTapGesture { editing = false }
+                .accessibilityAction(named: "Centre the words") { offset = .zero }
+            HStack {
+                Text(offset == .zero ? "Drag the words to move them" : "Moved")
+                    .themeText(.eyebrow)
+                    .foregroundStyle(theme.inkFaint)
+                Spacer(minLength: 8)
+                if offset != .zero {
+                    Button { withAnimation(.easeOut(duration: 0.2)) { offset = .zero } } label: {
+                        Text("Centre")
+                            .themeText(.rowValue)
+                            .foregroundStyle(theme.ink)
+                            .frame(minWidth: 44 * ui, minHeight: 32 * ui, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Puts the words back in the middle")
+                }
+            }
+            .padding(.top, 6)
 
             BoxSection(label: "Size") {
                 HStack(spacing: 12) {
@@ -357,9 +436,9 @@ struct TextPageContent: View {
             Button {
                 guard !words.isEmpty,
                       let jpeg = TextRenderer.boxJPEG(words, paper: paper, ink: ink, face: face,
-                                                      size: size.map { CGFloat($0) }) else { return }
+                                                      size: size.map { CGFloat($0) }, offset: offset) else { return }
                 editing = false
-                store.add(text: words, paper: paper, face: face, ink: ink, size: size)
+                store.add(text: words, paper: paper, face: face, ink: ink, size: size, offset: offset)
                 onShow(jpeg)
             } label: {
                 Text("Show on box")
@@ -435,13 +514,14 @@ struct TextPageContent: View {
     private func recentRow(_ entry: TextMessageEntry) -> some View {
         Button {
             if let jpeg = TextRenderer.boxJPEG(entry) {
-                store.add(text: entry.text, paper: entry.paper, face: entry.face, ink: entry.ink, size: entry.size)
+                store.add(text: entry.text, paper: entry.paper, face: entry.face, ink: entry.ink, size: entry.size,
+                          offset: entry.offset)
                 onShow(jpeg)
             }
         } label: {
             HStack(spacing: 12) {
                 Image(uiImage: TextRenderer.image(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face,
-                                          size: entry.size.map { CGFloat($0) }, scale: 0.25))
+                                          size: entry.size.map { CGFloat($0) }, offset: entry.offset, scale: 0.25))
                     .resizable()
                     .frame(width: 40 * ui, height: 40 * ui)
                     .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
@@ -463,7 +543,10 @@ struct TextPageContent: View {
         .buttonStyle(ThemedPressStyle())
         .accessibilityLabel("Show again: \(entry.text)")
         .contextMenu {
-            Button { text = entry.text; paper = entry.paper; face = entry.face; ink = entry.ink; size = entry.size } label: {
+            Button {
+                text = entry.text; paper = entry.paper; face = entry.face; ink = entry.ink; size = entry.size
+                offset = entry.offset
+            } label: {
                 Label("Edit", systemImage: "pencil")
             }
             Button(role: .destructive) { store.remove(entry) } label: { Label("Delete", systemImage: "trash") }

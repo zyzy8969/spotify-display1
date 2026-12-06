@@ -3,7 +3,8 @@ import UIKit
 
 /// The song's title and artist over the cover, on the box and on the app's cover (BLE_PROTOCOL 1.36, owner
 /// 2026-12-06). The app lays the words out here and sends the board a 1-bit mask; the board only paints it.
-/// Words are as big as they can be while the band stays under `maxRows`, and lines break between words only.
+/// Owner's pick (2026-12-06, Figma section 11): a band along the bottom, the words right-aligned, as tall as it
+/// needs to show the whole title and artist legibly (up to half the cover). Lines break between words only.
 enum SongTextLook: String, CaseIterable {
     /// A plain band in the board's theme: black with white words (night), white with black words (day).
     case band
@@ -28,30 +29,35 @@ struct SongTextLayout: Equatable {
 
 enum SongTextRenderer {
     static let width = 240
-    /// At most 40 % of the cover.
-    static let maxRows = 96
+    /// At most half the cover (the board's limit is 120 rows).
+    static let maxRows = 120
+    /// Never smaller than this, so it stays legible on the 1.3" screen.
+    static let minSize: CGFloat = 15
+    /// The title's size when it fits; smaller only for long titles.
+    static let maxSize: CGFloat = 24
     private static let pad: CGFloat = 10
 
     static func make(title: String, artist: String) -> SongTextLayout? {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty || !artist.isEmpty else { return nil }
-        for size in stride(from: 34.0, through: 12.0, by: -1.0) {
+        // A comfortable reading size, not the biggest possible: the band grows with the lines, never the letters.
+        for size in stride(from: Double(maxSize), through: Double(minSize), by: -1.0) {
             if let l = attempt(title: title, artist: artist, size: CGFloat(size), strict: true) { return l }
         }
         // Still too long at the smallest size: drop whole words from the end of the title.
         var words = title.split(separator: " ").map(String.init)
         while words.count > 1 {
             words.removeLast()
-            if let l = attempt(title: words.joined(separator: " ") + "\u{2026}", artist: artist, size: 12, strict: true) {
+            if let l = attempt(title: words.joined(separator: " ") + "\u{2026}", artist: artist, size: minSize, strict: true) {
                 return l
             }
         }
-        return attempt(title: title, artist: "", size: 12, strict: false)
+        return attempt(title: title, artist: artist, size: minSize, strict: false)
     }
 
     private static func fonts(_ size: CGFloat) -> (UIFont, UIFont) {
-        (UIFont.systemFont(ofSize: size, weight: .bold), UIFont.systemFont(ofSize: max(11, (size * 0.7).rounded()), weight: .semibold))
+        (UIFont.systemFont(ofSize: size, weight: .bold), UIFont.systemFont(ofSize: max(13, (size * 0.72).rounded()), weight: .semibold))
     }
 
     private static func attempt(title: String, artist: String, size: CGFloat, strict: Bool) -> SongTextLayout? {
@@ -59,6 +65,7 @@ enum SongTextRenderer {
         let (tf, af) = fonts(size)
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byWordWrapping
+        para.alignment = .right
         let tAttr: [NSAttributedString.Key: Any] = [.font: tf, .foregroundColor: UIColor.white, .paragraphStyle: para]
         let aAttr: [NSAttributedString.Key: Any] = [.font: af, .foregroundColor: UIColor.white, .paragraphStyle: para]
         // Whole words only: every word must fit on a line by itself.
