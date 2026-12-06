@@ -370,8 +370,39 @@ static bool shownSongKeyValid = false;
 static bool songTextShown = false;
 static uint8_t songTextShownRows = 0, songTextShownPos = 0;
 static uint16_t* songTextPx = nullptr;  // PSRAM, 240 x SONG_TEXT_MAX_ROWS
+// BLE_PROTOCOL 1.37 (owner approved 2026-12-06): a richer words overlay. Magic 0xCAC4E1F3, 24-byte header
+// (tag, offset, total, rows, place, dim, flags HOLD/FADE, fadeMs, bg RGB, fg RGB) then up to 480 mask bytes.
+// The callback only copies; loop() composes (word pixel ? fg : dimmed art) and fades it on the panel only,
+// never into imageBuffer or the SD copy. HOLD keeps one message in a PSRAM slot until its cover is drawn.
+#define ST2_MAGIC 0xCAC4E1F3u
+#define ST2_HEADER 24
+#define ST2_MAX_BYTES 7200
+struct St2Hdr {
+  uint8_t tag[4];
+  uint16_t total;
+  uint8_t rows, place, dim, flags;
+  uint16_t fadeMs;
+  uint8_t bg[3], fg[3];
+};
+static St2Hdr st2RxHdr;
+static bool st2RxBad = false;
+static uint8_t* st2RxMask = nullptr;    // PSRAM, ST2_MAX_BYTES: pieces land here (callback)
+static uint8_t* st2HeldMask = nullptr;  // PSRAM, ST2_MAX_BYTES: the one HOLD slot
+static St2Hdr st2HeldHdr;
+static bool st2HeldValid = false;
+static uint16_t* st2Buf[2] = {nullptr, nullptr};  // PSRAM 240x240: composed words layer (current / next)
+static uint16_t* st2Frame = nullptr;              // PSRAM 240x240: fade frame
+static int st2Cur = 0;
+static bool st2Ready = false;
+volatile bool st2Pending = false;
+static bool st2CoverDrawn = false;  // set when a song cover was just drawn (loop only): check the held slot
+static bool st2Shown = false;
+static int st2ShownY0 = 0, st2ShownRows = 0;
+static uint16_t st2ShownFadeMs = 0;
+static bool st2ShownFade = false;
+static void st2Remove(bool fade);
 // Anything else is about to go on the panel: the band (and the key) no longer describe it.
-static inline void songTextForget() { shownSongKeyValid = false; songTextShown = false; }
+static inline void songTextForget() { shownSongKeyValid = false; songTextShown = false; st2Shown = false; }
 volatile uint8_t screenThemeRequested = 0;
 volatile bool screenThemePending = false;
 volatile uint32_t clockUnix = 0;
@@ -612,6 +643,38 @@ class CacheCheckCallbacks: public NimBLECharacteristicCallbacks {
             const size_t n = value.length() - 5;
             for (int i = 0; i < TRANSITION_SPEEDS_COUNT; i++)
                 transitionSpeedPct[i] = (size_t)i < n ? (uint8_t)value[5 + i] : 0;
+            return;
+        }
+
+        // Words overlay piece (1.37): only copies bytes and sets a flag, so it is safe on this task.
+        if (value.length() >= ST2_HEADER && decodeLE32(value) == ST2_MAGIC) {
+            if (!st2Ready) return;
+            const uint8_t* v = (const uint8_t*)value.data();
+            const uint16_t offset = v[8] | (v[9] << 8);
+            const uint16_t total = v[10] | (v[11] << 8);
+            const size_t n = value.length() - ST2_HEADER;
+            if (offset == 0) {
+                const uint8_t rows = v[12], place = v[13];
+                bool ok = total <= ST2_MAX_BYTES;
+                if (total) ok = ok && rows >= 1 && rows <= 240 && total == rows * 30 && place <= 3 &&
+                                (place != 3 || rows == 240);
+                st2RxBad = !ok;
+                if (ok) {
+                    memcpy(st2RxHdr.tag, v + 4, 4);
+                    st2RxHdr.total = total;
+                    st2RxHdr.rows = rows;
+                    st2RxHdr.place = place;
+                    st2RxHdr.dim = v[14] > 100 ? 100 : v[14];
+                    st2RxHdr.flags = v[15];
+                    st2RxHdr.fadeMs = v[16] | (v[17] << 8);
+                    memcpy(st2RxHdr.bg, v + 18, 3);
+                    memcpy(st2RxHdr.fg, v + 21, 3);
+                }
+            }
+            if (st2RxBad) return;
+            if ((size_t)offset + n > ST2_MAX_BYTES) return;
+            if (n) memcpy(st2RxMask + offset, v + ST2_HEADER, n);
+            if ((size_t)offset + n >= st2RxHdr.total) st2Pending = true;
             return;
         }
 
@@ -2376,6 +2439,17 @@ void setup() {
   rxBuffer = psramFound() ? (uint16_t*)ps_malloc(IMAGE_SIZE) : (uint16_t*)malloc(IMAGE_SIZE);
   // 1.36: the title / artist band (57 KB); without it the board never says CAPS:songtext.
   songTextPx = psramFound() ? (uint16_t*)ps_malloc(DISPLAY_WIDTH * SONG_TEXT_MAX_ROWS * 2) : nullptr;
+  // 1.37: words overlay buffers (2 x 7200 mask bytes, 2 composed layers + 1 fade frame of 115,200 B each);
+  // without all of them the board never says CAPS:songtext2.
+  if (psramFound()) {
+    st2RxMask = (uint8_t*)ps_malloc(ST2_MAX_BYTES);
+    st2HeldMask = (uint8_t*)ps_malloc(ST2_MAX_BYTES);
+    st2Buf[0] = (uint16_t*)ps_malloc(IMAGE_SIZE);
+    st2Buf[1] = (uint16_t*)ps_malloc(IMAGE_SIZE);
+    st2Frame = (uint16_t*)ps_malloc(IMAGE_SIZE);
+    st2Ready = st2RxMask && st2HeldMask && st2Buf[0] && st2Buf[1] && st2Frame;
+    Serial.printf("Song text 1.37 buffers: %s\n", st2Ready ? "ok" : "not allocated");
+  }
   // Frame-composed transitions only; without them those transitions fall back to Wipe Up.
   if (psramFound()) {
     prevBuffer = (uint16_t*)ps_malloc(IMAGE_SIZE);
@@ -3629,6 +3703,7 @@ static inline bool songTextBit(int r, int x, int rows) {
 // Styles: 0 = black band, white words (night); 1 = white band, black words (day); 2 = no band: white words with
 // a 2 px black edge straight on the art, which is dimmed a little under them. Position 0 = bottom, 1 = top.
 static void songTextApply() {
+  if (st2Shown) st2Remove(false);  // 1.37 words are up: a 1.36 message replaces them
   const uint8_t rows = songTextRxRows;
   const bool hide = songTextRxTotal == 0 || rows == 0;
   if (hide) { songTextRestore(); Serial.println("Song text: off"); return; }
@@ -3669,6 +3744,128 @@ static void songTextApply() {
   songTextShownRows = rows;
   songTextShownPos = pos;
   Serial.printf("Song text: %u rows, style %u, %s\n", rows, style, pos == 1 ? "top" : "bottom");
+}
+
+// ---- BLE_PROTOCOL 1.37 words overlay (panel only; imageBuffer and the SD copy never change) ----
+static inline uint16_t st2Lerp(uint16_t a, uint16_t b, int w) {  // w 0..256: a -> b, RGB565 channels
+  const int ar = a >> 11, ag = (a >> 5) & 63, ab = a & 31;
+  const int br = b >> 11, bgc = (b >> 5) & 63, bb = b & 31;
+  const int r = ar + (((br - ar) * w) >> 8);
+  const int g = ag + (((bgc - ag) * w) >> 8);
+  const int bl = ab + (((bb - ab) * w) >> 8);
+  return (uint16_t)((r << 11) | (g << 5) | bl);
+}
+static inline uint16_t st2Rgb(const uint8_t* c) { return (uint16_t)(((c[0] >> 3) << 11) | ((c[1] >> 2) << 5) | (c[2] >> 3)); }
+
+struct St2Layer { const uint16_t* base; int y0, rows; };
+static inline const uint16_t* st2Row(const St2Layer& L, int y) {
+  return (L.base && y >= L.y0 && y < L.y0 + L.rows) ? L.base + (y - L.y0) * DISPLAY_WIDTH
+                                                      : imageBuffer + y * DISPLAY_WIDTH;
+}
+static inline int st2PlaceY0(uint8_t place, int rows) {
+  return place == 0 ? DISPLAY_HEIGHT - rows : place == 2 ? (DISPLAY_HEIGHT - rows) / 2 : 0;
+}
+
+// Composed layer: word pixel ? fg : art pulled dim% toward bg.
+static void st2Build(const St2Hdr& h, const uint8_t* mask, uint16_t* out, int y0) {
+  const uint16_t bg = st2Rgb(h.bg), fg = st2Rgb(h.fg);
+  const int w = h.dim * 256 / 100;
+  for (int r = 0; r < h.rows; r++) {
+    const uint16_t* art = imageBuffer + (y0 + r) * DISPLAY_WIDTH;
+    const uint8_t* m = mask + r * SONG_TEXT_ROW_BYTES;
+    uint16_t* o = out + r * DISPLAY_WIDTH;
+    for (int x = 0; x < DISPLAY_WIDTH; x++) o[x] = (m[x >> 3] & (0x80 >> (x & 7))) ? fg : st2Lerp(art[x], bg, w);
+  }
+}
+
+// Draws from -> to over the rows either layer covers, in up to 10 frames within fadeMs (or at once).
+static void st2Morph(const St2Layer& from, const St2Layer& to, uint16_t fadeMs, bool fade) {
+  int ya = DISPLAY_HEIGHT, yb = 0;
+  if (from.base && from.rows) { ya = min(ya, from.y0); yb = max(yb, from.y0 + from.rows); }
+  if (to.base && to.rows) { ya = min(ya, to.y0); yb = max(yb, to.y0 + to.rows); }
+  if (yb <= ya) return;
+  const int rows = yb - ya;
+  const bool anim = fade && fadeMs > 0;
+  const uint32_t t0 = millis();
+  int frames = 0;
+  for (;;) {
+    int t = 256;
+    if (anim) {
+      const uint32_t el = millis() - t0;
+      if (el < fadeMs && frames < 9) t = (int)(el * 256 / fadeMs);
+    }
+    for (int r = 0; r < rows; r++) {
+      const uint16_t* a = st2Row(from, ya + r);
+      const uint16_t* b = st2Row(to, ya + r);
+      uint16_t* o = st2Frame + r * DISPLAY_WIDTH;
+      if (t >= 256) memcpy(o, b, DISPLAY_WIDTH * 2);
+      else for (int x = 0; x < DISPLAY_WIDTH; x++) o[x] = a[x] == b[x] ? a[x] : st2Lerp(a[x], b[x], t);
+    }
+    gfx->drawPixel(0, ya, st2Frame[0]);  // panel-window resync, see runTransition
+    gfx->draw16bitRGBBitmap(0, ya, st2Frame, DISPLAY_WIDTH, rows);
+    frames++;
+    if (t >= 256) break;
+  }
+}
+
+static void st2Remove(bool fade) {
+  if (!st2Shown) return;
+  st2Shown = false;
+  if (!shownSongKeyValid) return;
+  St2Layer from{st2Buf[st2Cur], st2ShownY0, st2ShownRows};
+  St2Layer to{nullptr, 0, 0};
+  st2Morph(from, to, st2ShownFadeMs, fade && st2ShownFade);
+  Serial.println("Song text 1.37: off");
+}
+
+static void st2Show(const St2Hdr& h, const uint8_t* mask) {
+  if (songTextShown) songTextRestore();  // a 1.36 band is up: take it away first
+  const int rows = h.rows, y0 = st2PlaceY0(h.place, rows);
+  uint16_t* nb = st2Buf[st2Cur ^ 1];
+  st2Build(h, mask, nb, y0);
+  St2Layer from{st2Shown ? st2Buf[st2Cur] : nullptr, st2ShownY0, st2ShownRows};
+  St2Layer to{nb, y0, rows};
+  st2Morph(from, to, h.fadeMs, (h.flags & 2) != 0);
+  st2Cur ^= 1;
+  st2Shown = true;
+  st2ShownY0 = y0;
+  st2ShownRows = rows;
+  st2ShownFadeMs = h.fadeMs;
+  st2ShownFade = (h.flags & 2) != 0;
+  Serial.printf("Song text 1.37: %d rows, place %u, dim %u%s\n", rows, h.place, h.dim, st2ShownFade ? ", fade" : "");
+}
+
+static inline bool st2CoverOn(const uint8_t* tag) {
+  return shownSongKeyValid && memcmp(tag, shownSongKey, 4) == 0;
+}
+
+// A complete 1.37 message arrived (loop only).
+static void st2Apply() {
+  const St2Hdr h = st2RxHdr;
+  if (h.total == 0) {  // take the shown words away, drop the held ones
+    st2HeldValid = false;
+    st2Remove(true);
+    return;
+  }
+  if (st2CoverOn(h.tag)) {
+    st2HeldValid = false;
+    st2Show(h, st2RxMask);
+  } else if (h.flags & 1) {  // HOLD: wait for the cover with this tag
+    st2HeldHdr = h;
+    memcpy(st2HeldMask, st2RxMask, h.total);
+    st2HeldValid = true;
+    Serial.println("Song text 1.37: held for its cover");
+  } else {
+    Serial.println("Song text 1.37: not the cover on screen, ignored");
+  }
+}
+
+// A song cover was just drawn (loop only): show the held words if they are its own, else they are stale.
+static void st2CoverJustDrawn() {
+  if (!st2HeldValid) return;
+  st2HeldValid = false;
+  if (st2CoverOn(st2HeldHdr.tag)) st2Show(st2HeldHdr, st2HeldMask);
+  else Serial.println("Song text 1.37: held words dropped (other cover)");
 }
 
 static void animNotifyLoop(bool start) {
@@ -4086,6 +4283,18 @@ void loop() {
     songTextPending = false;
     songTextApply();
   }
+  // 1.37: a complete words message, then the held slot after a song cover was drawn (message first, so one that
+  // arrived with the cover goes direct and clears the slot).
+  if (!imageTransferComplete && !cacheCheckPending) {
+    if (st2Pending) {
+      st2Pending = false;
+      st2Apply();
+    }
+    if (st2CoverDrawn) {
+      st2CoverDrawn = false;
+      st2CoverJustDrawn();
+    }
+  }
 
   // BLE stats: number of /cache/*.bin files — sent to the phone app only (never drawn on this display)
   if (statsRequestPending) {
@@ -4109,6 +4318,11 @@ void loop() {
     if (songTextPx) {
       pMsgChar->setValue("CAPS:songtext");
       bleNotify(pMsgChar);
+      // BLE_PROTOCOL 1.37: places, dim, colours, HOLD and FADE.
+      if (st2Ready) {
+        pMsgChar->setValue("CAPS:songtext2");
+        bleNotify(pMsgChar);
+      }
     }
     // BLE_PROTOCOL 1.14: the board understands the transition-speeds write and appends the speed
     // to TRANSITION_START.
@@ -4258,6 +4472,8 @@ void loop() {
         drawingNewSong = false;
         memcpy(shownSongKey, currentCacheKey, 16);  // 1.36: the app may put this song's title over it
         shownSongKeyValid = true;
+        st2Shown = false;       // 1.37: the panel was redrawn whole, any words are gone
+        st2CoverDrawn = true;   // and a held message may be waiting for this cover
         unsigned long displayTime = millis() - displayStart;
         // Green and DRAWN the moment the cover is on screen (the app turns its line green on DRAWN).
         ledTakeAlbumColourFromPanel();
@@ -4531,6 +4747,8 @@ void loop() {
     if (!displayOnly) {  // 1.36: a song cover (not a photo) may get its title over it
       memcpy(shownSongKey, transferCacheKey, 16);
       shownSongKeyValid = true;
+      st2Shown = false;
+      st2CoverDrawn = true;
     }
     unsigned long displayTime = millis() - displayStart;
     pendingTransition = 0xFF;  // a later cache hit must not inherit this frame's header byte

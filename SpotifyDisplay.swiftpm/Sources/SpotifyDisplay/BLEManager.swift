@@ -263,9 +263,23 @@ final class BLEManager: NSObject, ObservableObject {
     @Published var songTextOn: Bool = UserDefaults.standard.bool(forKey: "songTextOn") {
         didSet {
             UserDefaults.standard.set(songTextOn, forKey: "songTextOn")
+            briefStartedFor = nil; briefDoneFor = nil  // switching it on shows it again (for 5 s in brief mode)
             refreshSongText()
         }
     }
+    /// Settings (owner, 2026-12-06): show the name only for the first 5 seconds after a song's cover lands, on
+    /// the box and the app. Uses the existing 1.36 messages: the app just takes the band away after 5 s.
+    @Published var songTextBrief: Bool = UserDefaults.standard.bool(forKey: "songTextBrief") {
+        didSet {
+            UserDefaults.standard.set(songTextBrief, forKey: "songTextBrief")
+            briefTask?.cancel(); briefStartedFor = nil; briefDoneFor = nil
+            refreshSongText()
+        }
+    }
+    static let songTextBriefSeconds: UInt64 = 5
+    private var briefTask: Task<Void, Never>?
+    private var briefStartedFor: String?   // the track whose 5 s have begun
+    private var briefDoneFor: String?      // the track whose 5 s are over: stays hidden until the next song
     /// The band now over the song cover (nil = none), for the app's copy.
     @Published private(set) var songTextLayout: SongTextLayout?
     /// Title and artist of each song the app has sent, by track id (the names come from `SpotifyManager`).
@@ -283,31 +297,199 @@ final class BLEManager: NSObject, ObservableObject {
         }
     }
 
-    var songTextLook: SongTextLook {
-        SongTextLook(rawValue: UserDefaults.standard.string(forKey: "songTextLook") ?? "") ?? .band
+    /// Board said `CAPS:songtext2` (BLE_PROTOCOL 1.37): whole-screen words, own colours, dim, fade, and words
+    /// sent ahead with HOLD so they arrive with the cover. Older boards keep the 1.36 band messages.
+    @Published private(set) var boardSupportsSongText2 = false
+    /// The 1.37 look can be used: the board has it, or none is connected yet (the choice is then only previewed
+    /// in the app and nothing is sent). Settings greys the new choices out for a connected older board.
+    var songText2Usable: Bool { boardSupportsSongText2 || !isConnected }
+
+    /// Settings > Song details (owner, 2026-12-06). Kept between launches; every change redraws at once.
+    /// Colours: 'auto' (black band + white words at night, white + black by day) or 'custom'.
+    @Published var songTextCustomColours: Bool = UserDefaults.standard.string(forKey: "songTextColors") == "custom" {
+        didSet { UserDefaults.standard.set(songTextCustomColours ? "custom" : "auto", forKey: "songTextColors"); refreshSongText() }
     }
-    var songTextPlace: SongTextPlace {
-        SongTextPlace(rawValue: UserDefaults.standard.string(forKey: "songTextPlace") ?? "") ?? .bottom
+    @Published var songTextBgHex: UInt32 = UInt32(truncatingIfNeeded: UserDefaults.standard.object(forKey: "songTextBgHex") as? Int ?? 0x000000) {
+        didSet { UserDefaults.standard.set(Int(songTextBgHex), forKey: "songTextBgHex"); refreshSongText() }
+    }
+    @Published var songTextFgHex: UInt32 = UInt32(truncatingIfNeeded: UserDefaults.standard.object(forKey: "songTextFgHex") as? Int ?? 0xFFFFFF) {
+        didSet { UserDefaults.standard.set(Int(songTextFgHex), forKey: "songTextFgHex"); refreshSongText() }
+    }
+    /// 'bottom', 'top' or 'screen' (key `songTextPlace2`; `songTextPlace` was the 1.36 bottom / top choice).
+    @Published var songTextPlace: SongTextPlace = {
+        let d = UserDefaults.standard
+        return SongTextPlace(rawValue: d.string(forKey: "songTextPlace2") ?? d.string(forKey: "songTextPlace") ?? "") ?? .bottom
+    }() {
+        didSet { UserDefaults.standard.set(songTextPlace.rawValue, forKey: "songTextPlace2"); refreshSongText() }
+    }
+    /// Whole screen only: how far the art is pulled toward the background colour, 30...85 percent.
+    @Published var songTextDim: Int = {
+        let v = UserDefaults.standard.object(forKey: "songTextDim") as? Int ?? 55
+        return min(85, max(30, v))
+    }() {
+        didSet { UserDefaults.standard.set(songTextDim, forKey: "songTextDim"); refreshSongText() }
     }
 
-    /// Sends (or takes away) the band for the song cover on the box (BLE_PROTOCOL 1.36): cache characteristic,
+    var songTextLook: SongTextLook {
+        // 1.37 boards always get the plain band / screen look.
+        if songText2Usable { return .band }
+        return SongTextLook(rawValue: UserDefaults.standard.string(forKey: "songTextLook") ?? "") ?? .band
+    }
+
+    /// The place the words really go: the whole screen needs a 1.37 board, else bottom or top.
+    var songTextEffectivePlace: SongTextPlace {
+        songText2Usable ? songTextPlace : (songTextPlace == .top ? .top : .bottom)
+    }
+
+    /// The colours, place and dim the board (and the app's copy) use right now.
+    func songTextStyle(dark: Bool) -> SongTextStyle {
+        let place = songTextEffectivePlace
+        let dim = place == .screen ? songTextDim : 100  // bands are solid
+        if songText2Usable && songTextCustomColours {
+            return SongTextStyle(bg: songTextBgHex & 0xFFFFFF, fg: songTextFgHex & 0xFFFFFF, dim: dim, place: place)
+        }
+        return SongTextStyle.automatic(dark: dark, place: place, dim: dim)
+    }
+
+    private var lastSongTextSig: String?
+
+    /// The cover is confirmed on the box: 1.36 boards took the old band away with the old cover, so it is sent
+    /// again; a 1.37 board already has the words (sent ahead with HOLD), `refreshSongText` skips an identical send.
+    private func songTextCoverConfirmed() {
+        if !boardSupportsSongText2 { lastSongTextKey = nil; lastSongTextSig = nil }
+        refreshSongText()
+    }
+
+    private func songText2Packet(key: Data, offset: Int, total: Int, rows: Int, style: SongTextStyle,
+                                 hold: Bool, mask: Data?) -> Data {
+        // 24-byte header: magic F3 E1 C4 CA, tag, offset, total, rows, place, dim, flags, fadeMs, bg RGB, fg RGB.
+        var packet = Data([0xF3, 0xE1, 0xC4, 0xCA])
+        packet.append(key.prefix(4))
+        packet.append(UInt8(offset & 0xFF)); packet.append(UInt8((offset >> 8) & 0xFF))
+        packet.append(UInt8(total & 0xFF)); packet.append(UInt8((total >> 8) & 0xFF))
+        packet.append(UInt8(max(0, min(240, rows))))
+        let place: UInt8
+        switch style.place {
+        case .bottom: place = 0
+        case .top: place = 1
+        case .screen: place = 3
+        }
+        packet.append(place)
+        packet.append(UInt8(max(0, min(100, style.dim))))
+        packet.append(hold ? 0x03 : 0x02)  // bit0 HOLD, bit1 FADE (always)
+        packet.append(UInt8(350 & 0xFF)); packet.append(UInt8(350 >> 8))
+        packet.append(UInt8((style.bg >> 16) & 0xFF)); packet.append(UInt8((style.bg >> 8) & 0xFF)); packet.append(UInt8(style.bg & 0xFF))
+        packet.append(UInt8((style.fg >> 16) & 0xFF)); packet.append(UInt8((style.fg >> 8) & 0xFF)); packet.append(UInt8(style.fg & 0xFF))
+        if let mask { packet.append(mask) }
+        return packet
+    }
+
+    /// Sends the words (BLE 1.37) for the cover with `key` in pieces of up to 480 mask bytes, in order, with
+    /// response. A cache-characteristic write like the cache check, but it has its own magic and gets no reply,
+    /// so `cacheReplyOwed` / `imageAckOwed` are untouched and the board never takes it for a cache check.
+    private func writeSongText2(_ layout: SongTextLayout, key: Data, style: SongTextStyle, hold: Bool,
+                                peripheral p: CBPeripheral, characteristic c: CBCharacteristic) {
+        let total = layout.mask.count
+        var offset = 0
+        while offset < total {
+            let n = min(480, total - offset)
+            let packet = songText2Packet(key: key, offset: offset, total: total, rows: layout.rows, style: style,
+                                         hold: hold, mask: layout.mask.subdata(in: offset..<(offset + n)))
+            p.writeValue(packet, for: c, type: .withResponse)
+            offset += n
+        }
+    }
+
+    /// Total 0: the board fades the words away (or drops them if it still holds them for a cover not drawn yet).
+    private func writeSongText2Off(key: Data, style: SongTextStyle, peripheral p: CBPeripheral, characteristic c: CBCharacteristic) {
+        let packet = songText2Packet(key: key, offset: 0, total: 0, rows: 1, style: style, hold: false, mask: nil)
+        p.writeValue(packet, for: c, type: .withResponse)
+    }
+
+    private func songTextSignature(key: Data, layout: SongTextLayout, style: SongTextStyle) -> String {
+        let tag = key.prefix(4).map { String(format: "%02x", $0) }.joined()
+        return "\(tag)|\(style.place.rawValue)|\(style.dim)|\(style.bg)|\(style.fg)|\(layout.rows)|\(layout.mask.hashValue)"
+    }
+
+    /// BLE 1.37 pre-send: as soon as the cover's cache key is known (before the cache check or the image goes
+    /// out) the words go ahead with HOLD, so the board shows them as that cover is drawn: they arrive with the
+    /// cover, not after it. Called from `processTrack` after any owed reply is in (the write is not a cache
+    /// check and gets no reply). Never for photos or GIFs (`photoHold`).
+    func preSendSongText(trackId: String, cacheKey: Data) {
+        guard boardSupportsSongText2, songTextOn, !photoHold, isConnected, cacheKey.count >= 4,
+              let names = songNames[trackId], let p = peripheral, let c = cacheChar else { return }
+        if songTextBrief && briefDoneFor == trackId { return }
+        let dark = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
+        let style = songTextStyle(dark: dark)
+        guard let layout = SongTextRenderer.make(title: names.title, artist: names.artist, screen: style.place == .screen) else { return }
+        // Always sent (no dedupe): the board may have dropped the words when it redrew this same cover.
+        writeSongText2(layout, key: cacheKey, style: style, hold: true, peripheral: p, characteristic: c)
+        lastSongTextKey = cacheKey
+        lastSongTextSig = songTextSignature(key: cacheKey, layout: layout, style: style)
+        log("tx      song text ahead (hold), \(layout.rows) rows", kind: .tx)
+    }
+
+    /// Sends (or takes away) the words for the song cover on the box. 1.36 boards: cache characteristic,
     /// magic 0xCAC4E1F2 LE, the cover's key's first 4 bytes, u16 offset, u16 total, style, position, rows, 0,
-    /// then up to 480 mask bytes. The board ignores it unless that cover is on its screen. No reply.
+    /// then up to 480 mask bytes; the board ignores it unless that cover is on its screen. 1.37 boards
+    /// (`boardSupportsSongText2`): magic 0xCAC4E1F3, see `songText2Packet`. No reply either way.
     func refreshSongText() {
         let names = lastConfirmedTrackId.flatMap { songNames[$0] } ?? playingTrackId.flatMap { songNames[$0] }
         let wanted = songTextOn && !photoHold && names != nil
-        let layout = wanted ? SongTextRenderer.make(title: names!.title, artist: names!.artist) : nil
+        var show = wanted
+        if songTextBrief {
+            if wanted, let trackId = lastConfirmedTrackId ?? playingTrackId {
+                if briefDoneFor == trackId {
+                    show = false
+                } else if briefStartedFor != trackId {
+                    briefStartedFor = trackId
+                    briefTask?.cancel()
+                    briefTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: BLEManager.songTextBriefSeconds * 1_000_000_000)
+                        guard !Task.isCancelled, let self else { return }
+                        self.briefDoneFor = trackId
+                        self.refreshSongText()
+                    }
+                }
+            }
+        } else {
+            briefTask?.cancel(); briefStartedFor = nil; briefDoneFor = nil
+        }
+        let dark = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
+        let style = songTextStyle(dark: dark)
+        let layout = show ? SongTextRenderer.make(title: names!.title, artist: names!.artist, screen: style.place == .screen) : nil
         songTextLayout = layout
         guard boardSupportsSongText, isConnected, let p = peripheral, let c = cacheChar,
               let key = lastConfirmedCacheKey, key.count >= 4 else { return }
-        let dark = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
-        let style: UInt8 = songTextLook == .onArt ? 2 : (dark ? 0 : 1)
+
+        if boardSupportsSongText2 {
+            guard let layout else {
+                // Take away what was sent (and, if different, what the board shows now).
+                if let sent = lastSongTextKey {
+                    writeSongText2Off(key: sent, style: style, peripheral: p, characteristic: c)
+                    if sent.prefix(4) != key.prefix(4) { writeSongText2Off(key: key, style: style, peripheral: p, characteristic: c) }
+                    lastSongTextKey = nil
+                    lastSongTextSig = nil
+                    log("tx      song text off", kind: .tx)
+                }
+                return
+            }
+            let sig = songTextSignature(key: key, layout: layout, style: style)
+            if sig == lastSongTextSig { return }  // already sent ahead (or already shown): nothing to do
+            writeSongText2(layout, key: key, style: style, hold: false, peripheral: p, characteristic: c)
+            lastSongTextKey = key
+            lastSongTextSig = sig
+            log("tx      song text, \(layout.rows) rows", kind: .tx)
+            return
+        }
+
+        let style36: UInt8 = songTextLook == .onArt ? 2 : (dark ? 0 : 1)
         let place: UInt8 = songTextPlace == .top ? 1 : 0
         guard let layout else {
             if lastSongTextKey != nil {
                 var off = Data([0xF2, 0xE1, 0xC4, 0xCA])
                 off.append(key.prefix(4))
-                off.append(contentsOf: [0, 0, 0, 0, style, place, 0, 0])
+                off.append(contentsOf: [0, 0, 0, 0, style36, place, 0, 0])
                 p.writeValue(off, for: c, type: .withResponse)
                 lastSongTextKey = nil
                 log("tx      song text off", kind: .tx)
@@ -324,7 +506,7 @@ final class BLEManager: NSObject, ObservableObject {
             packet.append(UInt8(offset >> 8))
             packet.append(UInt8(total & 0xFF))
             packet.append(UInt8(total >> 8))
-            packet.append(contentsOf: [style, place, UInt8(layout.rows), 0])
+            packet.append(contentsOf: [style36, place, UInt8(layout.rows), 0])
             packet.append(layout.mask.subdata(in: offset..<(offset + n)))
             p.writeValue(packet, for: c, type: .withResponse)
             offset += n
@@ -1121,6 +1303,8 @@ final class BLEManager: NSObject, ObservableObject {
         setLivePhase("cache check + downloading…")
         let cacheHit: Bool
         let cacheKey = cacheKeySource.md5Digest
+        // BLE 1.37: the words go ahead with HOLD, so they arrive with the cover (before the cache check's write).
+        preSendSongText(trackId: trackId, cacheKey: cacheKey)
         // Pop-up words: never played = "cache" + "new" on a hit, played before = "cache"; a miss (fresh
         // send) is "new" (set further down).
         let newToPerson = !playedTrackSet.contains(trackId)
@@ -1187,8 +1371,7 @@ final class BLEManager: NSObject, ObservableObject {
                 boardAckStatus = "Board ACK: cache hit"
                 lastConfirmedCacheKey = cacheKey
                 lastConfirmedTrackId = trackId
-                lastSongTextKey = nil  // a new cover: the board took the old band away
-                refreshSongText()
+                songTextCoverConfirmed()
                 let wasPrefetched = prefetchedKeySources.remove(cacheKeySource) != nil
                 // First song from this album: "new", although its cover came off the card.
                 let firstShow = newToPerson
@@ -1259,8 +1442,7 @@ final class BLEManager: NSObject, ObservableObject {
         boardAckStatus = "Board ACK: image sent"
         lastConfirmedCacheKey = cacheKey
         lastConfirmedTrackId = trackId
-        lastSongTextKey = nil
-        refreshSongText()
+        songTextCoverConfirmed()
         markTrackPlayed(trackId)
         appendLog(TransferLogEntry(
             cacheHit: false, transitionName: lastTransitionName, cacheCheckMs: cacheCheckMs,
@@ -1861,7 +2043,9 @@ final class BLEManager: NSObject, ObservableObject {
         boardSupportsSpeeds = false
         boardSupportsDayNight = false
         boardSupportsSongText = false
+        boardSupportsSongText2 = false
         lastSongTextKey = nil
+        lastSongTextSig = nil
         boardSupports128 = false
         boardSupportsNextTransition = false
         boardSupportsNewSong = false
@@ -2157,6 +2341,11 @@ final class BLEManager: NSObject, ObservableObject {
         if text == "CAPS:songtext" {
             let firstTime = !boardSupportsSongText
             boardSupportsSongText = true
+            if firstTime && songTextOn { refreshSongText() }
+        }
+        if text == "CAPS:songtext2" {
+            let firstTime = !boardSupportsSongText2
+            boardSupportsSongText2 = true
             if firstTime && songTextOn { refreshSongText() }
         }
         if text == "CAPS:newsong" { boardSupportsNewSong = true }

@@ -921,10 +921,12 @@ struct NowPlayingScreen: View {
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: songLineNote)
                 .padding(.top, 10)
-                .opacity(nerd || (hidePlayer && songLineNote == nil) ? 0 : 1)
+                // The song bar and its times stay while a photo or GIF is up: the music keeps playing
+                // (owner, 2026-12-06).
+                .opacity(nerd ? 0 : 1)
                 .frame(height: nerd ? 0 : nil, alignment: .top)
                 .clipped()
-                .accessibilityHidden(nerd || hidePlayer)
+                .accessibilityHidden(nerd)
             HStack(alignment: .top, spacing: 8) {
                 ScaleLayout(scale: textScale) {
                     TrackInfo(title: trackTitle, subtitle: trackSubtitle, compact: nerd, leading: true)
@@ -1154,12 +1156,16 @@ struct NowPlayingScreen: View {
         // The song's name over the cover, as the box draws it (BLE_PROTOCOL 1.36).
         .overlay {
             if let layout = bleManager.songTextLayout, !shownIsPhoto, boxScreen == nil {
-                SongTextMirror(layout: layout, look: bleManager.songTextLook, place: bleManager.songTextPlace,
-                               dark: boxDark, side: side)
-                    .transition(.opacity)
+                // The same colours, place and dim the box gets (BLE 1.37, Settings > Song details).
+                SongTextMirror(layout: layout, look: bleManager.songTextLook,
+                               style: bleManager.songTextStyle(dark: boxDark), side: side)
+                    // Comes in and goes out with a fade and a short glide from the edge it sits on (a plain
+                    // fade for the whole screen and for Reduce Motion).
+                    .transition(songTextTransition)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: bleManager.songTextLayout)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: bleManager.songTextLayout)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: shownIsPhoto)
         // While the box shows its own screen (looking for the phone, or nothing played yet) the cover spot
         // shows that screen too (Figma "0 · Intro"). The stage stays underneath, so transitions keep their view.
         .overlay {
@@ -1296,6 +1302,13 @@ struct NowPlayingScreen: View {
     /// The song's name can go over the cover: a song (not a photo) is up. Always offered (owner, 2026-12-06: the
     /// button was missing): the app's cover shows the band at once; the box draws it too once its firmware says
     /// `CAPS:songtext`.
+    private var songTextTransition: AnyTransition {
+        if reduceMotion { return .opacity }
+        let place = bleManager.songTextEffectivePlace
+        let glide: CGFloat = place == .screen ? 0 : (place == .top ? -14 : 14)
+        return AnyTransition.opacity.combined(with: AnyTransition.offset(y: glide))
+    }
+
     private var songTextAvailable: Bool {
         !bleManager.photoHold && spotifyManager.currentTrack != nil
     }

@@ -7,7 +7,7 @@ import UIKit
 
 /// Where a row on "Your box" leads.
 enum BoxRoute: Hashable {
-    case statusLight, spotify, advanced, saved, stats
+    case statusLight, songDetails, spotify, advanced, saved, stats
 }
 
 // MARK: - Shared pieces
@@ -353,6 +353,126 @@ struct StatusLightPage: View {
             BoxFootnote(text: "Your box's firmware has no light control yet. Update your box.")
         } else if bleManager.isConnected && !bleManager.boardSupportsLights {
             BoxFootnote(text: "Your box's firmware is too old for these lights. Update your box.")
+        }
+    }
+}
+
+// MARK: - Song details (BLE 1.37)
+
+/// Settings > Song details (owner, 2026-12-06): when the title and artist show (the first 5 seconds only, or
+/// always), their colours (automatic day / night, or your own background and text colours) and where they go
+/// (a band along the bottom or top, or the whole screen with the art dimmed under left-aligned words).
+/// "Text left-aligned, centred, fades in, words arrive with the cover not after; cached covers keep only the
+/// artwork." Custom colours and Whole screen need a box with BLE 1.37 (`CAPS:songtext2`); on an older box they
+/// are greyed out and the box keeps its 1.36 look. Screen colours go as plain sRGB 8-bit (no gamma).
+struct SongDetailsPage: View {
+    @Environment(\.uiScale) private var ui
+    @ObservedObject var bleManager: BLEManager
+    @Environment(\.theme) private var theme
+
+    private var newOK: Bool { bleManager.songText2Usable }
+
+    private var placeOptions: [(SongTextPlace, String)] {
+        var options: [(SongTextPlace, String)] = [(SongTextPlace.bottom, "Bottom band"), (SongTextPlace.top, "Top band")]
+        if newOK { options.append((SongTextPlace.screen, "Whole screen")) }
+        return options
+    }
+
+    var body: some View {
+        BoxSubpage(title: "Song details") {
+            BoxSection(label: "Show", top: 18) {
+                StatsPanel {
+                    Toggle(isOn: Binding(get: { bleManager.songTextBrief }, set: { bleManager.songTextBrief = $0 })) {
+                        Text("First 5 seconds only")
+                            .themeText(.row)
+                            .foregroundStyle(theme.ink)
+                    }
+                    .toggleStyle(ThemedToggleStyle())
+                    .padding(.leading, 16)
+                    .padding(.trailing, 10)
+                    .frame(minHeight: 54 * ui)
+                }
+                BoxFootnote(text: "Switch the words on with the Aa button beside the song title. With this on they fade away after 5 seconds of each song.")
+            }
+            BoxSection(label: "Colours") {
+                BoxSegmented(selection: Binding(get: { bleManager.songTextCustomColours && newOK },
+                                                set: { bleManager.songTextCustomColours = $0 }),
+                             options: [(false, "Automatic"), (true, "Custom")])
+                    .disabled(!newOK)
+                    .opacity(newOK ? 1 : 0.45)
+                if bleManager.songTextCustomColours && newOK {
+                    VStack(alignment: .leading, spacing: 14) {
+                        StatsEyebrow(text: "BACKGROUND")
+                        colourGrid(selected: bleManager.songTextBgHex, title: "Background colour") { bleManager.songTextBgHex = $0 }
+                        StatsEyebrow(text: "TEXT")
+                        colourGrid(selected: bleManager.songTextFgHex, title: "Text colour") { bleManager.songTextFgHex = $0 }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+                    .transition(.opacity)
+                }
+                BoxFootnote(text: newOK
+                            ? "Automatic: black with white words at night, white with black words by day."
+                            : "Custom colours: needs newer box firmware. Your box keeps the black and white look.")
+            }
+            BoxSection(label: "Placement") {
+                BoxSegmented(selection: Binding(get: { bleManager.songTextEffectivePlace },
+                                                set: { bleManager.songTextPlace = $0 }),
+                             options: placeOptions)
+                if !newOK {
+                    StatsPanel {
+                        BoxRow(title: "Whole screen", value: "Needs newer box firmware", trailing: .none)
+                    }
+                    .opacity(0.45)
+                    .accessibilityElement(children: .combine)
+                }
+                if bleManager.songTextEffectivePlace == .screen {
+                    StatsPanel {
+                        HStack(spacing: 12) {
+                            Text("Dim")
+                                .themeText(.row)
+                                .foregroundStyle(theme.ink)
+                            Slider(value: Binding(get: { Double(bleManager.songTextDim) },
+                                                  set: { bleManager.songTextDim = Int($0.rounded()) }),
+                                   in: 30...85, step: 5) {
+                                Text("Dim the art under the words")
+                            }
+                            .tint(theme.sliderTint)
+                            .accessibilityValue("\(bleManager.songTextDim) percent")
+                            Text("\(bleManager.songTextDim)%")
+                                .themeText(.rowValue)
+                                .monospacedDigit()
+                                .foregroundStyle(theme.inkSoft)
+                                .frame(minWidth: 44 * ui, alignment: .trailing)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 50 * ui)
+                    }
+                    .transition(.opacity)
+                }
+                BoxFootnote(text: "A band sits along the bottom or top. Whole screen puts the words on the left, centred up and down, with the cover dimmed under them. Words arrive with the cover and fade in; covers saved on your box keep only the artwork.")
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: bleManager.songTextCustomColours)
+        .animation(.easeOut(duration: 0.2), value: bleManager.songTextPlace)
+    }
+
+    /// Black and white first (a band is usually one of them), then the light palette; the last square is the wheel.
+    private func colourGrid(selected: UInt32, title: String, set: @escaping (UInt32) -> Void) -> some View {
+        let hexes: [UInt32] = [0x000000, 0xFFFFFF] + LightPalette.swatches.map { $0.hex }.filter { $0 != 0xFFFFFF }
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(40), spacing: 10), count: 5),
+                         alignment: .leading, spacing: 10) {
+            ForEach(hexes, id: \.self) { hex in
+                Button { set(hex) } label: {
+                    LightSquare(hex: hex, selected: hex == selected)
+                }
+                .buttonStyle(ThemedPressStyle())
+                .accessibilityLabel(hex == 0x000000 ? "Black" : (hex == 0xFFFFFF ? "White" : String(format: "Colour %06X", hex)))
+                .accessibilityAddTraits(hex == selected ? .isSelected : [])
+            }
+            LightWheelSquare(hex: selected, title: title, set: set)
         }
     }
 }

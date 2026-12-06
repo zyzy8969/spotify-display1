@@ -2,7 +2,39 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.36** (song name over the cover.)
+Version: **1.37** (words overlay: places, dim, colours, HOLD, FADE.)
+
+Changes in 1.37 (2026-12-06; owner-approved). Additive, no reply, one new `CAPS:`. 1.36 keeps working unchanged.
+- The board says **`CAPS:songtext2`** (right after `CAPS:songtext`, only if its PSRAM buffers allocated). Apps never
+  send the 1.37 write to a board that did not say it; they use the 1.36 band messages instead. Python tools ignore it.
+- Cache characteristic write, magic **`0xCAC4E1F3`** (LE), 24-byte header then up to 480 mask bytes from `offset`:
+
+  | Bytes | Field |
+  |---|---|
+  | 0-3 | magic `0xCAC4E1F3` |
+  | 4-7 | tag: first 4 bytes of the cover's cache key |
+  | 8-9 | offset u16 LE |
+  | 10-11 | total u16 LE = 30 x rows (max 7200); 0 = take the shown words away and drop the held ones |
+  | 12 | rows (1-240) |
+  | 13 | place: 0 bottom band, 1 top band, 2 middle band (vertically centred), 3 whole screen (rows must be 240) |
+  | 14 | dim 0-100: percent the art under the band / screen is pulled toward bg (100 = solid band) |
+  | 15 | flags: bit0 HOLD, bit1 FADE |
+  | 16-17 | fadeMs u16 LE (app sends ~350; 0 = instant) |
+  | 18-20 | bg R, G, B (8-bit) |
+  | 21-23 | fg R, G, B (8-bit) |
+
+- Mask: 240 wide, 30 bytes a row, MSB = leftmost pixel, 1 = word pixel, `rows` rows. Pieces go in order, with response,
+  assembled like 1.36. A header with a bad total / rows / place is ignored.
+- Composed pixel = word pixel ? fg : (inside the band / screen rows ? art pulled dim% toward bg : art). Panel only:
+  never written into the picture buffer or the SD copy.
+- HOLD: if the tagged cover is not on screen yet, the board keeps this one message in a single PSRAM slot and shows it
+  as soon as a cover with that tag has been drawn (transfer or cache hit). A held message whose tag does not match
+  the next cover drawn is dropped. Without HOLD, a message for a cover that is not on screen is ignored (as in 1.36).
+  A new picture, GIF or board screen drops the shown words but not a held slot.
+- FADE: the board draws up to 10 frames within `fadeMs`, lerping art -> composed (in), composed -> art (out, using the
+  `fadeMs` of the message that put the words up); replacing shown words fades old -> new. No FADE = instant.
+- Total 0 removes the shown words (fading out if they were shown with FADE) and clears the held slot.
+- App side only (no wire change): Settings "Song name for 5 s only" sends the total-0 message after 5 s.
 
 Changes in 1.36 (2026-12-06; owner-approved). Additive, no reply, one new `CAPS:`.
 - The board says **`CAPS:songtext`** in the stats reply when it can draw the song's title and artist over the cover.

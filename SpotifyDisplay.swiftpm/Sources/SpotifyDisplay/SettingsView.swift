@@ -71,6 +71,7 @@ struct SettingsView: View {
     private func destination(_ route: BoxRoute) -> some View {
         switch route {
         case .statusLight: StatusLightPage(bleManager: bleManager)
+        case .songDetails: SongDetailsPage(bleManager: bleManager)
         case .spotify: SpotifyAccountPage(spotifyManager: spotifyManager)
         case .advanced: AdvancedPage(spotifyManager: spotifyManager)
         case .saved: SavedOnBoxPage(bleManager: bleManager)
@@ -106,9 +107,13 @@ struct SettingsView: View {
                             .zoomSource(BoxRoute.statusLight, in: zoomNS)
                         StatsPanelRule()
                         toggleRow("Start-up picture", isOn: $startupPicture)
+                        StatsPanelRule()
+                        // The 5 s option lives inside this page now (BLE 1.37): one place for the song words.
+                        BoxButtonRow(row: BoxRow(title: "Song details", value: songDetailsValue)) { path.append(.songDetails) }
+                            .zoomSource(BoxRoute.songDetails, in: zoomNS)
                     }
                     // Inside the section, so columns never split it from its rows.
-                    BoxFootnote(text: "Start-up picture: when your box connects and nothing is playing, it shows one of your starred photos or GIFs (Library: touch and hold one to star it).")
+                    BoxFootnote(text: "Start-up picture: when your box connects and nothing is playing, it shows one of your starred photos or GIFs (Library: touch and hold one to star it). Song details: how the title and artist look over the cover (Aa button), where they sit and for how long.")
                 }
 
                 BoxSection(label: "App", top: 16) {
@@ -294,6 +299,14 @@ struct SettingsView: View {
 
     private var speedValue: String {
         TransitionSpeeds.mode(speedsRaw: speedsRaw, random: randomSpeed)?.title ?? "Custom"
+    }
+
+    /// "Automatic · Bottom", "Custom · Whole screen", with "5 s" when they only show at the start of a song.
+    private var songDetailsValue: String {
+        let place = bleManager.songTextEffectivePlace
+        let placeName = place == .screen ? "Whole screen" : (place == .top ? "Top" : "Bottom")
+        let colours = bleManager.songTextCustomColours && bleManager.songText2Usable ? "Custom" : "Automatic"
+        return colours + " \u{00B7} " + placeName + (bleManager.songTextBrief ? " \u{00B7} 5 s" : "")
     }
 
     private var statusLightValue: String {
