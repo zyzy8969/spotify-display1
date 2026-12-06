@@ -203,6 +203,8 @@ struct NowPlayingScreen: View {
     @AppStorage(TransitionPrefs.storageKey) private var disabledTransitionsRaw = ""
     /// The launch intro is still up: the cover and the words wait out of place, then move in.
     @Environment(\.introHidesApp) private var introHidesApp
+    /// Board day / night, for the song-name band (black band at night, white by day).
+    @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
 
     var body: some View {
         // No bottom bar (Figma, owner 2026-12-05): Library and Settings open from the header's squares
@@ -884,11 +886,23 @@ struct NowPlayingScreen: View {
                 .frame(height: nerd ? 0 : nil, alignment: .top)
                 .clipped()
                 .accessibilityHidden(nerd || hidePlayer)
-            ScaleLayout(scale: textScale) {
-                TrackInfo(title: trackTitle, subtitle: trackSubtitle, compact: nerd, leading: true)
-                    .scaleEffect(textScale, anchor: .topLeading)
-            }
+            HStack(alignment: .top, spacing: 8) {
+                ScaleLayout(scale: textScale) {
+                    TrackInfo(title: trackTitle, subtitle: trackSubtitle, compact: nerd, leading: true)
+                        .scaleEffect(textScale, anchor: .topLeading)
+                }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Tapping the title or artist puts them on the box's cover, or takes them off (owner, 2026-12-06).
+                .contentShape(Rectangle())
+                .onTapGesture { if songTextAvailable { toggleSongText() } }
+                if songTextAvailable && !nerd {
+                    HeaderSquare(symbol: "textformat", label: "Song name on the cover",
+                                 selected: bleManager.songTextOn) { toggleSongText() }
+                        .accessibilityValue(bleManager.songTextOn ? "On" : "Off")
+                        .accessibilityHint("Shows the title and artist over the cover on your box")
+                        .transition(.opacity)
+                }
+            }
                 .padding(.top, nerd ? 0 : 16)
             ZStack {
                 PlaybackControls(spotifyManager: spotifyManager, compact: nerd, photoUp: bleManager.photoHold,
@@ -1105,6 +1119,15 @@ struct NowPlayingScreen: View {
             }
         }
         .opacity(coverFlying && theme.housing == nil ? 0 : 1)
+        // The song's name over the cover, as the box draws it (BLE_PROTOCOL 1.36).
+        .overlay {
+            if let layout = bleManager.songTextLayout, !shownIsPhoto, boxScreen == nil {
+                SongTextMirror(layout: layout, look: bleManager.songTextLook, place: bleManager.songTextPlace,
+                               dark: boxDark, side: side)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: bleManager.songTextLayout)
         // While the box shows its own screen (looking for the phone, or nothing played yet) the cover spot
         // shows that screen too (Figma "0 · Intro"). The stage stays underneath, so transitions keep their view.
         .overlay {
@@ -1182,10 +1205,10 @@ struct NowPlayingScreen: View {
             return ("Checking your box…", live, nil)
         }
         if gifIsUp {
-            return (bleManager.canShowGIFAgain ? "On your box · tap the picture for the music" : "On your box", theme.display, nil)
+            return (bleManager.canShowGIFAgain ? "On your box · tap to go back" : "On your box", theme.display, nil)
         }
         if bleManager.photoHold {
-            return ("On your box · tap the picture for the music", theme.display, nil)
+            return ("On your box · tap to go back", theme.display, nil)
         }
         if let last = bleManager.transferLog.last, bleManager.lastTransferResult != nil {
             return ("On your box · " + String(format: "%.1f s", Double(last.totalMs) / 1000), theme.display, nil)
@@ -1236,6 +1259,16 @@ struct NowPlayingScreen: View {
     private static func decode(_ data: Data?) -> UIImage? {
         guard let data else { return nil }
         return UIImage(data: data)
+    }
+
+    /// The song's name can go over the cover: the box can draw it and a song (not a photo) is up.
+    private var songTextAvailable: Bool {
+        bleManager.boardSupportsSongText && bleManager.isConnected && !bleManager.photoHold
+            && spotifyManager.currentTrack != nil
+    }
+
+    private func toggleSongText() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { bleManager.songTextOn.toggle() }
     }
 
     private var trackTitle: String {
@@ -2482,49 +2515,48 @@ struct PlaybackControls: View {
             control(.previous, size: skip, minFrame: compact ? 40 : 44 * k, color: theme.control, label: "Previous track") {
                 Task { await spotifyManager.skipToPrevious() }
             }
-            if photoUp {
-                photoButton(size: play, minFrame: compact ? 40 : 56 * k)
-            } else {
-            control(
-                spotifyManager.isPlaying ? .pause : .play,
-                size: play,
-                minFrame: compact ? 40 : 56 * k,
-                color: theme.controlStrong,
-                label: spotifyManager.isPlaying ? "Pause" : "Play"
-            ) {
-                // Flips at once; rapid taps send only the latest (`SpotifyManager.setPlaying`).
-                let play = !spotifyManager.isPlaying
-                Task {
-                    // Nothing to resume, or Spotify isn't open anywhere (404): open it.
-                    if play, spotifyManager.currentTrack == nil {
-                        await MainActor.run { SpotifyApp.open() }
-                    } else if !(await spotifyManager.setPlaying(play)), play {
-                        await MainActor.run { SpotifyApp.open() }
-                    }
-                }
-            }
-            }
+            mainButton(size: play, minFrame: compact ? 40 : 56 * k)
             control(.next, size: skip, minFrame: compact ? 40 : 44 * k, color: theme.control, label: "Next track") {
                 Task { await spotifyManager.skipToNext() }
             }
         }
     }
 
-    /// Play/pause's square while a photo or GIF is up: a photo; tapping it shows the song again.
-    private func photoButton(size: CGFloat, minFrame: CGFloat) -> some View {
-        Button(action: onPhoto) {
-            ThemedChange(key: "photo") {
-                Image(systemName: "photo")
-                    .font(.system(size: size * 0.62, weight: .semibold))
-                    .foregroundStyle(theme.onPrimary)
+    /// One square for play / pause and the photo: while a photo or GIF is up it shows a photo and takes the box
+    /// back to the music; then the same square turns into play or pause (owner, 2026-12-06), with the theme's
+    /// swap motion, instead of one button replacing another.
+    private func mainButton(size: CGFloat, minFrame: CGFloat) -> some View {
+        let playing = spotifyManager.isPlaying
+        let key = photoUp ? "photo" : (playing ? "pause" : "play")
+        return Button {
+            if photoUp { onPhoto(); return }
+            // Flips at once; rapid taps send only the latest (`SpotifyManager.setPlaying`).
+            let play = !playing
+            Task {
+                // Nothing to resume, or Spotify isn't open anywhere (404): open it.
+                if play, spotifyManager.currentTrack == nil {
+                    await MainActor.run { SpotifyApp.open() }
+                } else if !(await spotifyManager.setPlaying(play)), play {
+                    await MainActor.run { SpotifyApp.open() }
+                }
+            }
+        } label: {
+            ThemedChange(key: key) {
+                if photoUp {
+                    Image(systemName: "photo")
+                        .font(.system(size: size * 0.62, weight: .semibold))
+                        .foregroundStyle(theme.onPrimary)
+                } else {
+                    GlyphIcon(glyph: playing ? .pause : .play, color: theme.onPrimary, size: size * 0.8)
+                }
             }
             .frame(width: max(minFrame, size + 16), height: max(minFrame, size + 16))
             .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
             .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())
-        .accessibilityLabel("Photo on your box")
-        .accessibilityHint("Shows the song that is playing on your box again")
+        .accessibilityLabel(photoUp ? "Photo on your box" : (playing ? "Pause" : "Play"))
+        .accessibilityHint(photoUp ? "Shows the song that is playing on your box again" : "")
     }
 
     private func control(

@@ -2,7 +2,24 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.35** (GIF loop sync.)
+Version: **1.36** (song name over the cover.)
+
+Changes in 1.36 (2026-12-06; owner-approved). Additive, no reply, one new `CAPS:`.
+- The board says **`CAPS:songtext`** in the stats reply when it can draw the song's title and artist over the cover.
+- Cache characteristic write, magic **`0xCAC4E1F2`** (LE), variable length: `magic (4) + tag (4) + offset u16 LE +
+  total u16 LE + style (1) + position (1) + rows (1) + 0 (1)` = 16 bytes, then up to 480 bytes of mask from `offset`.
+  The mask is a full-width band, 240 x `rows` (1-120), 30 bytes a row, most significant bit = leftmost pixel, 1 = a
+  word pixel; `total` = 30 x rows. The app sends pieces in order, with response. `total` 0 = take the band away.
+- `tag` = the first 4 bytes of the cover's 16-byte cache key. The board paints the band only if that cover (a song,
+  not a photo or GIF) is the one on its screen, so a late write never lands on the next song.
+- Style: 0 = black band, white words (board night); 1 = white band, black words (day); 2 = no band, white words with a
+  2 px black edge on the art, dimmed to 3/4 under them. Position: 0 = bottom, 1 = top.
+- The board paints it on the panel only (never into the picture buffer or the SD copy). Any new picture (cover,
+  photo, GIF, board screen) drops it; the app sends it again after each song cover is confirmed (`SUCCESS` /
+  `CACHE_RENDERED`), when switched on or off, and when the board's day / night changes.
+- The app lays the words out (title bold, artist 0.7x, as large as fits with at most 96 rows, line breaks between
+  words only, so any script the phone can draw works). Older boards never say the CAPS, so the app never sends it;
+  the Python tools ignore it.
 
 Changes in 1.35 (2026-12-06; owner-approved). Additive, one new message, no reply, no new `CAPS:`.
 - Message (notify) **`ANIM_LOOP:<ms>`**: the board's GIF just showed frame 0. Sent when a GIF starts (new,

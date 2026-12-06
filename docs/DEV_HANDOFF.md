@@ -4,6 +4,17 @@ Last updated: 2026-12-06
 
 ## What was committed
 
+- **2026-12-06 (song name), `feat/redesign`, BLE 1.36 (owner-approved):** the song's title and artist over the
+  cover on the box and on the app's cover. The app lays the words out (`SongText.swift`) and sends a 1-bit band mask
+  (cache characteristic, magic 0xCAC4E1F2, tagged with the cover's key); the board paints it on the panel only
+  (`songTextApply` in loop(), dropped by any new picture). Switched by the new Aa square beside the title on Now or a
+  tap on the title / artist, remembered (`songTextOn`). Built default: band in the board's day / night, bottom;
+  Figma section 11 has the options (band bottom / top, night / day, on the art) for the owner to pick. Also: the
+  photo square now turns into play / pause (one button, the theme's swap motion), and the hint reads "On your box ·
+  tap to go back". Firmware builds; not flashed. Device checks: toggle on, skip songs (band follows each new cover,
+  never on the wrong one), cache hits too; a photo or GIF never gets a band; day / night switch recolours it; long
+  titles wrap between words and stay legible; toggle off restores the art exactly.
+
 - **2026-12-06 (launch intro), `feat/redesign`, app only:** the intro's logo now really flies to the header's
   top-left corner. `LaunchIntro.run()` read `target` from the view as it was at launch (before the header
   reported its logo frame), so it always faded; it now reads `hasLanding` state kept in step with `target`.

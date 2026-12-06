@@ -348,6 +348,30 @@ static volatile uint32_t transitionMaskW3 = 0xFFFFFFFFu;
 // 1 = day) + 15 bytes padding. Kept in NVS ("screen"/"day"), default night. The callback only stores the byte;
 // loop() saves it and redraws the board screen if one is up (never a cover).
 #define SCREEN_THEME_MAGIC 0xCAC4E1F1u
+// BLE_PROTOCOL 1.36: the song's title and artist over the cover (owner, 2026-12-06). The app lays the words out
+// and sends a 1-bit mask of a full-width band (240 x rows, 30 bytes a row, MSB = leftmost pixel) in pieces on the
+// cache characteristic: magic + tag (first 4 bytes of the cover's cache key) + u16 offset + u16 total + style +
+// position + rows + 1 spare, then up to 480 mask bytes. total 0 = take it away. The callback only copies; loop()
+// paints it on the panel (never into imageBuffer or the SD copy), only if the tag is the cover on screen.
+#define SONG_TEXT_MAGIC 0xCAC4E1F2u
+#define SONG_TEXT_HEADER 16
+#define SONG_TEXT_MAX_ROWS 120
+#define SONG_TEXT_ROW_BYTES (240 / 8)
+#define SONG_TEXT_MAX_BYTES (SONG_TEXT_ROW_BYTES * SONG_TEXT_MAX_ROWS)
+static uint8_t songTextRx[SONG_TEXT_MAX_BYTES];
+static uint8_t songTextMask[SONG_TEXT_MAX_BYTES];
+static uint8_t songTextRxTag[4];
+volatile uint16_t songTextRxTotal = 0;
+volatile uint8_t songTextRxStyle = 0, songTextRxPos = 0, songTextRxRows = 0;
+volatile bool songTextPending = false;
+// What is on the panel: the song cover's key (valid only while a song cover is up) and the band drawn over it.
+static uint8_t shownSongKey[16];
+static bool shownSongKeyValid = false;
+static bool songTextShown = false;
+static uint8_t songTextShownRows = 0, songTextShownPos = 0;
+static uint16_t* songTextPx = nullptr;  // PSRAM, 240 x SONG_TEXT_MAX_ROWS
+// Anything else is about to go on the panel: the band (and the key) no longer describe it.
+static inline void songTextForget() { shownSongKeyValid = false; songTextShown = false; }
 volatile uint8_t screenThemeRequested = 0;
 volatile bool screenThemePending = false;
 volatile uint32_t clockUnix = 0;
@@ -588,6 +612,24 @@ class CacheCheckCallbacks: public NimBLECharacteristicCallbacks {
             const size_t n = value.length() - 5;
             for (int i = 0; i < TRANSITION_SPEEDS_COUNT; i++)
                 transitionSpeedPct[i] = (size_t)i < n ? (uint8_t)value[5 + i] : 0;
+            return;
+        }
+
+        // Song title / artist mask piece (1.36): only copies bytes, so it is safe on this task.
+        if (value.length() >= SONG_TEXT_HEADER && decodeLE32(value) == SONG_TEXT_MAGIC) {
+            const uint8_t* v = (const uint8_t*)value.data();
+            const uint16_t offset = v[8] | (v[9] << 8);
+            const uint16_t total = v[10] | (v[11] << 8);
+            const size_t n = value.length() - SONG_TEXT_HEADER;
+            if (offset == 0) {
+                memcpy(songTextRxTag, v + 4, 4);
+                songTextRxTotal = total > SONG_TEXT_MAX_BYTES ? 0 : total;
+                songTextRxStyle = v[12];
+                songTextRxPos = v[13];
+                songTextRxRows = v[14] > SONG_TEXT_MAX_ROWS ? 0 : v[14];
+            }
+            if ((size_t)offset + n <= SONG_TEXT_MAX_BYTES) memcpy(songTextRx + offset, v + SONG_TEXT_HEADER, n);
+            if ((size_t)offset + n >= songTextRxTotal) songTextPending = true;
             return;
         }
 
@@ -1749,6 +1791,7 @@ static String drawWithoutTransition(uint16_t* buffer, int width, int height) {
 // `quick`: when no transition is forced, pick from QUICK_TRANSITIONS (fresh transfers).
 String drawImageWithTransitionChoice(uint16_t* buffer, int width, int height, uint8_t transitionChoice,
                                      bool quick = false) {
+  songTextForget();
   // 1.16: a one-shot index from the app (photo <-> cover swap) wins over a random pick, once.
   if (transitionChoice == 0xFF || transitionChoice >= (uint8_t)TRANSITION_COUNT) {
     const uint8_t next = nextDrawTransition;
@@ -1955,6 +1998,7 @@ static void boxLogoMark(int16_t x, int16_t y, int16_t side, uint16_t ink, uint16
 
 // Logo (or the red "!" square when `error`), a title and a grey mono line ('\x7F' = the middle dot).
 static void boxStatusScreen(const char* title, const char* sub, uint16_t inner, bool error) {
+    songTextForget();
     panelShowsImage = false;
     boxFillScreen(boxBg());
     if (error) {
@@ -2330,6 +2374,8 @@ void setup() {
   }
 
   rxBuffer = psramFound() ? (uint16_t*)ps_malloc(IMAGE_SIZE) : (uint16_t*)malloc(IMAGE_SIZE);
+  // 1.36: the title / artist band (57 KB); without it the board never says CAPS:songtext.
+  songTextPx = psramFound() ? (uint16_t*)ps_malloc(DISPLAY_WIDTH * SONG_TEXT_MAX_ROWS * 2) : nullptr;
   // Frame-composed transitions only; without them those transitions fall back to Wipe Up.
   if (psramFound()) {
     prevBuffer = (uint16_t*)ps_malloc(IMAGE_SIZE);
@@ -3565,7 +3611,68 @@ static void animStop() {
 // length, so it stays in step (owner, 2026-12-06: "the gifs on board isnt synced with the ones on app"); the
 // board runs slower than the GIF's own timing when it decodes 240 px frames as it plays.
 static unsigned long animLoopStartAt = 0;
+// 1.36: puts the cover back under the band (from imageBuffer, which holds the song cover without it).
+static void songTextRestore() {
+  if (!songTextShown) return;
+  songTextShown = false;
+  if (!shownSongKeyValid || !songTextShownRows) return;
+  const int y0 = songTextShownPos == 1 ? 0 : DISPLAY_HEIGHT - songTextShownRows;
+  gfx->drawPixel(0, y0, imageBuffer[y0 * DISPLAY_WIDTH]);  // panel-window resync, see runTransition
+  gfx->draw16bitRGBBitmap(0, y0, imageBuffer + y0 * DISPLAY_WIDTH, DISPLAY_WIDTH, songTextShownRows);
+}
+
+static inline bool songTextBit(int r, int x, int rows) {
+  if (r < 0 || r >= rows || x < 0 || x >= DISPLAY_WIDTH) return false;
+  return songTextMask[r * SONG_TEXT_ROW_BYTES + (x >> 3)] & (0x80 >> (x & 7));
+}
+
+// Styles: 0 = black band, white words (night); 1 = white band, black words (day); 2 = no band: white words with
+// a 2 px black edge straight on the art, which is dimmed a little under them. Position 0 = bottom, 1 = top.
+static void songTextApply() {
+  const uint8_t rows = songTextRxRows;
+  const bool hide = songTextRxTotal == 0 || rows == 0;
+  if (hide) { songTextRestore(); Serial.println("Song text: off"); return; }
+  if (!songTextPx || !shownSongKeyValid || memcmp(songTextRxTag, shownSongKey, 4) != 0) {
+    Serial.println("Song text: not the cover on screen, ignored");
+    return;
+  }
+  if (songTextShown && (songTextShownRows != rows || songTextShownPos != songTextRxPos)) songTextRestore();
+  songTextShown = false;
+  memcpy(songTextMask, songTextRx, (size_t)rows * SONG_TEXT_ROW_BYTES);
+  const uint8_t style = songTextRxStyle, pos = songTextRxPos;
+  const int y0 = pos == 1 ? 0 : DISPLAY_HEIGHT - rows;
+  for (int r = 0; r < rows; r++) {
+    for (int x = 0; x < DISPLAY_WIDTH; x++) {
+      const bool on = songTextBit(r, x, rows);
+      uint16_t c;
+      if (style == 0) c = on ? 0xFFFF : 0x0000;
+      else if (style == 1) c = on ? 0x0000 : 0xFFFF;
+      else if (on) c = 0xFFFF;
+      else {
+        bool edge = false;
+        for (int dy = -2; dy <= 2 && !edge; dy++)
+          for (int dx = -2; dx <= 2 && !edge; dx++)
+            if ((dx || dy) && dx * dx + dy * dy <= 5 && songTextBit(r + dy, x + dx, rows)) edge = true;
+        if (edge) c = 0x0000;
+        else {  // the art at 3/4
+          const uint16_t a = imageBuffer[(y0 + r) * DISPLAY_WIDTH + x];
+          const uint16_t rr = ((a >> 11) & 31) * 3 / 4, gg = ((a >> 5) & 63) * 3 / 4, bb = (a & 31) * 3 / 4;
+          c = (rr << 11) | (gg << 5) | bb;
+        }
+      }
+      songTextPx[r * DISPLAY_WIDTH + x] = c;
+    }
+  }
+  gfx->drawPixel(0, y0, songTextPx[0]);  // panel-window resync, see runTransition
+  gfx->draw16bitRGBBitmap(0, y0, songTextPx, DISPLAY_WIDTH, rows);
+  songTextShown = true;
+  songTextShownRows = rows;
+  songTextShownPos = pos;
+  Serial.printf("Song text: %u rows, style %u, %s\n", rows, style, pos == 1 ? "top" : "bottom");
+}
+
 static void animNotifyLoop(bool start) {
+  if (start) songTextForget();  // a GIF is on the panel now
   const unsigned long now = millis();
   const unsigned long loopMs = (!start && animLoopStartAt) ? now - animLoopStartAt : 0;
   animLoopStartAt = now;
@@ -3974,6 +4081,12 @@ void loop() {
     lastImageState = st;
   }
 
+  // 1.36: the song's title / artist band. Waits while a new cover is about to be drawn.
+  if (songTextPending && !imageTransferComplete && !cacheCheckPending) {
+    songTextPending = false;
+    songTextApply();
+  }
+
   // BLE stats: number of /cache/*.bin files — sent to the phone app only (never drawn on this display)
   if (statsRequestPending) {
     statsRequestPending = false;
@@ -3992,6 +4105,11 @@ void loop() {
     // header byte, and announces TRANSITION:<name> after fresh draws too.
     pMsgChar->setValue("CAPS:transitions");
     bleNotify(pMsgChar);
+    // BLE_PROTOCOL 1.36: the board paints the app's title / artist mask over the cover.
+    if (songTextPx) {
+      pMsgChar->setValue("CAPS:songtext");
+      bleNotify(pMsgChar);
+    }
     // BLE_PROTOCOL 1.14: the board understands the transition-speeds write and appends the speed
     // to TRANSITION_START.
     pMsgChar->setValue("CAPS:speeds");
@@ -4138,6 +4256,8 @@ void loop() {
         drawingNewSong = newSong;
         String transitionName = drawImageWithTransitionChoice(imageBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT, pendingTransition);
         drawingNewSong = false;
+        memcpy(shownSongKey, currentCacheKey, 16);  // 1.36: the app may put this song's title over it
+        shownSongKeyValid = true;
         unsigned long displayTime = millis() - displayStart;
         // Green and DRAWN the moment the cover is on screen (the app turns its line green on DRAWN).
         ledTakeAlbumColourFromPanel();
@@ -4408,6 +4528,10 @@ void loop() {
     String transitionName = drawImageWithTransitionChoice(imageBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT,
                                                           pendingTransition, /*quick=*/false);
     drawingNewSong = false;
+    if (!displayOnly) {  // 1.36: a song cover (not a photo) may get its title over it
+      memcpy(shownSongKey, transferCacheKey, 16);
+      shownSongKeyValid = true;
+    }
     unsigned long displayTime = millis() - displayStart;
     pendingTransition = 0xFF;  // a later cache hit must not inherit this frame's header byte
     // Green as soon as the cover is on screen, not after the SD save (~0.4 s later).

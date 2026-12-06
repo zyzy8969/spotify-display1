@@ -246,6 +246,8 @@ final class BLEManager: NSObject, ObservableObject {
         packet.append(Data(count: 15))
         p.writeValue(packet, for: c, type: .withResponse)
         log("tx      board screens: \(dark ? "night" : "day")", kind: .tx)
+        // The band follows the board's day / night too.
+        if songTextOn && songTextLook == .band { refreshSongText() }
     }
 
     private var lastPickedTransition: Int?
@@ -254,6 +256,75 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var boardSupportsSpeeds = false
     /// Board said `CAPS:daynight` (BLE_PROTOCOL 1.33): its own screens follow the app's day / night.
     @Published private(set) var boardSupportsDayNight = false
+    /// Board said `CAPS:songtext` (BLE_PROTOCOL 1.36): it paints the title / artist band over the cover.
+    @Published private(set) var boardSupportsSongText = false
+    /// The title and artist over the cover, on the box and on the app's cover (owner, 2026-12-06). Kept between
+    /// launches; switched by the button beside the title or a tap on the title or artist.
+    @Published var songTextOn: Bool = UserDefaults.standard.bool(forKey: "songTextOn") {
+        didSet {
+            UserDefaults.standard.set(songTextOn, forKey: "songTextOn")
+            refreshSongText()
+        }
+    }
+    /// The band now over the song cover (nil = none), for the app's copy.
+    @Published private(set) var songTextLayout: SongTextLayout?
+    /// Title and artist of each song the app has sent, by track id (the names come from `SpotifyManager`).
+    private var songNames: [String: (title: String, artist: String)] = [:]
+    private var lastSongTextKey: Data?
+
+    func noteSongNames(trackId: String, title: String, artist: String) {
+        songNames[trackId] = (title, artist)
+    }
+
+    var songTextLook: SongTextLook {
+        SongTextLook(rawValue: UserDefaults.standard.string(forKey: "songTextLook") ?? "") ?? .band
+    }
+    var songTextPlace: SongTextPlace {
+        SongTextPlace(rawValue: UserDefaults.standard.string(forKey: "songTextPlace") ?? "") ?? .bottom
+    }
+
+    /// Sends (or takes away) the band for the song cover on the box (BLE_PROTOCOL 1.36): cache characteristic,
+    /// magic 0xCAC4E1F2 LE, the cover's key's first 4 bytes, u16 offset, u16 total, style, position, rows, 0,
+    /// then up to 480 mask bytes. The board ignores it unless that cover is on its screen. No reply.
+    func refreshSongText() {
+        let names = lastConfirmedTrackId.flatMap { songNames[$0] }
+        let wanted = songTextOn && !photoHold && names != nil
+        let layout = wanted ? SongTextRenderer.make(title: names!.title, artist: names!.artist) : nil
+        songTextLayout = layout
+        guard boardSupportsSongText, isConnected, let p = peripheral, let c = cacheChar,
+              let key = lastConfirmedCacheKey, key.count >= 4 else { return }
+        let dark = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
+        let style: UInt8 = songTextLook == .onArt ? 2 : (dark ? 0 : 1)
+        let place: UInt8 = songTextPlace == .top ? 1 : 0
+        guard let layout else {
+            if lastSongTextKey != nil {
+                var off = Data([0xF2, 0xE1, 0xC4, 0xCA])
+                off.append(key.prefix(4))
+                off.append(contentsOf: [0, 0, 0, 0, style, place, 0, 0])
+                p.writeValue(off, for: c, type: .withResponse)
+                lastSongTextKey = nil
+                log("tx      song text off", kind: .tx)
+            }
+            return
+        }
+        let total = layout.mask.count
+        var offset = 0
+        while offset < total {
+            let n = min(480, total - offset)
+            var packet = Data([0xF2, 0xE1, 0xC4, 0xCA])
+            packet.append(key.prefix(4))
+            packet.append(UInt8(offset & 0xFF))
+            packet.append(UInt8(offset >> 8))
+            packet.append(UInt8(total & 0xFF))
+            packet.append(UInt8(total >> 8))
+            packet.append(contentsOf: [style, place, UInt8(layout.rows), 0])
+            packet.append(layout.mask.subdata(in: offset..<(offset + n)))
+            p.writeValue(packet, for: c, type: .withResponse)
+            offset += n
+        }
+        lastSongTextKey = key
+        log("tx      song text, \(layout.rows) rows", kind: .tx)
+    }
     /// Board said `CAPS:t128` (BLE_PROTOCOL 1.15): transitions 52-116 exist, it reads the 128-bit mask
     /// and takes speeds for all 117 indices.
     @Published private(set) var boardSupports128 = false
@@ -332,7 +403,7 @@ final class BLEManager: NSObject, ObservableObject {
     /// A photo the person uploaded is on the display: Spotify sends are paused until `endPhotoHold()`.
     @Published private(set) var photoHold = false {
         // Spotify takes the display back (or the link dropped): no GIF is playing any more.
-        didSet { if !photoHold { playingAnimation = nil } }
+        didSet { if !photoHold { playingAnimation = nil }; if oldValue != photoHold { refreshSongText() } }
     }
     /// The GIF on the keychain right now (BLE_PROTOCOL 1.25), as the cover plays it: the board's own
     /// 120 px frames and timing. nil when anything else is shown.
@@ -1109,6 +1180,8 @@ final class BLEManager: NSObject, ObservableObject {
                 boardAckStatus = "Board ACK: cache hit"
                 lastConfirmedCacheKey = cacheKey
                 lastConfirmedTrackId = trackId
+                lastSongTextKey = nil  // a new cover: the board took the old band away
+                refreshSongText()
                 let wasPrefetched = prefetchedKeySources.remove(cacheKeySource) != nil
                 // First song from this album: "new", although its cover came off the card.
                 let firstShow = newToPerson
@@ -1179,6 +1252,8 @@ final class BLEManager: NSObject, ObservableObject {
         boardAckStatus = "Board ACK: image sent"
         lastConfirmedCacheKey = cacheKey
         lastConfirmedTrackId = trackId
+        lastSongTextKey = nil
+        refreshSongText()
         markTrackPlayed(trackId)
         appendLog(TransferLogEntry(
             cacheHit: false, transitionName: lastTransitionName, cacheCheckMs: cacheCheckMs,
@@ -1778,6 +1853,8 @@ final class BLEManager: NSObject, ObservableObject {
         sentTransitionMask = nil
         boardSupportsSpeeds = false
         boardSupportsDayNight = false
+        boardSupportsSongText = false
+        lastSongTextKey = nil
         boardSupports128 = false
         boardSupportsNextTransition = false
         boardSupportsNewSong = false
@@ -2070,6 +2147,11 @@ final class BLEManager: NSObject, ObservableObject {
             if firstTime { applyTransitionSpeeds() }
         }
         if text == "CAPS:next" { boardSupportsNextTransition = true }
+        if text == "CAPS:songtext" {
+            let firstTime = !boardSupportsSongText
+            boardSupportsSongText = true
+            if firstTime && songTextOn { refreshSongText() }
+        }
         if text == "CAPS:newsong" { boardSupportsNewSong = true }
         if text == "CAPS:anim" { boardSupportsAnimation = true }
         if text == "CAPS:replay" { boardSupportsAnimReplay = true }

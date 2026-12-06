@@ -876,6 +876,8 @@ final class SpotifyManager: ObservableObject {
             defer { ble.releaseTransferBackgroundTime() }
             guard let self else { return }
             do {
+                ble.noteSongNames(trackId: capturedId, title: item.name,
+                                  artist: item.artists.map(\.name).joined(separator: ", "))
                 try await ble.processTrack(
                     imageURLs: Array(artURLs.prefix(2)),
                     albumId: capturedAlbumId,
