@@ -1,3 +1,6 @@
+> **BLE_PROTOCOL 1.39:** the board now only talks to the phone paired with its 6-digit code, so these
+> archived scripts can no longer connect to current firmware.
+
 # Python dev tools (archived)
 
 These scripts were the **original development tools** for this project — used to prototype

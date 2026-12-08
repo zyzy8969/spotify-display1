@@ -119,6 +119,130 @@ final class BLEManager: NSObject, ObservableObject {
     /// Optional (older firmware lacks it); never part of the "GATT ready" check.
     private var statusLedChar: CBCharacteristic?
 
+    // BLE_PROTOCOL 1.39: pairing lock and firmware update (owner, 2026-12-08).
+    private let boxUUID = CBUUID(string: "0000FFE7-0000-1000-8000-00805F9B34FB")
+    private var boxChar: CBCharacteristic?
+    /// The board's firmware build number (`CAPS:fw:<n>`); nil until it says, or for older firmware.
+    @Published private(set) var boardFirmwareBuild: Int?
+    /// 0...1 while the board's firmware is being replaced, else nil. Songs wait meanwhile.
+    @Published private(set) var firmwareProgress: Double?
+    @Published private(set) var firmwareError: String?
+    /// Why the phone and box could not pair, in words for the person; nil when fine.
+    @Published private(set) var pairingProblem: String?
+    /// "Forget this box" was used: do not reconnect until asked.
+    @Published private(set) var boxForgotten = false
+    private var firmwareReply: String?
+    private var boxWriteContinuation: CheckedContinuation<Bool, Never>?
+
+    /// The firmware CI puts inside the app (`firmware.bin` and its build number); absent in other builds.
+    private static let bundledFirmware: (build: Int, data: Data)? = {
+        guard let bin = Bundle.main.url(forResource: "firmware", withExtension: "bin"),
+              let version = Bundle.main.url(forResource: "firmware", withExtension: "version"),
+              let text = try? String(contentsOf: version, encoding: .utf8),
+              let build = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let data = try? Data(contentsOf: bin), !data.isEmpty else { return nil }
+        return (build, data)
+    }()
+
+    var firmwareUpdateAvailable: Bool {
+        guard let mine = Self.bundledFirmware, let theirs = boardFirmwareBuild else { return false }
+        return mine.build > theirs
+    }
+
+    /// Sends the app's firmware to the box, which checks it (MD5), writes it to its spare slot and restarts.
+    func updateFirmware() async {
+        guard let firmware = Self.bundledFirmware, firmwareProgress == nil,
+              let p = peripheral, let c = boxChar else { return }
+        firmwareError = nil
+        firmwareReply = nil
+        firmwareProgress = 0
+        holdTransferBackgroundTime()
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer {
+            firmwareProgress = nil
+            UIApplication.shared.isIdleTimerDisabled = false
+            releaseTransferBackgroundTime()
+        }
+        let data = firmware.data
+        var begin = Data([0x01])
+        begin.append(littleEndian(data.count))
+        begin.append(contentsOf: Insecure.MD5.hash(data: data))
+        guard await writeBox(begin, p, c), await waitForFirmwareReply(seconds: 10) == "FW:ready" else {
+            firmwareError = "Your box could not start the update. Try again."
+            return
+        }
+        let step = max(15, min(507, p.maximumWriteValueLength(for: .withoutResponse) - 5))
+        var offset = 0
+        while offset < data.count {
+            let n = min(step, data.count - offset)
+            var packet = Data([0x02])
+            packet.append(littleEndian(offset))
+            packet.append(data.subdata(in: offset..<(offset + n)))
+            guard await writeBox(packet, p, c) else {
+                firmwareError = "The update stopped: your box disconnected. Nothing changed, try again."
+                return
+            }
+            offset += n
+            firmwareProgress = Double(offset) / Double(data.count)
+        }
+        firmwareReply = nil
+        _ = await writeBox(Data([0x03]), p, c)
+        // "FW:ok" can be lost as the box restarts; its build number after reconnecting tells either way.
+        let reply = await waitForFirmwareReply(seconds: 30)
+        if let reply, reply.hasPrefix("FW:error") {
+            firmwareError = "Your box rejected the update (\(reply.dropFirst("FW:error:".count))). It still runs the old software."
+        } else {
+            boardFirmwareBuild = nil
+        }
+    }
+
+    private func littleEndian(_ value: Int) -> Data {
+        Data([UInt8(value & 0xFF), UInt8((value >> 8) & 0xFF), UInt8((value >> 16) & 0xFF), UInt8((value >> 24) & 0xFF)])
+    }
+
+    private func writeBox(_ data: Data, _ p: CBPeripheral, _ c: CBCharacteristic) async -> Bool {
+        guard isConnected, boxChar != nil else { return false }
+        return await withCheckedContinuation { continuation in
+            boxWriteContinuation = continuation
+            p.writeValue(data, for: c, type: .withResponse)
+        }
+    }
+
+    private func waitForFirmwareReply(seconds: Double) async -> String? {
+        let deadline = Date().addingTimeInterval(seconds)
+        while firmwareReply == nil, Date() < deadline, isConnected {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return firmwareReply
+    }
+
+    private func finishBoxWrite(_ ok: Bool) {
+        boxWriteContinuation?.resume(returning: ok)
+        boxWriteContinuation = nil
+    }
+
+    /// The box drops its owner and every pairing, then any phone can pair with it by its code again.
+    func forgetBox() {
+        guard isConnected, let p = peripheral, let c = boxChar else { return }
+        boxForgotten = true
+        p.writeValue(Data([0x04]), for: c, type: .withResponse)
+    }
+
+    func connectAfterForget() {
+        boxForgotten = false
+        startScanning()
+    }
+
+    private func notePairingError(_ error: Error?) {
+        guard let error else { return }
+        if (error as? CBError)?.code == .peerRemovedPairingInformation {
+            pairingProblem = "On this iPhone open Settings > Bluetooth, tap (i) next to Spotify Display, choose Forget This Device, then come back."
+        } else if let att = error as? CBATTError,
+                  att.code == .insufficientAuthentication || att.code == .insufficientEncryption {
+            pairingProblem = "Pairing did not finish. Type the 6-digit code shown on your box. A box already paired to another phone refuses this one."
+        }
+    }
+
     private var readyContinuation: CheckedContinuation<Void, Error>?
     private var cacheContinuation: CheckedContinuation<Bool, Error>?
     private var transferContinuation: CheckedContinuation<Void, Error>?
@@ -1036,7 +1160,7 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     func startScanning() {
-        guard central.state == .poweredOn else { return }
+        guard central.state == .poweredOn, !boxForgotten else { return }
         statusMessage = "Scanning for Spotify Display…"
         central.scanForPeripherals(withServices: [serviceUUID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
     }
@@ -2241,6 +2365,9 @@ final class BLEManager: NSObject, ObservableObject {
         msgChar = nil
         brightnessChar = nil
         statusLedChar = nil
+        boxChar = nil
+        boardFirmwareBuild = nil
+        finishBoxWrite(false)
         boardSupportsStatusLed = false
         boardSupportsLights = false
         connectedAt = nil
@@ -2490,20 +2617,21 @@ final class BLEManager: NSObject, ObservableObject {
 
     private func signalReady() {
         sawReady = true
+        pairingProblem = nil
         if let c = readyContinuation {
             readyContinuation = nil
             c.resume()
         }
     }
 
-    private func waitForReady() async throws {
+    private func waitForReady(seconds: Double = 6) async throws {
         if sawReady { return }
         readyCheckGen &+= 1
         let myGen = readyCheckGen
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             self.readyContinuation = cont
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 guard self.readyCheckGen == myGen, let c = self.readyContinuation else { return }
                 self.readyContinuation = nil
                 c.resume(throwing: SpotifyDisplayError.bleTimeout)
@@ -2547,6 +2675,8 @@ final class BLEManager: NSObject, ObservableObject {
             boardSupportsTransitionMask = true
             if firstTime { applyTransitionPrefs() }
         }
+        if text.hasPrefix("CAPS:fw:") { boardFirmwareBuild = Int(text.dropFirst("CAPS:fw:".count)) }
+        if text.hasPrefix("FW:") { firmwareReply = text }
         if text == "CAPS:speeds" {
             let firstTime = !boardSupportsSpeeds
             boardSupportsSpeeds = true
@@ -2798,8 +2928,13 @@ final class BLEManager: NSObject, ObservableObject {
         if let status = statusChar {
             p.readValue(for: status)
         }
+        // Reading it needs a paired link (1.39): on a new phone iOS asks for the code first.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if self.isConnected, !self.sawReady { self.statusMessage = "Type the code shown on your box" }
+        }
         do {
-            try await waitForReady()
+            try await waitForReady(seconds: 65)
             if !readyEpochCommittedForConnection {
                 readyEpoch &+= 1
                 readyEpochCommittedForConnection = true
@@ -2902,6 +3037,7 @@ extension BLEManager: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         Task { @MainActor in
             self.statusMessage = "Connect failed"
+            self.notePairingError(error)
             self.startScanning()
         }
     }
@@ -2915,6 +3051,7 @@ extension BLEManager: CBCentralManagerDelegate {
             self.sdCacheEntryCount = nil
             self.sdCacheCountLoading = false
             self.resetGattState()
+            self.notePairingError(error)
             self.statusMessage = "Disconnected — retrying…"
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 self.startScanning()
@@ -2930,7 +3067,7 @@ extension BLEManager: CBPeripheralDelegate {
             for s in services where s.uuid == self.serviceUUID {
                 peripheral.discoverCharacteristics(
                     [self.statusUUID, self.cacheUUID, self.imageUUID, self.messageUUID, self.brightnessUUID,
-                     self.statusLedUUID],
+                     self.statusLedUUID, self.boxUUID],
                     for: s
                 )
             }
@@ -2947,6 +3084,7 @@ extension BLEManager: CBPeripheralDelegate {
                 case self.imageUUID: self.imageChar = ch
                 case self.messageUUID: self.msgChar = ch
                 case self.brightnessUUID: self.brightnessChar = ch
+                case self.boxUUID: self.boxChar = ch
                 case self.statusLedUUID:
                     self.statusLedChar = ch
                     self.boardSupportsStatusLed = true
@@ -2966,7 +3104,10 @@ extension BLEManager: CBPeripheralDelegate {
         // arrived last. CACHE_RENDERED and SUCCESS were lost that way, causing bogus "render
         // confirmation missing" re-sends and 8 s SUCCESS timeouts. Callbacks arrive in order on the
         // main queue, so per-callback copies keep every message.
-        guard error == nil, let data = characteristic.value else { return }
+        guard error == nil, let data = characteristic.value else {
+            Task { @MainActor in self.notePairingError(error) }
+            return
+        }
         let uuid = characteristic.uuid
         Task { @MainActor in
             switch uuid {
@@ -3021,6 +3162,8 @@ extension BLEManager: CBPeripheralDelegate {
                                 error: Error?) {
         let uuid = characteristic.uuid
         Task { @MainActor in
+            if uuid == self.boxUUID { self.finishBoxWrite(error == nil) }
+            self.notePairingError(error)
             guard let img = self.imageChar, img.uuid == uuid else { return }
             if self.imageWriteAcksPending > 0 { self.imageWriteAcksPending -= 1 }
             if self.imageWriteAcksPending == 0 {

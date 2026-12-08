@@ -36,6 +36,7 @@ struct SettingsView: View {
     @State private var showBrightness = false
     @State private var brightnessValue: Double = 200
     @State private var confirmClear = false
+    @State private var confirmForget = false
     /// Each page grows out of the row (or the box card) that opened it (iOS 18 zoom; a push before that).
     @Namespace private var zoomNS
 
@@ -145,6 +146,8 @@ struct SettingsView: View {
                     }
                 }
 
+                yourBoxSection
+
                 BoxSection(label: "Storage", top: 16) {
                     StatsPanel {
                         BoxButtonRow(row: BoxRow(title: "Stats")) { path.append(.stats) }
@@ -174,6 +177,53 @@ struct SettingsView: View {
     }
 
     // MARK: Pieces
+
+    /// Firmware update and the pairing lock (BLE_PROTOCOL 1.39).
+    private var yourBoxSection: some View {
+        BoxSection(label: "Your box", top: 16) {
+            StatsPanel {
+                if let progress = bleManager.firmwareProgress {
+                    BoxRow(title: "Updating your box", value: "\(Int(progress * 100))%", trailing: .none)
+                    ProgressView(value: progress)
+                        .tint(theme.sliderTint)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
+                } else if bleManager.firmwareUpdateAvailable {
+                    BoxButtonRow(row: BoxRow(title: "Update your box", value: "New version")) {
+                        Task { await bleManager.updateFirmware() }
+                    }
+                } else {
+                    BoxRow(title: "Box software",
+                           value: bleManager.boardFirmwareBuild == nil ? "Not connected" : "Up to date", trailing: .none)
+                }
+                StatsPanelRule()
+                if bleManager.boxForgotten {
+                    BoxButtonRow(row: BoxRow(title: "Pair a box")) { bleManager.connectAfterForget() }
+                } else {
+                    BoxButtonRow(row: BoxRow(title: "Forget this box", trailing: .none,
+                                             titleColor: bleManager.isConnected ? theme.destructive : theme.inkFaint)) {
+                        confirmForget = true
+                    }
+                    .disabled(!bleManager.isConnected || bleManager.firmwareProgress != nil)
+                }
+            }
+            BoxFootnote(text: yourBoxFootnote)
+        }
+        .alert("Forget this box?", isPresented: $confirmForget) {
+            Button("Cancel", role: .cancel) {}
+            Button("Forget", role: .destructive) { bleManager.forgetBox() }
+        } message: {
+            Text("Any phone can then pair with it using the code on its screen. Also forget Spotify Display in iPhone Settings > Bluetooth.")
+        }
+    }
+
+    private var yourBoxFootnote: String {
+        if let problem = bleManager.pairingProblem { return problem }
+        if let error = bleManager.firmwareError { return error }
+        if bleManager.boxForgotten { return "Forgotten. In iPhone Settings > Bluetooth, forget Spotify Display too, then tap Pair a box." }
+        if bleManager.firmwareProgress != nil { return "Keep the app open and your box plugged in. This takes about a minute." }
+        return "Only this phone can use your box."
+    }
 
     /// Figma: the cover the box is showing, "Connected" (or looking) and how many covers it keeps.
     /// Tapping it opens Saved on your box.

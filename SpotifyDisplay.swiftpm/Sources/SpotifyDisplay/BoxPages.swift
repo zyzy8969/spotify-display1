@@ -369,7 +369,24 @@ struct SongDetailsPage: View {
     @ObservedObject var bleManager: BLEManager
     @Environment(\.theme) private var theme
 
+    /// The look options stay folded away (owner, 2026-12-08: "i do want to simplify").
+    @State private var showLook = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var newOK: Bool { bleManager.songText2Usable }
+
+    /// "Automatic · Bottom", "Custom · Whole screen".
+    private var lookValue: String {
+        let place = bleManager.songTextEffectivePlace
+        let placeName = place == .screen ? "Whole screen" : (place == .top ? "Top" : "Bottom")
+        let colours: String
+        switch bleManager.songTextEffectiveColourMode {
+        case .auto: colours = "Automatic"
+        case .cover: colours = "Album cover"
+        case .custom: colours = "Custom"
+        }
+        return colours + " \u{00B7} " + placeName
+    }
 
     private var placeOptions: [(SongTextPlace, String)] {
         var options: [(SongTextPlace, String)] = [(SongTextPlace.bottom, "Bottom band"), (SongTextPlace.top, "Top band")]
@@ -451,6 +468,15 @@ struct SongDetailsPage: View {
                 }
                 BoxFootnote(text: showFootnote)
             }
+            BoxSection(label: "Look") {
+                StatsPanel {
+                    BoxButtonRow(row: BoxRow(title: showLook ? "Hide look options" : "Change the look",
+                                             value: showLook ? nil : lookValue)) {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showLook.toggle() }
+                    }
+                }
+            }
+            if showLook {
             BoxSection(label: "Colours") {
                 BoxSegmented(selection: Binding(get: { bleManager.songTextEffectiveColourMode },
                                                 set: { bleManager.songTextColourMode = $0 }),
@@ -532,6 +558,7 @@ struct SongDetailsPage: View {
                                                 set: { bleManager.songTextFadeMs = $0 }),
                              options: fadeOptions)
                 BoxFootnote(text: "How slowly the words fade in and out, on the box and here.")
+            }
             }
         }
         .animation(.easeOut(duration: 0.2), value: bleManager.songTextColourMode)

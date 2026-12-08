@@ -15,6 +15,7 @@
 // (docs/L2CAP_PLAN.md). Same GATT table and behaviour as before.
 #include <NimBLEDevice.h>
 #include <Preferences.h>
+#include <Update.h>  // BLE_PROTOCOL 1.39: firmware from the app
 // Inflate (raw DEFLATE) lives in the S3 ROM: no library, no flash cost. BLE_PROTOCOL 1.11.
 #include "esp32s3/rom/miniz.h"
 // JPEG covers (BLE_PROTOCOL 1.27): TJpgDec also lives in the S3 ROM. Its output is dithered by the
@@ -587,10 +588,58 @@ static void publishLink() {
   }
 }
 
+// ---- BLE_PROTOCOL 1.39: pairing lock and firmware update (owner, 2026-12-08) ----
+// Every write (and the status read) needs a link paired with the 6-digit code on this screen, and the first phone
+// that pairs becomes the owner: any other is dropped. "Forget" in the owner's app is the only way back (or a cable).
+#ifndef FW_BUILD
+#define FW_BUILD 0  // commit time of the last firmware change (tools/fw_version.py)
+#endif
+#define BOX_CHAR_UUID "0000ffe7-0000-1000-8000-00805f9b34fb"
+#define BOX_OP_FW_BEGIN 0x01   // [op][size u32 LE][md5 16]
+#define BOX_OP_FW_DATA 0x02    // [op][offset u32 LE][bytes]
+#define BOX_OP_FW_COMMIT 0x03  // [op]
+#define BOX_OP_FORGET 0x04     // [op]
+#define AUTH_TIMEOUT_MS 60000
+#define FW_MAX_BYTES 0x330000  // one app slot of default_8MB.csv
+volatile bool linkAuthed = false;       // paired with the code, and the owner's phone
+volatile uint32_t linkConnectedAt = 0;
+volatile uint32_t pairCode = 0;
+volatile bool pairCodePending = false, pairDonePending = false, ownerSavePending = false, ownerForgetPending = false;
+static char ownerId[18] = {0};          // the owner's identity address, "" = nobody yet
+static uint8_t* fwBuf = nullptr;        // PSRAM: the whole new firmware, written to flash only once complete
+volatile uint32_t fwSize = 0, fwGot = 0;
+static uint8_t fwMd5[16];
+volatile bool fwBeginPending = false, fwCommitPending = false, fwBad = false;
+
 // Server callbacks - handle connection/disconnection events
 class MyServerCallbacks: public NimBLEServerCallbacks {
+    uint32_t onPassKeyDisplay() override {
+        pairCode = esp_random() % 1000000u;
+        pairCodePending = true;  // loop() draws it
+        return pairCode;
+    }
+
+    void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
+        const std::string id = connInfo.getIdAddress().toString();
+        const bool withCode = connInfo.isEncrypted() && connInfo.isAuthenticated();
+        if (!withCode || (ownerId[0] && id != ownerId)) {
+            Serial.println(withCode ? "BLE: not the owner's phone, dropped" : "BLE: pairing failed, dropped");
+            if (connInfo.isBonded()) NimBLEDevice::deleteBond(connInfo.getIdAddress());
+            NimBLEDevice::getServer()->disconnect(connInfo.getConnHandle());
+            return;
+        }
+        if (!ownerId[0]) {
+            strlcpy(ownerId, id.c_str(), sizeof(ownerId));
+            ownerSavePending = true;
+        }
+        linkAuthed = true;
+        pairDonePending = true;
+    }
+
     void onConnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo) override {
         deviceConnected = true;
+        linkAuthed = false;
+        linkConnectedAt = millis();
         Serial.println("BLE Client connected");
 
         // Keep the status value readable as 0x01. Notifications sent here are dropped because
@@ -622,6 +671,7 @@ class MyServerCallbacks: public NimBLEServerCallbacks {
         // Ask for the LE 2M PHY (BLE 5; ESP32-S3 and iPhone 8+ support it): twice the radio bit
         // rate. The phone may decline; the outcome is logged from loop() as "BLE: PHY tx=… rx=…".
         pServer->updatePhy(h, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_CODED_ANY);
+        NimBLEDevice::startSecurity(h);  // 1.39: encrypt (known phone) or ask for the code (new one)
     }
 
     void onMTUChange(uint16_t MTU, NimBLEConnInfo& connInfo) override {
@@ -631,6 +681,7 @@ class MyServerCallbacks: public NimBLEServerCallbacks {
 
     void onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) override {
         deviceConnected = false;
+        linkAuthed = false;
         bleDisconnectCount++;
         nextDrawTransition = 0xFF;
         ledIdleRainbow = false;  // 1.22: the app sends it again after reconnecting
@@ -1336,7 +1387,7 @@ class L2capCallbacks : public NimBLEL2CAPChannelCallbacks {
     }
     void onRead(NimBLEL2CAPChannel* channel, std::vector<uint8_t>& data) override {
         l2capSdus++;
-        if (l2capBroken) return;
+        if (l2capBroken || !linkAuthed) return;
         size_t i = 0;
         while (i < data.size()) {
             if (l2RecHdrHave < 3) {
@@ -1516,6 +1567,33 @@ class StatusLedCallbacks: public NimBLECharacteristicCallbacks {
                 ledLoadColour = colour;
                 ledPrefsDirty = true;
             }
+        }
+    }
+};
+
+// 1.39: firmware update and "forget this phone". Only copies bytes and sets flags.
+class BoxCallbacks: public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic *pCharacteristic, NimBLEConnInfo& connInfo) override {
+        const std::string value = pCharacteristic->getValue();
+        const uint8_t* v = (const uint8_t*)value.data();
+        const size_t len = value.length();
+        if (!len) return;
+        if (v[0] == BOX_OP_FW_BEGIN && len == 21) {
+            fwSize = (uint32_t)v[1] | ((uint32_t)v[2] << 8) | ((uint32_t)v[3] << 16) | ((uint32_t)v[4] << 24);
+            memcpy(fwMd5, v + 5, 16);
+            fwGot = 0;
+            fwBad = false;
+            fwBeginPending = true;
+        } else if (v[0] == BOX_OP_FW_DATA && len > 5) {
+            const uint32_t offset = (uint32_t)v[1] | ((uint32_t)v[2] << 8) | ((uint32_t)v[3] << 16) | ((uint32_t)v[4] << 24);
+            const uint32_t n = len - 5;
+            if (!fwBuf || offset != fwGot || offset + n > fwSize) { fwBad = true; return; }
+            memcpy(fwBuf + offset, v + 5, n);
+            fwGot = offset + n;
+        } else if (v[0] == BOX_OP_FW_COMMIT) {
+            fwCommitPending = true;
+        } else if (v[0] == BOX_OP_FORGET) {
+            ownerForgetPending = true;
         }
     }
 };
@@ -1975,7 +2053,8 @@ static uint16_t box565Lerp(uint16_t a, uint16_t b, float k) {
 
 static bool screenDay = false;  // false = night (default)
 
-enum BoardScreen : uint8_t { BOARD_SCREEN_NONE, BOARD_SCREEN_BOOT, BOARD_SCREEN_WAITING, BOARD_SCREEN_READY };
+enum BoardScreen : uint8_t { BOARD_SCREEN_NONE, BOARD_SCREEN_BOOT, BOARD_SCREEN_WAITING, BOARD_SCREEN_READY,
+                             BOARD_SCREEN_PAIRING };
 static BoardScreen boardScreen = BOARD_SCREEN_NONE;  // the board screen last drawn (redrawn on a theme change)
 
 static inline uint16_t boxBg() { return screenDay ? BOX_DAY_BG : BOX_NIGHT_BG; }
@@ -2162,8 +2241,18 @@ void showNoCardScreen() {
     boxStatusScreen("no memory card", "INSERT CARD \x7F RESTART", BOX_RED, true);
 }
 
+// 1.39: the code to type into the iPhone's pairing popup.
+static void showPairingScreen() {
+    animActive = false;
+    char code[8];
+    snprintf(code, sizeof(code), "%03u %03u", (unsigned)(pairCode / 1000), (unsigned)(pairCode % 1000));
+    boxStatusScreen(code, "TYPE IT ON YOUR PHONE", BOX_BLUE, false);
+    boardScreen = BOARD_SCREEN_PAIRING;
+}
+
 static void redrawBoardScreen() {
     switch (boardScreen) {
+        case BOARD_SCREEN_PAIRING: showPairingScreen(); break;
         case BOARD_SCREEN_BOOT: showBootScreen(); break;
         case BOARD_SCREEN_WAITING: showWaitingScreen(); break;
         case BOARD_SCREEN_READY: showReadyScreen(); break;
@@ -2213,6 +2302,19 @@ void setupBLE() {
     NimBLEDevice::setCustomGapHandler(onGapEvent);
     // Request maximum MTU for faster data transfer (512 byte payload vs 20 byte default)
     NimBLEDevice::setMTU(517);  // 512 payload + 5 header bytes
+    // BLE_PROTOCOL 1.39: bonded, encrypted, with a code this screen shows (LE Secure Connections).
+    NimBLEDevice::setSecurityAuth(true, true, true);
+    NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
+    NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
+    NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
+    {
+        Preferences prefs;
+        if (prefs.begin("pair", true)) {
+            prefs.getString("owner", ownerId, sizeof(ownerId));
+            prefs.end();
+        }
+        Serial.println(ownerId[0] ? "BLE: locked to its owner's phone" : "BLE: no owner yet, the first phone to pair is it");
+    }
     // BLE_PROTOCOL 1.30: image transfers over an L2CAP channel (the app opens it after `CAPS:l2cap:<psm>`).
     l2Rec.reserve(L2CAP_REC_MAX);
     NimBLEDevice::createL2CAPServer()->createService(L2CAP_PSM, L2CAP_SDU_MTU, &l2capCallbacks);
@@ -2235,14 +2337,16 @@ void setupBLE() {
     // Status characteristic (Read, Notify) - Ready signal
     pStatusChar = pService->createCharacteristic(
         STATUS_CHAR_UUID,
-        NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY
+        NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY |
+        NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN
     );
     Serial.println("  + Status characteristic (ffe1)");
 
     // Cache check characteristic (Write, Notify) - Cache validation
     pCacheChar = pService->createCharacteristic(
         CACHE_CHAR_UUID,
-        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY |
+        NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN
     );
     pCacheChar->setCallbacks(new CacheCheckCallbacks());
     Serial.println("  + Cache check characteristic (ffe2)");
@@ -2253,7 +2357,8 @@ void setupBLE() {
         IMAGE_CHAR_UUID,
         NIMBLE_PROPERTY::WRITE |
         NIMBLE_PROPERTY::WRITE_NR |
-        NIMBLE_PROPERTY::NOTIFY
+        NIMBLE_PROPERTY::NOTIFY |
+        NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN
     );
     pImageChar->setCallbacks(new ImageTransferCallbacks());
     Serial.println("  + Image transfer characteristic (ffe3)");
@@ -2268,7 +2373,7 @@ void setupBLE() {
     // Brightness characteristic (Write) - backlight PWM level 0..255
     pBrightnessChar = pService->createCharacteristic(
         BRIGHTNESS_CHAR_UUID,
-        NIMBLE_PROPERTY::WRITE
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN
     );
     pBrightnessChar->setCallbacks(new BrightnessCallbacks());
     Serial.println("  + Brightness characteristic (ffe5)");
@@ -2276,10 +2381,18 @@ void setupBLE() {
     // Status LED brightness (Write) - 0..255 of the LED's safe cap (BLE_PROTOCOL 1.13)
     NimBLECharacteristic* pLedChar = pService->createCharacteristic(
         STATUS_LED_CHAR_UUID,
-        NIMBLE_PROPERTY::WRITE
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN
     );
     pLedChar->setCallbacks(new StatusLedCallbacks());
     Serial.println("  + Status LED characteristic (ffe6)");
+
+    // Box management (Write): firmware update and forget (BLE_PROTOCOL 1.39)
+    NimBLECharacteristic* pBoxChar = pService->createCharacteristic(
+        BOX_CHAR_UUID,
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN
+    );
+    pBoxChar->setCallbacks(new BoxCallbacks());
+    Serial.println("  + Box characteristic (ffe7)");
 
     // Start the service
     pService->start();
@@ -4244,8 +4357,96 @@ static void readyScreenStep() {
   showReadyScreen();
 }
 
+static void boxNotify(const char* text) {
+  if (!deviceConnected || !pMsgChar) return;
+  pMsgChar->setValue(text);
+  bleNotify(pMsgChar);
+}
+
+// 1.39, loop() only: the code screen, the owner, and a firmware update.
+static void boxManageStep() {
+  if (pairCodePending) {
+    pairCodePending = false;
+    readyScreenDue = false;
+    showPairingScreen();
+  }
+  if (pairDonePending) {
+    pairDonePending = false;
+    if (boardScreen == BOARD_SCREEN_PAIRING) {
+      showBootScreen();
+      readyScreenDue = true;
+      readyScreenAt = millis() + READY_SCREEN_DELAY_MS;
+    }
+  }
+  if (ownerSavePending) {
+    ownerSavePending = false;
+    Preferences prefs;
+    if (prefs.begin("pair", false)) {
+      prefs.putString("owner", ownerId);
+      prefs.end();
+    }
+    Serial.println("BLE: this phone is now the owner");
+  }
+  if (ownerForgetPending) {
+    ownerForgetPending = false;
+    Preferences prefs;
+    if (prefs.begin("pair", false)) {
+      prefs.clear();
+      prefs.end();
+    }
+    ownerId[0] = 0;
+    NimBLEDevice::deleteAllBonds();
+    if (deviceConnected) pServer->disconnect(peerConnHandle);
+    Serial.println("BLE: owner forgotten");
+  }
+  if (deviceConnected && !linkAuthed && millis() - linkConnectedAt > AUTH_TIMEOUT_MS) {
+    linkConnectedAt = millis();
+    pServer->disconnect(peerConnHandle);
+    Serial.println("BLE: not paired in time, dropped");
+  }
+
+  if (fwBeginPending) {
+    fwBeginPending = false;
+    free(fwBuf);
+    fwBuf = (fwSize > 0 && fwSize <= FW_MAX_BYTES) ? (uint8_t*)ps_malloc(fwSize) : nullptr;
+    if (fwBuf) {
+      boxStatusScreen("updating", "KEEP IT PLUGGED IN", BOX_BLUE, false);
+      boardScreen = BOARD_SCREEN_NONE;
+      boxNotify("FW:ready");
+      Serial.printf("Update: receiving %lu bytes\n", (unsigned long)fwSize);
+    } else {
+      boxNotify("FW:error:memory");
+    }
+  }
+  if (fwCommitPending) {
+    fwCommitPending = false;
+    const char* err = nullptr;
+    if (!fwBuf || fwBad || fwGot != fwSize) {
+      err = "FW:error:incomplete";
+    } else if (!Update.begin(fwSize)) {
+      err = "FW:error:space";
+    } else {
+      char hex[33];
+      for (int i = 0; i < 16; i++) snprintf(hex + i * 2, 3, "%02x", fwMd5[i]);
+      Update.setMD5(hex);  // end() refuses the image if the written bytes do not match
+      if (Update.write(fwBuf, fwSize) != fwSize || !Update.end(true)) {
+        Update.abort();
+        err = "FW:error:verify";
+      }
+    }
+    Serial.println(err ? err : "Update: written, restarting");
+    boxNotify(err ? err : "FW:ok");
+    if (!err) {
+      delay(800);  // let the notify out
+      ESP.restart();
+    }
+    showBootScreen();
+  }
+}
+
 void loop() {
   ledPoll();
+  boxManageStep();
   waitingScreenFlashStep();  // searching: the screen's blue squares flash with the LED
   readyScreenStep();
 
@@ -4437,6 +4638,13 @@ void loop() {
         pMsgChar->setValue("CAPS:songtext3");
         bleNotify(pMsgChar);
       }
+    }
+    // BLE_PROTOCOL 1.39: this firmware's build number; the app offers an update when it carries a newer one.
+    {
+      char fw[24];
+      snprintf(fw, sizeof(fw), "CAPS:fw:%lu", (unsigned long)FW_BUILD);
+      pMsgChar->setValue(fw);
+      bleNotify(pMsgChar);
     }
     // BLE_PROTOCOL 1.14: the board understands the transition-speeds write and appends the speed
     // to TRANSITION_START.
@@ -4985,7 +5193,9 @@ void loop() {
     // hit or transfer, both handled earlier in this same loop() pass) before we get here. Drawing the
     // "Play some music" screen then would cover the song, and the app (which got its ACK) would not
     // resend until the next skip. Only show the connected/ready screens when no cover is up.
-    if (!panelShowsImage) {
+    if (boardScreen == BOARD_SCREEN_PAIRING) {
+      Serial.println("BLE: Connected, waiting for the pairing code");
+    } else if (!panelShowsImage) {
       if (boardScreen != BOARD_SCREEN_BOOT) showBootScreen();  // "connecting": the logo, not "searching"
       readyScreenDue = true;
       readyScreenAt = millis() + READY_SCREEN_DELAY_MS;
@@ -5003,7 +5213,7 @@ void loop() {
     Serial.println("BLE: Client connected, ready for data");
   }
 
-  if (deviceConnected && millis() - lastHeartbeatMs >= HEARTBEAT_INTERVAL_MS) {
+  if (deviceConnected && linkAuthed && millis() - lastHeartbeatMs >= HEARTBEAT_INTERVAL_MS) {
     lastHeartbeatMs = millis();
     pMsgChar->setValue("HB");
     bleNotify(pMsgChar);

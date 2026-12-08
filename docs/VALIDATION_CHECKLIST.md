@@ -360,3 +360,16 @@ Paste your GIPHY key on the Photos page's GIFs tab (or Settings > Advanced) firs
       follows the frames' colours smoothly, no flicker; with nothing playing it still follows (not the idle
       rainbow). Serial shows `Animation glow colours: <n>ms` (expect well under 200 ms). Other song light
       modes are unchanged during a GIF.
+
+## BLE 1.38 / 1.39 (2026-12-08): timed words, pairing lock, firmware update
+
+Flash by cable once first (`pio run -t upload`): the flash layout changed.
+
+- [ ] Pairing: the box shows a 6-digit code, the iPhone asks for it, then the cover arrives.
+- [ ] Reboot the box and force-quit the app: it reconnects with no code.
+- [ ] A second phone (or one that was never paired) cannot connect.
+- [ ] Settings > Forget this box, forget it in iPhone Bluetooth settings, Pair a box: a new code appears and works.
+- [ ] Locked phone: song changes still reach the box.
+- [ ] Update: install an app built after a later firmware change; "Update your box" appears, the bar fills, the box
+      restarts and shows "Up to date". Unplugging mid-update leaves the old firmware working.
+- [ ] Timed words at Start, End and Both, also with the phone locked.

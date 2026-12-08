@@ -24,6 +24,10 @@ struct TransitionPickerView: View {
     @State private var listFilter: Filter = .all
     /// The "More" section (bulk shortcuts, groups, reset) is folded away until asked for.
     @State private var showMore = false
+    /// The page opens on a dozen favourites; the full list, search and tools are one tap away
+    /// (owner, 2026-12-08: "i do want to simplify").
+    @State private var showAll = false
+    private static let favouriteIDs = [22, 19, 0, 21, 18, 3, 12, 4, 27, 26, 91, 99]
 
     /// On = only switched-on ones, All = every transition. Shuffle isn't a filter: it opens the swipe deck.
     private enum Filter: Hashable { case on, all, shuffle }
@@ -42,10 +46,12 @@ struct TransitionPickerView: View {
                 // Speed first (owner, 2026-12-04: "speed should be on the top").
                 speedSection
                     .padding(.top, 14)
-                filterControl(enabled: enabled)
-                    .padding(.top, 22)
-                searchField
-                    .padding(.top, 10)
+                if showAll {
+                    filterControl(enabled: enabled)
+                        .padding(.top, 22)
+                    searchField
+                        .padding(.top, 10)
+                }
                 if !bleManager.boardSupportsTransitionMask && bleManager.isConnected {
                     Text("This display's firmware is older than BLE protocol 1.12, so it picks from every transition no matter what is switched on here. Flash the new firmware to use this list.")
                         .themeText(.footnote)
@@ -53,12 +59,25 @@ struct TransitionPickerView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10)
                 }
-                grid(enabled: enabled)
-                    .padding(.top, 14)
-                swipeLink
-                    .padding(.top, 14)
-                moreSection
-                    .padding(.top, 18)
+                if showAll {
+                    grid(enabled: enabled)
+                        .padding(.top, 14)
+                    swipeLink
+                        .padding(.top, 14)
+                    moreSection
+                        .padding(.top, 18)
+                } else {
+                    favourites(enabled: enabled)
+                        .padding(.top, 22)
+                }
+                StatsPanel {
+                    BoxButtonRow(row: BoxRow(title: showAll ? "Show favourites only"
+                                                            : "All \(TransitionCatalog.all.count) transitions")) {
+                        query = ""
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showAll.toggle() }
+                    }
+                }
+                .padding(.top, 18)
             }
             .padding(.horizontal, theme.margin)
             .padding(.bottom, 32)
@@ -89,6 +108,24 @@ struct TransitionPickerView: View {
             albumArt: bleManager.currentAlbumArt,
             opening: opening
         )
+    }
+
+    private func favourites(enabled: Int) -> some View {
+        let off = TransitionPrefs.disabledSet(from: disabledRaw)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Favourites")
+                .themeText(.eyebrow)
+                .foregroundStyle(theme.inkFaint)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                ForEach(Self.favouriteIDs.compactMap { TransitionCatalog.info(id: $0) }) { info in
+                    tile(info, on: !off.contains(info.id))
+                }
+            }
+            Text("Your box picks from the \(enabled) switched on. Tap one to switch it on or off.")
+                .themeText(.footnote)
+                .foregroundStyle(theme.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     // MARK: - Header and filter

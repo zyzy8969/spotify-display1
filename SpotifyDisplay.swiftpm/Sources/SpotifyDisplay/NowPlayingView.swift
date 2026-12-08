@@ -1376,6 +1376,7 @@ struct NowPlayingScreen: View {
     /// What the song bar's line says instead of the bar: no box (steady, from the connection itself), else the
     /// held problem.
     private var songLineNote: String? {
+        if bleManager.pairingProblem != nil { return "Pairing problem: see Settings" }
         if !bleManager.isConnected { return "Not connected to your box" }
         return heldNote
     }

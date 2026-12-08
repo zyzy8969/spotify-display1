@@ -2,7 +2,30 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.38** (timed words: after the cover and / or at the end of the song.)
+Version: **1.39** (pairing lock; firmware update from the app.)
+
+Changes in 1.39 (2026-12-08; owner-approved). **Breaking** for clients that do not pair (the Python tools).
+- The board is bonded + MITM + LE Secure Connections, IO "display only". On connect it requests security; a new
+  phone must type the 6-digit code shown on the board's screen. The first phone that pairs is the **owner**
+  (identity address kept in NVS); any other, and any link paired without the code, is disconnected. A link not
+  paired within 60 s is dropped.
+- Reading ffe1 and writing ffe2, ffe3, ffe5, ffe6, ffe7 need that authenticated link; L2CAP data (1.30) is
+  ignored without it; `HB` is sent only on it.
+- New characteristic **ffe7** (write with response). First byte is the op:
+
+  | Op | Bytes | Meaning |
+  |---|---|---|
+  | 0x01 | size u32 LE, MD5 (16) | start a firmware update; board answers `FW:ready` or `FW:error:memory` on ffe4 |
+  | 0x02 | offset u32 LE, data | next piece, in order (at most 507 bytes of data) |
+  | 0x03 | - | verify and write; `FW:ok` then restart, or `FW:error:incomplete|space|verify` (old firmware stays) |
+  | 0x04 | - | forget the owner: delete every bond and disconnect |
+
+- The stats reply adds **`CAPS:fw:<build>`** (commit time of the last firmware change). The app carries a
+  firmware build and offers it when that is newer.
+- Flash layout is now two app slots (`default_8MB.csv`): one flash by cable is needed to change over.
+- There is no reset on the board itself: a lost owner phone means erasing the board by cable
+  (`pio run -t erase`, then upload).
+
 
 Changes in 1.38 (2026-12-08; owner-approved). Additive, no reply, one new `CAPS:`. 1.36 and 1.37 are unchanged.
 - The board says **`CAPS:songtext3`** right after `CAPS:songtext2`. Apps never send the 1.38 write without it.

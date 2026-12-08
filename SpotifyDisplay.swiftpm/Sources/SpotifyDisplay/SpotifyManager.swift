@@ -781,6 +781,8 @@ final class SpotifyManager: ObservableObject {
         // A photo the person uploaded is on the display: keep following Spotify for the app's own
         // screen, but send nothing until they tap "Back to Spotify". The automatic start-up picture
         // is different: a song is here, so its cover takes over.
+        // The box is taking new software: nothing else goes to it until it is done.
+        if bleManager.firmwareProgress != nil { return }
         if bleManager.photoHold {
             guard bleManager.photoHoldIsStartup else { return }
             bleManager.endPhotoHold()
