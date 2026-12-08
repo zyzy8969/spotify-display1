@@ -2,6 +2,7 @@ import XCTest
 @testable import SpotifyDisplay
 
 /// The packets the box checks byte for byte (BLE_PROTOCOL 1.39).
+@MainActor
 final class FirmwareUpdateTests: XCTestCase {
     func testBeginPacketIs21BytesWithSizeAndMD5() {
         let image = Data(repeating: 0xAB, count: 0x012345)
