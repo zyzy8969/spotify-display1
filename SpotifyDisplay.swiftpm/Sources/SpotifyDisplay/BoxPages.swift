@@ -765,6 +765,9 @@ struct AdvancedPage: View {
     @AppStorage(Onboarding.doneKey) private var onboardingDone = true
     @State private var clientID = ""
     @State private var savedNote: String?
+    @State private var confirmDemo = false
+    @State private var confirmRestore = false
+    private var demoBackup: Bool { AppReset.hasDemoBackup }
 
     var body: some View {
         BoxSubpage(title: "Advanced") {
@@ -817,6 +820,30 @@ struct AdvancedPage: View {
                     BoxButtonRow(row: BoxRow(title: "Set up the box again")) { onboardingDone = false }
                 }
                 BoxFootnote(text: "Runs the first-launch steps again. Your saved covers stay.")
+            }
+            BoxSection(label: "Demo (testing only)") {
+                StatsPanel {
+                    BoxButtonRow(row: BoxRow(title: "Start a demo", trailing: .none)) { confirmDemo = true }
+                    if demoBackup {
+                        StatsPanelRule()
+                        BoxButtonRow(row: BoxRow(title: "Restore my settings", trailing: .none)) { confirmRestore = true }
+                    }
+                }
+                BoxFootnote(text: demoBackup
+                            ? "A demo is running. Restore puts your own settings and files back."
+                            : "Starts over at setup for someone new. Spotify and GIPHY stay connected; your settings are backed up first.")
+            }
+            .alert("Start a demo?", isPresented: $confirmDemo) {
+                Button("Cancel", role: .cancel) {}
+                Button("Start") { AppReset.startDemo() }
+            } message: {
+                Text("Your settings and files are backed up, then the app closes. Open it again to set up from the start. Spotify and GIPHY stay connected.")
+            }
+            .alert("Restore your settings?", isPresented: $confirmRestore) {
+                Button("Cancel", role: .cancel) {}
+                Button("Restore", role: .destructive) { AppReset.restoreMine() }
+            } message: {
+                Text("This replaces what is set up now with your own settings and files, then closes the app.")
             }
         }
         .onAppear { clientID = spotifyManager.storedClientIdOverride }
