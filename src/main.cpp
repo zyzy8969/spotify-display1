@@ -2092,7 +2092,7 @@ static inline uint16_t box565Blend(uint16_t bg, uint16_t fg, uint8_t a /* 0..15 
 // One line of text, its box's top edge at `top` (as Figma places it), left edge at `x`. The whole line is
 // composed into one buffer over the solid background `bg` and sent in one write, so it never flickers and
 // overlapping glyph boxes can't erase each other.
-static void boxDrawText(const BoxFont& f, const char* text, int16_t x, int16_t top, uint16_t fg, uint16_t bg) {
+static void boxDrawText(const BoxFont& f, const char* text, int16_t x, int16_t top, uint16_t fg, uint16_t bg, int16_t scale = 1) {
     const int16_t w = boxTextWidth(f, text) + 4;  // + a little for glyphs that overhang their advance
     const int16_t h = f.ascent + f.descent;
     if (w <= 4 || h <= 0) return;
@@ -2117,14 +2117,25 @@ static void boxDrawText(const BoxFont& f, const char* text, int16_t x, int16_t t
         }
         penQ += g->advQ;
     }
-    for (int32_t i = 0; i < (int32_t)w * h; i++) px[i] = box565Blend(bg, fg, cov[i]);
-    boxBlit(x, top, px, w, h);
+    if (scale <= 1) {
+        for (int32_t i = 0; i < (int32_t)w * h; i++) px[i] = box565Blend(bg, fg, cov[i]);
+        boxBlit(x, top, px, w, h);
+    } else {  // whole-number enlargement (pairing screen): each pixel becomes scale x scale
+        const int16_t W = w * scale, H = h * scale;
+        uint16_t* big = (uint16_t*)malloc((size_t)W * H * 2);
+        if (big) {
+            for (int16_t Y = 0; Y < H; Y++)
+                for (int16_t X = 0; X < W; X++) big[(int32_t)Y * W + X] = box565Blend(bg, fg, cov[(Y / scale) * w + X / scale]);
+            boxBlit(x, top, big, W, H);
+            free(big);
+        }
+    }
     free(cov);
     free(px);
 }
 
-static void boxTextCentred(const BoxFont& f, const char* text, int16_t top, uint16_t fg) {
-    boxDrawText(f, text, (DISPLAY_WIDTH - boxTextWidth(f, text)) / 2, top, fg, boxBg());
+static void boxTextCentred(const BoxFont& f, const char* text, int16_t top, uint16_t fg, int16_t scale = 1) {
+    boxDrawText(f, text, (DISPLAY_WIDTH - boxTextWidth(f, text) * scale) / 2, top, fg, boxBg(), scale);
 }
 
 // Hollow square of side `side` and stroke `stroke`, hard corners.
@@ -2246,7 +2257,12 @@ static void showPairingScreen() {
     animActive = false;
     char code[8];
     snprintf(code, sizeof(code), "%03u %03u", (unsigned)(pairCode / 1000), (unsigned)(pairCode % 1000));
-    boxStatusScreen(code, "TYPE IT ON YOUR PHONE", BOX_BLUE, false);
+    songTextForget();
+    panelShowsImage = false;
+    boxFillScreen(boxBg());
+    boxTextCentred(BoxFontTitle, code, 40, BOX_BLUE, 2);               // the code, twice the size
+    boxTextCentred(BoxFontMono, "TYPE IT ON", 130, boxSub(), 2);       // caption on two lines so it can be 2x
+    boxTextCentred(BoxFontMono, "YOUR PHONE", 168, boxSub(), 2);
     boardScreen = BOARD_SCREEN_PAIRING;
 }
 
