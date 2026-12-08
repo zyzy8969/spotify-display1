@@ -221,7 +221,7 @@ struct SettingsView: View {
         if let problem = bleManager.pairingProblem { return problem }
         if let error = bleManager.firmwareError { return error }
         if bleManager.boxForgotten { return "Forgotten. In iPhone Settings > Bluetooth, forget Spotify Display too, then tap Pair a box." }
-        if bleManager.firmwareProgress != nil { return "Keep the app open and your box plugged in. This takes about a minute." }
+        if bleManager.firmwareProgress != nil { return "Keep the app open and your box plugged in. This can take a few minutes." }
         return "Only this phone can use your box."
     }
 

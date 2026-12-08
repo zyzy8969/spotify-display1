@@ -16,6 +16,8 @@
 #include <NimBLEDevice.h>
 #include <Preferences.h>
 #include <Update.h>  // BLE_PROTOCOL 1.39: firmware from the app
+#include <esp_ota_ops.h>
+#include <esp_system.h>
 // Inflate (raw DEFLATE) lives in the S3 ROM: no library, no flash cost. BLE_PROTOCOL 1.11.
 #include "esp32s3/rom/miniz.h"
 // JPEG covers (BLE_PROTOCOL 1.27): TJpgDec also lives in the S3 ROM. Its output is dithered by the
@@ -599,7 +601,7 @@ static void publishLink() {
 #define BOX_OP_FW_DATA 0x02    // [op][offset u32 LE][bytes]
 #define BOX_OP_FW_COMMIT 0x03  // [op]
 #define BOX_OP_FORGET 0x04     // [op]
-#define AUTH_TIMEOUT_MS 60000
+#define AUTH_TIMEOUT_MS 10000
 #define FW_MAX_BYTES 0x330000  // one app slot of default_8MB.csv
 volatile bool linkAuthed = false;       // paired with the code, and the owner's phone
 volatile uint32_t linkConnectedAt = 0;
@@ -609,13 +611,15 @@ static char ownerId[18] = {0};          // the owner's identity address, "" = no
 static uint8_t* fwBuf = nullptr;        // PSRAM: the whole new firmware, written to flash only once complete
 volatile uint32_t fwSize = 0, fwGot = 0;
 static uint8_t fwMd5[16];
+static bool animSacrificed = false;      // the GIF memory was given up to fit an update: restart after a failure
+static uint8_t bootCrashes = 0;          // crash resets in a row (NVS "boot"), 3 = go back to the other firmware slot
 volatile bool fwBeginPending = false, fwCommitPending = false, fwBad = false;
 
 // Server callbacks - handle connection/disconnection events
 class MyServerCallbacks: public NimBLEServerCallbacks {
     uint32_t onPassKeyDisplay() override {
         pairCode = esp_random() % 1000000u;
-        pairCodePending = true;  // loop() draws it
+        if (!ownerId[0]) pairCodePending = true;  // loop() draws it; with an owner a stranger must not take the screen
         return pairCode;
     }
 
@@ -1579,6 +1583,7 @@ class BoxCallbacks: public NimBLECharacteristicCallbacks {
         const size_t len = value.length();
         if (!len) return;
         if (v[0] == BOX_OP_FW_BEGIN && len == 21) {
+            if (fwBeginPending || fwCommitPending) return;  // loop() has not taken the last one yet
             fwSize = (uint32_t)v[1] | ((uint32_t)v[2] << 8) | ((uint32_t)v[3] << 16) | ((uint32_t)v[4] << 24);
             memcpy(fwMd5, v + 5, 16);
             fwGot = 0;
@@ -2430,7 +2435,28 @@ void setupBLE() {
     Serial.println("========================================\n");
 }
 
+static void bootCrashCheck() {
+  const esp_reset_reason_t r = esp_reset_reason();
+  Preferences prefs;
+  if (!prefs.begin("boot", false)) return;
+  if (r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT) {
+    bootCrashes = prefs.getUChar("n", 0) + 1;
+    prefs.putUChar("n", bootCrashes);
+    if (bootCrashes >= 3) {  // a bad update: boot the previous firmware
+      prefs.putUChar("n", 0);
+      prefs.end();
+      const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
+      if (other && esp_ota_set_boot_partition(other) == ESP_OK) ESP.restart();
+      return;
+    }
+  } else if (prefs.getUChar("n", 0)) {
+    bootCrashes = prefs.getUChar("n", 0);  // a clean reset does not count, but the count stays until 30 s are up
+  }
+  prefs.end();
+}
+
 void setup() {
+  bootCrashCheck();
   loopTaskHandle = xTaskGetCurrentTaskHandle();  // setup() and loop() share Arduino's loop task
   // Initialize SD card (REQUIRED for caching)
   pinMode(SD_CS, OUTPUT);
@@ -4415,6 +4441,18 @@ static void boxManageStep() {
     if (deviceConnected) pServer->disconnect(peerConnHandle);
     Serial.println("BLE: owner forgotten");
   }
+  if (!deviceConnected && fwBuf && !fwCommitPending) {  // the phone went away mid-send
+    free(fwBuf);
+    fwBuf = nullptr;
+    fwGot = 0;
+    if (animSacrificed) ESP.restart();
+  }
+  // Three crash resets in a row and the box goes back to the other firmware slot; stable for 30 s clears the count.
+  if (bootCrashes && millis() > 30000) {
+    bootCrashes = 0;
+    Preferences prefs;
+    if (prefs.begin("boot", false)) { prefs.putUChar("n", 0); prefs.end(); }
+  }
   if (deviceConnected && !linkAuthed && millis() - linkConnectedAt > AUTH_TIMEOUT_MS) {
     linkConnectedAt = millis();
     pServer->disconnect(peerConnHandle);
@@ -4424,7 +4462,19 @@ static void boxManageStep() {
   if (fwBeginPending) {
     fwBeginPending = false;
     free(fwBuf);
-    fwBuf = (fwSize > 0 && fwSize <= FW_MAX_BYTES) ? (uint8_t*)ps_malloc(fwSize) : nullptr;
+    fwBuf = nullptr;
+    if (fwSize > 0 && fwSize <= FW_MAX_BYTES) {
+      fwBuf = (uint8_t*)ps_malloc(fwSize);
+      if (!fwBuf && animPacked) {  // the GIF store is the one big block: give it up (restart after a failure)
+        animActive = false;
+        animPackedGen++;
+        free(animPacked);
+        animPacked = nullptr;
+        animPackedCap = 0;
+        animSacrificed = true;
+        fwBuf = (uint8_t*)ps_malloc(fwSize);
+      }
+    }
     if (fwBuf) {
       boxStatusScreen("updating", "KEEP IT PLUGGED IN", BOX_BLUE, false);
       boardScreen = BOARD_SCREEN_NONE;
@@ -4452,7 +4502,9 @@ static void boxManageStep() {
     }
     Serial.println(err ? err : "Update: written, restarting");
     boxNotify(err ? err : "FW:ok");
-    if (!err) {
+    free(fwBuf);  // 3 MB of PSRAM: never keep it after an attempt
+    fwBuf = nullptr;
+    if (!err || animSacrificed) {
       delay(800);  // let the notify out
       ESP.restart();
     }

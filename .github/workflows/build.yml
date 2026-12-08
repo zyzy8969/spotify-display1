@@ -9,23 +9,25 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ios:
+    needs: firmware
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # the firmware's build number is the commit time of its last change
 
-      # The box firmware goes inside the app, which offers it as "Update your box" (BLE_PROTOCOL 1.39).
-      - uses: actions/setup-python@v5
+      # The box firmware (built once, in the firmware job) goes inside the app, which offers it as
+      # "Update your box" (BLE_PROTOCOL 1.39).
+      - uses: actions/download-artifact@v4
         with:
-          python-version: "3.11"
-      - name: Build the box firmware
-        run: |
-          pip install platformio
-          pio run -e esp32-s3-devkitc-1
-          git log -1 --format=%ct -- src tools/fw_version.py SpotifyDisplay.swiftpm/Sources/TransitionsCore > firmware.version
+          name: box-firmware
+          path: fw
 
       # The app's own GIPHY key, so customers never handle one. Stored as the repository secret
       # GIPHY_API_KEY, written into Info.plist on the runner only (never committed). Without the secret
@@ -61,7 +63,7 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/SpotifyDisplay.app Payload/
-          cp .pio/build/esp32-s3-devkitc-1/firmware.bin firmware.version Payload/SpotifyDisplay.app/
+          cp fw/firmware.bin fw/firmware.version Payload/SpotifyDisplay.app/
           zip -qry SpotifyDisplay-unsigned.ipa Payload
 
       - uses: actions/upload-artifact@v4
@@ -94,3 +96,13 @@ jobs:
         run: pip install platformio
       - name: Compile firmware
         run: pio run -e esp32-s3-devkitc-1
+      - name: Keep the firmware for the app build
+        run: |
+          mkdir fw
+          cp .pio/build/esp32-s3-devkitc-1/firmware.bin fw/
+          git log -1 --format=%ct -- src tools/fw_version.py SpotifyDisplay.swiftpm/Sources/TransitionsCore > fw/firmware.version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: box-firmware
+          path: fw
+          retention-days: 1

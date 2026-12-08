@@ -164,9 +164,7 @@ final class BLEManager: NSObject, ObservableObject {
             releaseTransferBackgroundTime()
         }
         let data = firmware.data
-        var begin = Data([0x01])
-        begin.append(littleEndian(data.count))
-        begin.append(contentsOf: Insecure.MD5.hash(data: data))
+        let begin = Self.firmwareBeginPacket(for: data)
         guard await writeBox(begin, p, c), await waitForFirmwareReply(seconds: 10) == "FW:ready" else {
             firmwareError = "Your box could not start the update. Try again."
             return
@@ -176,7 +174,7 @@ final class BLEManager: NSObject, ObservableObject {
         while offset < data.count {
             let n = min(step, data.count - offset)
             var packet = Data([0x02])
-            packet.append(littleEndian(offset))
+            packet.append(Self.littleEndian(offset))
             packet.append(data.subdata(in: offset..<(offset + n)))
             guard await writeBox(packet, p, c) else {
                 firmwareError = "The update stopped: your box disconnected. Nothing changed, try again."
@@ -196,7 +194,15 @@ final class BLEManager: NSObject, ObservableObject {
         }
     }
 
-    private func littleEndian(_ value: Int) -> Data {
+    /// [0x01][size u32 LE][MD5 16 bytes]: exactly 21 bytes, or the box ignores it (BLE_PROTOCOL 1.39).
+    static func firmwareBeginPacket(for data: Data) -> Data {
+        var packet = Data([0x01])
+        packet.append(littleEndian(data.count))
+        packet.append(contentsOf: Insecure.MD5.hash(data: data))
+        return packet
+    }
+
+    static func littleEndian(_ value: Int) -> Data {
         Data([UInt8(value & 0xFF), UInt8((value >> 8) & 0xFF), UInt8((value >> 16) & 0xFF), UInt8((value >> 24) & 0xFF)])
     }
 

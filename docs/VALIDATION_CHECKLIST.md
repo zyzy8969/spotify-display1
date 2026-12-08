@@ -373,3 +373,9 @@ Flash by cable once first (`pio run -t upload`): the flash layout changed.
 - [ ] Update: install an app built after a later firmware change; "Update your box" appears, the bar fills, the box
       restarts and shows "Up to date". Unplugging mid-update leaves the old firmware working.
 - [ ] Timed words at Start, End and Both, also with the phone locked.
+- [ ] Pairing screen: the code and "TYPE IT ON / YOUR PHONE" are large and fit the panel. With an owner set, a second
+      phone connecting does NOT change the screen and is dropped within ~10 s.
+- [ ] Update with a GIF loaded: it still completes (the box gives up the GIF memory, restarts after a failure). After a
+      failed update (switch the phone's Bluetooth off mid-send) GIFs and the next update still work.
+- [ ] Rollback: flash a build that panics at start; after 3 crash resets the box boots the previous firmware by itself.
+      Normal power cycles never switch firmware.

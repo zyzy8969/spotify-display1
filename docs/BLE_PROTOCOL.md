@@ -4,7 +4,7 @@
 
 Version: **1.39** (pairing lock; firmware update from the app.)
 
-Changes in 1.39 (2026-12-08; owner-approved). **Breaking** for clients that do not pair (the Python tools).
+Changes in 1.39 (2026-12-08; owner-approved). Hardening (same version, no wire change): an unpaired link is dropped after 10 s (was 60); the pairing code is only drawn while the box has no owner; a failed update frees its staging buffer; three crash resets in a row boot the other firmware slot. **Breaking** for clients that do not pair (the Python tools).
 - The board is bonded + MITM + LE Secure Connections, IO "display only". On connect it requests security; a new
   phone must type the 6-digit code shown on the board's screen. The first phone that pairs is the **owner**
   (identity address kept in NVS); any other, and any link paired without the code, is disconnected. A link not
