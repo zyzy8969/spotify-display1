@@ -7,7 +7,7 @@ import UIKit
 
 /// Where a row on "Your box" leads.
 enum BoxRoute: Hashable {
-    case statusLight, songDetails, spotify, advanced, saved, stats
+    case statusLight, songDetails, spotify, advanced, saved, stats, help
 }
 
 // MARK: - Shared pieces

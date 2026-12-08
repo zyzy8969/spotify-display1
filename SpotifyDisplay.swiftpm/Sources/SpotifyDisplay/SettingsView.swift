@@ -77,6 +77,7 @@ struct SettingsView: View {
         case .advanced: AdvancedPage(spotifyManager: spotifyManager)
         case .saved: SavedOnBoxPage(bleManager: bleManager)
         case .stats: LifetimeStatsView(bleManager: bleManager, spotifyManager: spotifyManager)
+        case .help: HelpPage(bleManager: bleManager, spotifyManager: spotifyManager)
         }
     }
 
@@ -140,6 +141,9 @@ struct SettingsView: View {
                             .onChange(of: nerdEnabled) { on in
                                 if !on { nerdLayout = false }
                             }
+                        StatsPanelRule()
+                        BoxButtonRow(row: BoxRow(title: "Help")) { path.append(.help) }
+                            .zoomSource(BoxRoute.help, in: zoomNS)
                         StatsPanelRule()
                         BoxButtonRow(row: BoxRow(title: "Advanced")) { path.append(.advanced) }
                             .zoomSource(BoxRoute.advanced, in: zoomNS)
