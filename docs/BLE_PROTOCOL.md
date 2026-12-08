@@ -2,7 +2,26 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.37** (words overlay: places, dim, colours, HOLD, FADE.)
+Version: **1.38** (timed words: after the cover and / or at the end of the song.)
+
+Changes in 1.38 (2026-12-08; owner-approved). Additive, no reply, one new `CAPS:`. 1.36 and 1.37 are unchanged.
+- The board says **`CAPS:songtext3`** right after `CAPS:songtext2`. Apps never send the 1.38 write without it.
+- Cache characteristic write, magic **`0xCAC4E1F4`** (LE): the 24-byte 1.37 header, then 8 more bytes, then up to
+  480 mask bytes from `offset` (assembled like 1.37):
+
+  | Bytes | Field |
+  |---|---|
+  | 15 | flags: bit0 START, bit1 FADE, bit2 END (replaces the 1.37 meaning of bit0) |
+  | 24-25 | `delayMs` u16 LE: START shows the words this long after the tagged cover has finished drawing |
+  | 26-27 | `holdMs` u16 LE: how long they stay, counted from the end of the fade-in |
+  | 28-31 | `endInMs` u32 LE: END shows them this long after the message arrived |
+
+- The board keeps the words until another cover is drawn, a total-0 message, or a 1.37 message (words that stay).
+  It may arrive before its cover (the usual case) or after. The same tag and mask again (pause, seek, new setting)
+  keeps the start already scheduled or done and replaces the end time.
+- The app sends END only while the song is playing, timed so the words are gone as the song ends, and sends the
+  message again after a pause or seek. App: Settings > Song details; Aa (words that stay) still uses 1.37.
+
 
 Changes in 1.37 (2026-12-06; owner-approved). Additive, no reply, one new `CAPS:`. 1.36 keeps working unchanged.
 - The board says **`CAPS:songtext2`** (right after `CAPS:songtext`, only if its PSRAM buffers allocated). Apps never

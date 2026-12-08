@@ -359,14 +359,11 @@ struct StatusLightPage: View {
 
 // MARK: - Song details (BLE 1.37)
 
-/// Settings > Song details (owner, 2026-12-06): a live preview on top, then when the title flashes at the start of
-/// each song and for how long (Aa on keeps the words on every song, never timed), their colours (automatic
-/// day / night, taken from the album cover, or your own), where they go (a band along the bottom or top, or the
-/// whole screen with the art dimmed under them), how they align (left, middle, right, justified), the dim and how
-/// slowly they fade. "Text left-aligned, centred, fades in, words arrive with the cover not after; cached
-/// covers keep only the artwork." Custom, Album cover and Whole screen need a box with BLE 1.37
-/// (`CAPS:songtext2`); on an older box they are greyed out and the box keeps its 1.36 look. Screen colours go as
-/// plain sRGB 8-bit (no gamma).
+/// Settings > Song details: a live preview on top, then whether the title and artist show by themselves on each
+/// song (at the start, the end or both) and for how long, then their look: colours (automatic day / night, from the
+/// album cover, or your own), place (band along the bottom or top, or the whole screen with the art dimmed), align,
+/// dim and fade speed. Aa on Now keeps them up all the time. Timed words need `CAPS:songtext3` (BLE 1.38); Custom,
+/// Album cover and Whole screen need `CAPS:songtext2`. Screen colours go as plain sRGB 8-bit (no gamma).
 struct SongDetailsPage: View {
     @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
@@ -398,10 +395,10 @@ struct SongDetailsPage: View {
             // What the box and the cover will show, drawn with the settings below, whatever Aa says.
             SongDetailsPreview(bleManager: bleManager)
                 .padding(.top, 18)
-            BoxSection(label: "Show") {
+            BoxSection(label: "Show on each song") {
                 StatsPanel {
                     Toggle(isOn: Binding(get: { bleManager.songTextFlashOn }, set: { bleManager.songTextFlashOn = $0 })) {
-                        Text("Flash the title when a song starts")
+                        Text("Title and artist")
                             .themeText(.row)
                             .foregroundStyle(theme.ink)
                     }
@@ -410,6 +407,20 @@ struct SongDetailsPage: View {
                     .padding(.trailing, 10)
                     .frame(minHeight: 54 * ui)
                     if bleManager.songTextFlashOn {
+                        StatsPanelRule()
+                        HStack(spacing: 12) {
+                            Text("When")
+                                .themeText(.row)
+                                .foregroundStyle(theme.ink)
+                            Spacer(minLength: 8)
+                            BoxSegmented(selection: Binding(get: { bleManager.songTextWhen },
+                                                            set: { bleManager.songTextWhen = $0 }),
+                                         options: SongTextWhen.allCases.map { ($0, $0.title) })
+                                .frame(maxWidth: 210 * ui)
+                        }
+                        .padding(.leading, 16)
+                        .padding(.trailing, 10)
+                        .frame(minHeight: 54 * ui)
                         StatsPanelRule()
                         HStack(spacing: 12) {
                             Text("For")
@@ -433,7 +444,12 @@ struct SongDetailsPage: View {
                         .frame(minHeight: 50 * ui)
                     }
                 }
-                BoxFootnote(text: "The Aa button beside the song title keeps the words on every song until you press it again. With Aa off, this flashes them at the start of each song, then fades them out. Pressing Aa during a flash keeps them.")
+                .disabled(!bleManager.songTextTimedUsable)
+                .opacity(bleManager.songTextTimedUsable ? 1 : 0.45)
+                if bleManager.songTextFlashOn {
+                    songTimeline
+                }
+                BoxFootnote(text: showFootnote)
             }
             BoxSection(label: "Colours") {
                 BoxSegmented(selection: Binding(get: { bleManager.songTextEffectiveColourMode },
@@ -521,6 +537,44 @@ struct SongDetailsPage: View {
         .animation(.easeOut(duration: 0.2), value: bleManager.songTextColourMode)
         .animation(.easeOut(duration: 0.2), value: bleManager.songTextPlace)
         .animation(.easeOut(duration: 0.2), value: bleManager.songTextFlashOn)
+        .animation(.easeOut(duration: 0.2), value: bleManager.songTextWhen)
+    }
+
+    private var showFootnote: String {
+        if !bleManager.songTextTimedUsable { return "Showing them by themselves needs newer box firmware. Aa on Now still works." }
+        if !bleManager.songTextFlashOn { return "Off: your box shows only the cover. Press Aa on Now to keep the title and artist up." }
+        let when: String
+        switch bleManager.songTextWhen {
+        case .start: when = "1 second after the cover is on your box"
+        case .end: when = "At the end of each song"
+        case .both: when = "1 second after the cover, and again at the end"
+        }
+        return "\(when), the words fade in, stay \(bleManager.songTextFlashSeconds) s and fade out. To keep them up all the time, press Aa on Now."
+    }
+
+    /// Where in the song the words are up.
+    private var songTimeline: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 0) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(theme.ink)
+                    .frame(width: 48)
+                    .opacity(bleManager.songTextWhen == .end ? 0 : 1)
+                Spacer()
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(theme.ink)
+                    .frame(width: 48)
+                    .opacity(bleManager.songTextWhen == .start ? 0 : 1)
+            }
+            .frame(height: 6)
+            .background(RoundedRectangle(cornerRadius: 2).fill(theme.artSurface))
+            HStack {
+                StatsEyebrow(text: "SONG STARTS")
+                Spacer()
+                StatsEyebrow(text: "SONG ENDS")
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     /// Black and white first (a band is usually one of them), then the light palette; the last square is the wheel.

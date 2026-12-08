@@ -27,6 +27,28 @@ enum SongTextPlace: String, CaseIterable {
     case bottom, top, screen
 }
 
+/// When the title and artist show by themselves (Settings > Song details; owner, 2026-12-08).
+enum SongTextWhen: String, CaseIterable {
+    case start, end, both
+
+    var title: String {
+        switch self {
+        case .start: return "Start"
+        case .end: return "End"
+        case .both: return "Both"
+        }
+    }
+}
+
+/// Timed words (BLE 1.38): the box shows them `delayMs` after the cover (`start`) and / or in `endInMs`
+/// (nil = not at the end), each time for `holdMs`.
+struct SongTextTiming {
+    var start: Bool
+    var delayMs: Int
+    var holdMs: Int
+    var endInMs: Int?
+}
+
 /// How the words sit in the band / on the screen. `auto` (nothing picked yet) is right for a band, left for the
 /// whole screen, as the owner picked earlier.
 enum SongTextAlign: String, CaseIterable {

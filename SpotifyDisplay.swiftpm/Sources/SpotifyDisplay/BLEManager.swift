@@ -269,43 +269,112 @@ final class BLEManager: NSObject, ObservableObject {
     @Published var songTextOn: Bool = UserDefaults.standard.bool(forKey: "songTextOn") {
         didSet {
             UserDefaults.standard.set(songTextOn, forKey: "songTextOn")
-            flashTask?.cancel(); flashStartedFor = nil
-            if songTextOn {
-                flashDoneFor = nil
-            } else {
-                flashDoneFor = lastConfirmedTrackId ?? playingTrackId  // Aa off: no flash for this song any more
-            }
+            // Aa off: the words go, and the timed ones stay away for the rest of this song.
+            skipTimedFor = songTextOn ? nil : (lastConfirmedTrackId ?? playingTrackId)
+            songTextAheadUntil = .distantPast
             refreshSongText()
         }
     }
-    /// Settings (owner, 2026-12-06): "Aa off = if 'Flash the title when a song starts' is on, the words appear at
-    /// each new song and fade out after N seconds." On by default (key `songTextFlashOn`). Replaces the old
-    /// "first 5 seconds only" toggle (the old `songTextBrief` key is no longer read).
+    /// Settings > Song details > "Title and artist" (owner, 2026-12-08): with Aa off, the words fade in 1 s after
+    /// the cover is on the box (and / or at the end of the song), stay for N seconds, then fade out. On by default.
     @Published var songTextFlashOn: Bool = UserDefaults.standard.object(forKey: "songTextFlashOn") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(songTextFlashOn, forKey: "songTextFlashOn")
-            flashTask?.cancel(); flashStartedFor = nil; flashDoneFor = nil
+            skipTimedFor = nil
+            songTextAheadUntil = .distantPast
             refreshSongText()
         }
     }
-    /// How long a flash lasts, 2...30 seconds (key `songTextFlashSeconds`, default 5). It starts when the cover is
-    /// confirmed on the box.
+    /// How long the timed words stay, 2...30 seconds (key `songTextFlashSeconds`, default 5).
     @Published var songTextFlashSeconds: Int = {
         let v = UserDefaults.standard.object(forKey: "songTextFlashSeconds") as? Int ?? 5
         return min(30, max(2, v))
     }() {
         didSet {
             UserDefaults.standard.set(songTextFlashSeconds, forKey: "songTextFlashSeconds")
-            // A flash that is showing restarts with the new length; one that is over stays over.
-            if let t = lastConfirmedTrackId ?? playingTrackId, flashStartedFor == t, flashDoneFor != t {
-                flashTask?.cancel(); flashStartedFor = nil
-                refreshSongText()
+            refreshSongText()
+        }
+    }
+    /// At the start of the song, at the end, or both (key `songTextWhen`).
+    @Published var songTextWhen: SongTextWhen = SongTextWhen(
+        rawValue: UserDefaults.standard.string(forKey: "songTextWhen") ?? "") ?? .start {
+        didSet {
+            UserDefaults.standard.set(songTextWhen.rawValue, forKey: "songTextWhen")
+            songTextAheadUntil = .distantPast
+            refreshSongText()
+        }
+    }
+    /// Board said `CAPS:songtext3` (BLE_PROTOCOL 1.38): it times the words itself, so they work with the phone asleep.
+    @Published private(set) var boardSupportsSongText3 = false
+    /// Settings greys the timed words out for a connected older board.
+    var songTextTimedUsable: Bool { boardSupportsSongText3 || !isConnected }
+    private static let songTextDelayMs = 1000
+
+    private var skipTimedFor: String?                       // Aa was switched off during this song
+    private var songTextAheadUntil = Date.distantPast       // words for the next cover are on their way: leave them be
+    private var coverShown: (trackId: String, at: Date)?    // when the box last confirmed a song cover
+    private var songClockNote: (trackId: String, clock: SongClock)?
+    private var mirrorTask: Task<Void, Never>?              // the app's copy of the box's timing
+    private var mirrorKey: String?
+
+    /// Where the song is, from the poll: the end-of-song words follow pauses and seeks.
+    func noteSongClock(trackId: String, clock: SongClock) {
+        songClockNote = (trackId, clock)
+        if songTextFlashOn && !songTextOn && songTextWhen != .start { refreshSongText() }
+    }
+
+    /// When the end-of-song words should begin: they are gone just as the song ends. Nil when paused or unknown.
+    private func songTextEndStart(trackId: String) -> Date? {
+        guard songTextWhen != .start, let note = songClockNote, note.trackId == trackId, note.clock.playing else { return nil }
+        let songEnd = note.clock.sampledAt.addingTimeInterval(Double(note.clock.durationMs - note.clock.positionMs) / 1000)
+        guard songEnd > Date() else { return nil }
+        return songEnd.addingTimeInterval(-(Double(songTextFlashSeconds) + Double(songTextFadeMs) / 500 + 0.5))
+    }
+
+    private func songTextTiming(trackId: String) -> SongTextTiming {
+        SongTextTiming(start: songTextWhen != .end, delayMs: Self.songTextDelayMs, holdMs: songTextFlashSeconds * 1000,
+                       endInMs: songTextEndStart(trackId: trackId).map { Int(max(0, $0.timeIntervalSinceNow) * 1000) })
+    }
+
+    /// Changes when the box must be told the timing again (not on every poll).
+    private func songTextTimingSignature(trackId: String) -> String {
+        let clock = songTextWhen == .start ? nil : songClockNote.flatMap { $0.trackId == trackId ? $0.clock : nil }
+        let at = clock.map { "\($0.sampledAt.timeIntervalSince1970)/\($0.positionMs)/\($0.playing)" } ?? "-"
+        return "\(songTextWhen.rawValue)|\(songTextFlashSeconds)|\(songTextFadeMs)|\(at)"
+    }
+
+    private func stopSongTextMirror() {
+        mirrorTask?.cancel(); mirrorTask = nil; mirrorKey = nil
+    }
+
+    /// Shows the words on the app's cover when the box does. Restarts only when something about the timing changed.
+    private func scheduleSongTextMirror(trackId: String, layout: SongTextLayout) {
+        let shownAt = coverShown.flatMap { $0.trackId == trackId ? $0.at : nil }
+        let key = "\(trackId)|\(layout.mask.hashValue)|\(shownAt?.timeIntervalSince1970 ?? 0)|\(songTextTimingSignature(trackId: trackId))"
+        guard key != mirrorKey else { return }
+        stopSongTextMirror()
+        mirrorKey = key
+        let length = Double(songTextFadeMs) / 1000 + Double(songTextFlashSeconds)
+        var windows: [(Date, Date)] = []
+        if songTextWhen != .end, let shownAt {
+            let from = shownAt.addingTimeInterval(Double(Self.songTextDelayMs) / 1000)
+            windows.append((from, from.addingTimeInterval(length)))
+        }
+        if let from = songTextEndStart(trackId: trackId) { windows.append((from, from.addingTimeInterval(length))) }
+        let now = Date()
+        if !windows.contains(where: { $0.0 <= now && now < $0.1 }) { songTextLayout = nil }
+        mirrorTask = Task { @MainActor [weak self] in
+            for (from, to) in windows.sorted(by: { $0.0 < $1.0 }) where to > Date() {
+                try? await Task.sleep(nanoseconds: UInt64(max(0, from.timeIntervalSinceNow) * 1_000_000_000))
+                if Task.isCancelled { return }
+                self?.songTextLayout = layout
+                try? await Task.sleep(nanoseconds: UInt64(max(0, to.timeIntervalSinceNow) * 1_000_000_000))
+                if Task.isCancelled { return }
+                self?.songTextLayout = nil
             }
         }
     }
-    private var flashTask: Task<Void, Never>?
-    private var flashStartedFor: String?   // the track whose flash has begun
-    private var flashDoneFor: String?      // the track whose flash is over: hidden until the next song
+
     /// The band now over the song cover (nil = none), for the app's copy.
     @Published private(set) var songTextLayout: SongTextLayout?
     /// Title and artist of each song the app has sent, by track id (the names come from `SpotifyManager`).
@@ -318,8 +387,9 @@ final class BLEManager: NSObject, ObservableObject {
     func noteSongNames(trackId: String, title: String, artist: String, playing: Bool = false) {
         songNames[trackId] = (title, artist)
         if playing {
+            let changed = playingTrackId != trackId
             playingTrackId = trackId
-            if (songTextOn || songTextFlashOn) && songTextLayout == nil { refreshSongText() }
+            if (songTextOn && songTextLayout == nil) || (changed && songTextFlashOn) { refreshSongText() }
         }
     }
 
@@ -448,15 +518,18 @@ final class BLEManager: NSObject, ObservableObject {
     /// except after a reconnect or a photo / GIF (`songTextResendOnConfirm`, owner 2026-12-06: the words did not
     /// come back), when they go once more.
     private func songTextCoverConfirmed() {
+        songTextAheadUntil = .distantPast
+        coverShown = lastConfirmedTrackId.map { (trackId: $0, at: Date()) }
         if !boardSupportsSongText2 || songTextResendOnConfirm { lastSongTextKey = nil; lastSongTextSig = nil }
         songTextResendOnConfirm = false
         refreshSongText()
     }
 
     private func songText2Packet(key: Data, offset: Int, total: Int, rows: Int, style: SongTextStyle,
-                                 hold: Bool, mask: Data?) -> Data {
+                                 hold: Bool, mask: Data?, timing: SongTextTiming? = nil) -> Data {
         // 24-byte header: magic F3 E1 C4 CA, tag, offset, total, rows, place, dim, flags, fadeMs, bg RGB, fg RGB.
-        var packet = Data([0xF3, 0xE1, 0xC4, 0xCA])
+        // With timing (1.38): magic F4, flags bit0 START / bit1 FADE / bit2 END, then 8 more header bytes.
+        var packet = Data([timing == nil ? 0xF3 : 0xF4, 0xE1, 0xC4, 0xCA])
         packet.append(key.prefix(4))
         packet.append(UInt8(offset & 0xFF)); packet.append(UInt8((offset >> 8) & 0xFF))
         packet.append(UInt8(total & 0xFF)); packet.append(UInt8((total >> 8) & 0xFF))
@@ -469,11 +542,21 @@ final class BLEManager: NSObject, ObservableObject {
         }
         packet.append(place)
         packet.append(UInt8(max(0, min(100, style.dim))))
-        packet.append(hold ? 0x03 : 0x02)  // bit0 HOLD, bit1 FADE (always)
+        if let timing {
+            packet.append(UInt8(0x02 | (timing.start ? 0x01 : 0) | (timing.endInMs != nil ? 0x04 : 0)))
+        } else {
+            packet.append(hold ? 0x03 : 0x02)  // bit0 HOLD, bit1 FADE (always)
+        }
         let fade = max(0, min(65535, style.fadeMs))  // Slow 1500 / Normal 1000 / Fast 500 (owner 2026-12-06)
         packet.append(UInt8(fade & 0xFF)); packet.append(UInt8((fade >> 8) & 0xFF))
         packet.append(UInt8((style.bg >> 16) & 0xFF)); packet.append(UInt8((style.bg >> 8) & 0xFF)); packet.append(UInt8(style.bg & 0xFF))
         packet.append(UInt8((style.fg >> 16) & 0xFF)); packet.append(UInt8((style.fg >> 8) & 0xFF)); packet.append(UInt8(style.fg & 0xFF))
+        if let timing {
+            let delay = max(0, min(65535, timing.delayMs)), stay = max(0, min(65535, timing.holdMs))
+            let end = UInt32(max(0, timing.endInMs ?? 0))
+            packet.append(contentsOf: [UInt8(delay & 0xFF), UInt8(delay >> 8), UInt8(stay & 0xFF), UInt8(stay >> 8),
+                                       UInt8(end & 0xFF), UInt8((end >> 8) & 0xFF), UInt8((end >> 16) & 0xFF), UInt8(end >> 24)])
+        }
         if let mask { packet.append(mask) }
         return packet
     }
@@ -482,13 +565,14 @@ final class BLEManager: NSObject, ObservableObject {
     /// response. A cache-characteristic write like the cache check, but it has its own magic and gets no reply,
     /// so `cacheReplyOwed` / `imageAckOwed` are untouched and the board never takes it for a cache check.
     private func writeSongText2(_ layout: SongTextLayout, key: Data, style: SongTextStyle, hold: Bool,
-                                peripheral p: CBPeripheral, characteristic c: CBCharacteristic) {
+                                peripheral p: CBPeripheral, characteristic c: CBCharacteristic,
+                                timing: SongTextTiming? = nil) {
         let total = layout.mask.count
         var offset = 0
         while offset < total {
             let n = min(480, total - offset)
             let packet = songText2Packet(key: key, offset: offset, total: total, rows: layout.rows, style: style,
-                                         hold: hold, mask: layout.mask.subdata(in: offset..<(offset + n)))
+                                         hold: hold, mask: layout.mask.subdata(in: offset..<(offset + n)), timing: timing)
             p.writeValue(packet, for: c, type: .withResponse)
             offset += n
         }
@@ -517,11 +601,9 @@ final class BLEManager: NSObject, ObservableObject {
     /// nothing and sends none. `artDownload`: the cover's download, awaited only in Album cover mode when its
     /// colours are not known yet (the words need them).
     func preSendSongText(trackId: String, cacheKey: Data, artDownload: Task<Data, Error>?) async {
-        // Flash or Aa: this song's words are wanted at its start (the flash timer starts once the cover lands).
-        guard boardSupportsSongText2, !photoHold, isConnected, cacheKey.count >= 4,
-              songTextOn || (songTextFlashOn && flashDoneFor != trackId) else { return }
-        // The old song's flash must not take this new HOLD away when its timer fires before the cover lands.
-        flashTask?.cancel(); flashStartedFor = nil
+        // Aa, or timed words (which a 1.38 box starts by itself once this cover is drawn).
+        let timed = !songTextOn && songTextFlashOn && boardSupportsSongText3 && skipTimedFor != trackId
+        guard boardSupportsSongText2, !photoHold, isConnected, cacheKey.count >= 4, songTextOn || timed else { return }
         if songTextEffectiveColourMode == .cover, coverColourByKey[cacheKey] == nil, let artDownload {
             if let art = try? await artDownload.value { noteCoverColours(art: art, key: cacheKey) }
         }
@@ -531,10 +613,15 @@ final class BLEManager: NSObject, ObservableObject {
         let style = songTextStyle(dark: dark, coverKey: cacheKey)
         guard let layout = songTextLayoutFor(names, style: style) else { return }
         // Always sent (no dedupe): the board may have dropped the words when it redrew this same cover.
-        writeSongText2(layout, key: cacheKey, style: style, hold: true, peripheral: p, characteristic: c)
+        let timing = songTextOn ? nil : songTextTiming(trackId: trackId)
+        writeSongText2(layout, key: cacheKey, style: style, hold: timing == nil, peripheral: p, characteristic: c,
+                       timing: timing)
         lastSongTextKey = cacheKey
         lastSongTextSig = songTextSignature(key: cacheKey, layout: layout, style: style)
-        log("tx      song text ahead (hold), \(layout.rows) rows", kind: .tx)
+            + (timing == nil ? "" : "|" + songTextTimingSignature(trackId: trackId))
+        // Until this cover is confirmed, nothing for the old one may replace these words on the box.
+        songTextAheadUntil = Date().addingTimeInterval(20)
+        log("tx      song text ahead (\(timing == nil ? "hold" : "timed")), \(layout.rows) rows", kind: .tx)
     }
 
     /// Sends (or takes away) the words for the song cover on the box. 1.36 boards: cache characteristic,
@@ -544,44 +631,27 @@ final class BLEManager: NSObject, ObservableObject {
     func refreshSongText() {
         let names = lastConfirmedTrackId.flatMap { songNames[$0] } ?? playingTrackId.flatMap { songNames[$0] }
         let available = !photoHold && names != nil
-        var show = false
-        if songTextOn {
-            // Aa on: the words stay on every song, never timed.
-            show = available
-            flashTask?.cancel(); flashStartedFor = nil
-        } else if songTextFlashOn, available, let trackId = lastConfirmedTrackId ?? playingTrackId {
-            // Aa off, flash on: the words appear with each new song and fade out after N seconds.
-            if flashDoneFor == trackId {
-                show = false
-            } else {
-                show = true
-                if flashStartedFor != trackId {
-                    flashStartedFor = trackId
-                    flashTask?.cancel()
-                    let seconds = UInt64(songTextFlashSeconds)
-                    flashTask = Task { @MainActor [weak self] in
-                        try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
-                        guard !Task.isCancelled, let self else { return }
-                        self.flashDoneFor = trackId
-                        self.refreshSongText()
-                    }
-                }
-            }
-        } else if !songTextFlashOn || !available {
-            flashTask?.cancel(); flashStartedFor = nil
-        }
+        let trackId = lastConfirmedTrackId ?? playingTrackId
+        let stay = songTextOn && available
+        let timed = !songTextOn && songTextFlashOn && available && trackId != nil && skipTimedFor != trackId
         let dark = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
         let style = songTextStyle(dark: dark)
-        let layout = show ? songTextLayoutFor(names!, style: style) : nil
-        songTextLayout = layout
+        let layout = (stay || timed) ? songTextLayoutFor(names!, style: style) : nil
+        if timed, let layout, let trackId {
+            scheduleSongTextMirror(trackId: trackId, layout: layout)
+        } else {
+            stopSongTextMirror()
+            songTextLayout = layout
+        }
         // The box does not show this cover yet (after a reconnect or a photo / GIF): the words go with the
         // cover's draw (pre-send) and once it is confirmed (`songTextCoverConfirmed`), not before.
-        guard !songTextResendOnConfirm else { return }
+        guard !songTextResendOnConfirm, Date() >= songTextAheadUntil else { return }
         guard boardSupportsSongText, isConnected, let p = peripheral, let c = cacheChar,
               let key = lastConfirmedCacheKey, key.count >= 4 else { return }
 
         if boardSupportsSongText2 {
-            guard let layout else {
+            // Timed words need a 1.38 box; an older one only shows them with Aa.
+            guard let layout, stay || boardSupportsSongText3 else {
                 // Take away what was sent (and, if different, what the board shows now).
                 if let sent = lastSongTextKey {
                     writeSongText2Off(key: sent, style: style, peripheral: p, characteristic: c)
@@ -592,9 +662,11 @@ final class BLEManager: NSObject, ObservableObject {
                 }
                 return
             }
+            let timing = stay ? nil : trackId.map { songTextTiming(trackId: $0) }
             let sig = songTextSignature(key: key, layout: layout, style: style)
+                + (stay ? "" : "|" + songTextTimingSignature(trackId: trackId ?? ""))
             if sig == lastSongTextSig { return }  // already sent ahead (or already shown): nothing to do
-            writeSongText2(layout, key: key, style: style, hold: false, peripheral: p, characteristic: c)
+            writeSongText2(layout, key: key, style: style, hold: false, peripheral: p, characteristic: c, timing: timing)
             lastSongTextKey = key
             lastSongTextSig = sig
             log("tx      song text, \(layout.rows) rows", kind: .tx)
@@ -603,7 +675,7 @@ final class BLEManager: NSObject, ObservableObject {
 
         let style36: UInt8 = songTextLook == .onArt ? 2 : (dark ? 0 : 1)
         let place: UInt8 = songTextPlace == .top ? 1 : 0
-        guard let layout else {
+        guard let layout, stay else {
             if lastSongTextKey != nil {
                 var off = Data([0xF2, 0xE1, 0xC4, 0xCA])
                 off.append(key.prefix(4))
@@ -2186,7 +2258,9 @@ final class BLEManager: NSObject, ObservableObject {
         // The box starts again on its waiting screen: the first cover confirmed after reconnecting sends the
         // words again (owner, 2026-12-06: they did not come back).
         songTextResendOnConfirm = true
-        flashTask?.cancel(); flashStartedFor = nil; flashDoneFor = nil
+        boardSupportsSongText3 = false
+        stopSongTextMirror()
+        skipTimedFor = nil; coverShown = nil; songTextAheadUntil = .distantPast
         boardSupports128 = false
         boardSupportsNextTransition = false
         boardSupportsNewSong = false
@@ -2488,6 +2562,11 @@ final class BLEManager: NSObject, ObservableObject {
             let firstTime = !boardSupportsSongText2
             boardSupportsSongText2 = true
             // Once the box's abilities are known the words go (again) for the cover it shows (a flash counts too).
+            if firstTime { refreshSongText() }
+        }
+        if text == "CAPS:songtext3" {
+            let firstTime = !boardSupportsSongText3
+            boardSupportsSongText3 = true
             if firstTime { refreshSongText() }
         }
         if text == "CAPS:newsong" { boardSupportsNewSong = true }

@@ -113,7 +113,7 @@ struct SettingsView: View {
                             .zoomSource(BoxRoute.songDetails, in: zoomNS)
                     }
                     // Inside the section, so columns never split it from its rows.
-                    BoxFootnote(text: "Start-up picture: when your box connects and nothing is playing, it shows one of your starred photos or GIFs (Library: touch and hold one to star it). Song details: how the title and artist look over the cover (Aa button), where they sit and for how long.")
+                    BoxFootnote(text: "Start-up picture: when your box connects and nothing is playing, it shows one of your starred photos or GIFs (Library: touch and hold one to star it). Song details: when the title and artist show over the cover, and how they look.")
                 }
 
                 BoxSection(label: "App", top: 16) {
@@ -305,17 +305,10 @@ struct SettingsView: View {
         TransitionSpeeds.mode(speedsRaw: speedsRaw, random: randomSpeed)?.title ?? "Custom"
     }
 
-    /// "Automatic · Bottom", "Album cover · Whole screen", "Custom · Top".
+    /// "Start · 5 s", "Both · 8 s" or "Off".
     private var songDetailsValue: String {
-        let place = bleManager.songTextEffectivePlace
-        let placeName = place == .screen ? "Whole screen" : (place == .top ? "Top" : "Bottom")
-        let colours: String
-        switch bleManager.songTextEffectiveColourMode {
-        case .auto: colours = "Automatic"
-        case .cover: colours = "Album cover"
-        case .custom: colours = "Custom"
-        }
-        return colours + " \u{00B7} " + placeName
+        guard bleManager.songTextFlashOn else { return "Off" }
+        return "\(bleManager.songTextWhen.title) \u{00B7} \(bleManager.songTextFlashSeconds) s"
     }
 
     private var statusLightValue: String {

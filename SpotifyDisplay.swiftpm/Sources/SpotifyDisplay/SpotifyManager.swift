@@ -65,7 +65,7 @@ final class SpotifyManager: ObservableObject {
     private var pollSeq: UInt64 = 0
     private var lastAppliedPollSeq: UInt64 = 0
 
-    private weak var monitoredBle: BLEManager?
+    fileprivate weak var monitoredBle: BLEManager?
     private var artSendTask: Task<Void, Never>?
 
     /// Prefetch (BLE_PROTOCOL 1.8): once the current song is on the board, send the next queued
@@ -1324,8 +1324,13 @@ extension SpotifyManager {
         }
         let now = Date()
         if let c = songClock, c.durationMs == dur, c.playing == playing,
-           abs(c.positionMs(at: now) - pos) < 1500 { return }
-        songClock = SongClock(positionMs: pos, durationMs: dur, playing: playing, sampledAt: now)
+           abs(c.positionMs(at: now) - pos) < 1500 {
+            monitoredBle?.noteSongClock(trackId: item.id, clock: c)  // same clock: nothing is sent again
+            return
+        }
+        let clock = SongClock(positionMs: pos, durationMs: dur, playing: playing, sampledAt: now)
+        songClock = clock
+        monitoredBle?.noteSongClock(trackId: item.id, clock: clock)
     }
 }
 

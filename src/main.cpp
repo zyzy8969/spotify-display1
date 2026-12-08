@@ -383,7 +383,20 @@ struct St2Hdr {
   uint8_t rows, place, dim, flags;
   uint16_t fadeMs;
   uint8_t bg[3], fg[3];
+  // 1.38 timed words only (magic 0xCAC4E1F4)
+  bool timed;
+  uint16_t delayMs, holdMs;
+  uint32_t endInMs;
 };
+// BLE_PROTOCOL 1.38 (owner approved 2026-12-08): the same words with timing, so they work with the phone asleep.
+// Flags: bit0 START (delayMs after its cover is drawn), bit1 FADE, bit2 END (endInMs after the message came).
+// Each time they stay holdMs, then go. 32-byte header: the 1.37 one plus delayMs, holdMs, endInMs.
+#define ST3_MAGIC 0xCAC4E1F4u
+#define ST3_HEADER 32
+static St2Hdr tmHdr;
+static uint8_t* tmMask = nullptr;  // PSRAM, ST2_MAX_BYTES: the timed words
+static bool tmValid = false, tmStartDue = false, tmEndDue = false, tmHideDue = false;
+static uint32_t tmStartAt = 0, tmEndAt = 0, tmHideAt = 0;
 static St2Hdr st2RxHdr;
 static bool st2RxBad = false;
 static uint8_t* st2RxMask = nullptr;    // PSRAM, ST2_MAX_BYTES: pieces land here (callback)
@@ -648,12 +661,15 @@ class CacheCheckCallbacks: public NimBLECharacteristicCallbacks {
         }
 
         // Words overlay piece (1.37): only copies bytes and sets a flag, so it is safe on this task.
-        if (value.length() >= ST2_HEADER && decodeLE32(value) == ST2_MAGIC) {
+        const uint32_t wordsMagic = value.length() >= ST2_HEADER ? decodeLE32(value) : 0;
+        if (wordsMagic == ST2_MAGIC || (wordsMagic == ST3_MAGIC && value.length() >= ST3_HEADER)) {
             if (!st2Ready) return;
+            const bool timed = wordsMagic == ST3_MAGIC;
+            const size_t header = timed ? ST3_HEADER : ST2_HEADER;
             const uint8_t* v = (const uint8_t*)value.data();
             const uint16_t offset = v[8] | (v[9] << 8);
             const uint16_t total = v[10] | (v[11] << 8);
-            const size_t n = value.length() - ST2_HEADER;
+            const size_t n = value.length() - header;
             if (offset == 0) {
                 const uint8_t rows = v[12], place = v[13];
                 bool ok = total <= ST2_MAX_BYTES;
@@ -670,11 +686,16 @@ class CacheCheckCallbacks: public NimBLECharacteristicCallbacks {
                     st2RxHdr.fadeMs = v[16] | (v[17] << 8);
                     memcpy(st2RxHdr.bg, v + 18, 3);
                     memcpy(st2RxHdr.fg, v + 21, 3);
+                    st2RxHdr.timed = timed;
+                    st2RxHdr.delayMs = timed ? (v[24] | (v[25] << 8)) : 0;
+                    st2RxHdr.holdMs = timed ? (v[26] | (v[27] << 8)) : 0;
+                    st2RxHdr.endInMs = timed ? ((uint32_t)v[28] | ((uint32_t)v[29] << 8) |
+                                                ((uint32_t)v[30] << 16) | ((uint32_t)v[31] << 24)) : 0;
                 }
             }
             if (st2RxBad) return;
             if ((size_t)offset + n > ST2_MAX_BYTES) return;
-            if (n) memcpy(st2RxMask + offset, v + ST2_HEADER, n);
+            if (n) memcpy(st2RxMask + offset, v + header, n);
             if ((size_t)offset + n >= st2RxHdr.total) st2Pending = true;
             return;
         }
@@ -2449,7 +2470,8 @@ void setup() {
     st2Buf[1] = (uint16_t*)ps_malloc(IMAGE_SIZE);
     st2Frame = (uint16_t*)ps_malloc(IMAGE_SIZE);
     st2Full = (uint16_t*)ps_malloc(IMAGE_SIZE);
-    st2Ready = st2RxMask && st2HeldMask && st2Buf[0] && st2Buf[1] && st2Frame && st2Full;
+    tmMask = (uint8_t*)ps_malloc(ST2_MAX_BYTES);
+    st2Ready = st2RxMask && st2HeldMask && tmMask && st2Buf[0] && st2Buf[1] && st2Frame && st2Full;
     Serial.printf("Song text 1.37 buffers: %s\n", st2Ready ? "ok" : "not allocated");
   }
   // Frame-composed transitions only; without them those transitions fall back to Wipe Up.
@@ -3885,11 +3907,31 @@ static inline bool st2CoverOn(const uint8_t* tag) {
 // A complete 1.37 message arrived (loop only).
 static void st2Apply() {
   const St2Hdr h = st2RxHdr;
-  if (h.total == 0) {  // take the shown words away, drop the held ones
+  if (h.total == 0) {  // take the shown words away, drop the held and timed ones
     st2HeldValid = false;
+    tmValid = false;
+    tmHideDue = false;
     st2Remove(true);
     return;
   }
+  if (h.timed) {
+    // The same words again (a seek, pause or settings change) keep their start; new words get a new one.
+    const bool same = tmValid && memcmp(tmHdr.tag, h.tag, 4) == 0 && tmHdr.total == h.total &&
+                      memcmp(tmMask, st2RxMask, h.total) == 0;
+    st2HeldValid = false;
+    tmHdr = h;
+    memcpy(tmMask, st2RxMask, h.total);
+    tmValid = true;
+    if (!same) tmStartDue = (h.flags & 1) && st2CoverOn(h.tag);
+    if (!same && tmStartDue) tmStartAt = millis() + h.delayMs;
+    tmEndDue = (h.flags & 4) != 0;
+    tmEndAt = millis() + h.endInMs;
+    Serial.printf("Song text 1.38: timed, hold %u ms%s, end in %lu ms\n", h.holdMs, (h.flags & 1) ? ", start" : "",
+                  (h.flags & 4) ? (unsigned long)h.endInMs : 0UL);
+    return;
+  }
+  tmValid = false;  // words that stay replace timed ones
+  tmHideDue = false;
   if (st2CoverOn(h.tag)) {
     st2HeldValid = false;
     st2Show(h, st2RxMask);
@@ -3905,10 +3947,35 @@ static void st2Apply() {
 
 // A song cover was just drawn (loop only): show the held words if they are its own, else they are stale.
 static void st2CoverJustDrawn() {
+  tmHideDue = false;
+  if (tmValid) {  // 1.38: the start delay counts from the cover being fully on screen
+    if (st2CoverOn(tmHdr.tag)) {
+      tmStartDue = (tmHdr.flags & 1) != 0;
+      tmStartAt = millis() + tmHdr.delayMs;
+    } else {
+      tmValid = false;
+    }
+  }
   if (!st2HeldValid) return;
   st2HeldValid = false;
   if (st2CoverOn(st2HeldHdr.tag)) st2Show(st2HeldHdr, st2HeldMask);
   else Serial.println("Song text 1.37: held words dropped (other cover)");
+}
+
+// 1.38: shows and removes the timed words (loop only).
+static void st2TimedTick() {
+  if (tmHideDue && (int32_t)(millis() - tmHideAt) >= 0) {
+    tmHideDue = false;
+    st2Remove(true);
+  }
+  if (!tmValid || !st2CoverOn(tmHdr.tag)) return;
+  bool due = false;
+  if (tmStartDue && (int32_t)(millis() - tmStartAt) >= 0) { tmStartDue = false; due = true; }
+  if (tmEndDue && (int32_t)(millis() - tmEndAt) >= 0) { tmEndDue = false; due = true; }
+  if (!due) return;
+  st2Show(tmHdr, tmMask);
+  tmHideAt = millis() + tmHdr.holdMs;  // counted from the end of the fade-in
+  tmHideDue = true;
 }
 
 static void animNotifyLoop(bool start) {
@@ -4337,6 +4404,7 @@ void loop() {
       st2CoverDrawn = false;
       st2CoverJustDrawn();
     }
+    st2TimedTick();
   }
 
   // BLE stats: number of /cache/*.bin files — sent to the phone app only (never drawn on this display)
@@ -4364,6 +4432,9 @@ void loop() {
       // BLE_PROTOCOL 1.37: places, dim, colours, HOLD and FADE.
       if (st2Ready) {
         pMsgChar->setValue("CAPS:songtext2");
+        bleNotify(pMsgChar);
+        // BLE_PROTOCOL 1.38: timed words (start / end of the song).
+        pMsgChar->setValue("CAPS:songtext3");
         bleNotify(pMsgChar);
       }
     }
