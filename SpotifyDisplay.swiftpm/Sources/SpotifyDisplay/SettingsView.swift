@@ -37,6 +37,7 @@ struct SettingsView: View {
     @State private var brightnessValue: Double = 200
     @State private var confirmClear = false
     @State private var confirmForget = false
+    @State private var confirmReset = false
     /// Each page grows out of the row (or the box card) that opened it (iOS 18 zoom; a push before that).
     @Namespace private var zoomNS
 
@@ -167,6 +168,21 @@ struct SettingsView: View {
                         .disabled(!bleManager.isConnected)
                         .accessibilityHint(bleManager.isConnected ? "Asks first" : "Connect your box first")
                     }
+                }
+
+                BoxSection(label: "Reset", top: 16) {
+                    StatsPanel {
+                        BoxButtonRow(row: BoxRow(title: "Reset the app", trailing: .none, titleColor: theme.destructive)) {
+                            confirmReset = true
+                        }
+                        .accessibilityHint("Asks first")
+                    }
+                }
+                .alert("Reset the app?", isPresented: $confirmReset) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Reset", role: .destructive) { AppReset.wipe(spotifyManager: spotifyManager) }
+                } message: {
+                    Text("This signs you out of Spotify and deletes the photos, GIFs and settings on this phone, then closes the app. Open it again to set up from the start. Your box keeps its saved covers.")
                 }
                 }
             }
