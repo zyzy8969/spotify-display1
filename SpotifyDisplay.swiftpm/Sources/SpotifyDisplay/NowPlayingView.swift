@@ -158,6 +158,8 @@ struct NowPlayingScreen: View {
     @Namespace private var coverNS
     @State private var coverAtCard = false
     @State private var coverFlying = false
+    /// Measured places of the player's box and the card's box (`coverFrameSource`).
+    @State private var coverFrames = CoverFrames()
     /// When the running send started moving bytes, for the live KB/s on the status line.
     @State private var transferStartedAt: Date?
     /// What the keychain shows right now, decoded once per change instead of on every render.
@@ -296,11 +298,14 @@ struct NowPlayingScreen: View {
                     }
                 }
             }
+            .coordinateSpace(name: "coverFlight")
+            .onPreferenceChange(CoverFrameKey.self) { coverFrames = $0 }
             // The cover's copy while it flies between the player and Settings' box card.
             .overlay(alignment: .topLeading) {
                 if coverFlying, let housing = theme.housing {
                     // The whole box (case, cover, the picture behind) drawn once at a fixed size and scaled to
                     // wherever it is between the player and the card, so it moves as one piece.
+                    let rect = flightRect
                     GeometryReader { g in
                         BoxUnit(housing: housing, side: Self.flyerSide, linked: bleManager.isConnected,
                                 front: swapFront ?? shownImage, back: nil,
@@ -310,7 +315,9 @@ struct NowPlayingScreen: View {
                                 animationLoopSeconds: bleManager.animLoopSeconds)
                             .scaleEffect(g.size.width / Self.flyerSide, anchor: .topLeading)
                     }
-                    .matchedGeometryEffect(id: "cover", in: coverNS, isSource: false)
+                    .frame(width: rect.width, height: rect.height)
+                    .offset(x: rect.minX, y: rect.minY)
+                    .animation(flightGlide, value: rect)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 } else if coverFlying, let image = swapFront ?? shownImage {
@@ -324,8 +331,10 @@ struct NowPlayingScreen: View {
                                 .scaledToFill()
                         }
                     }
-                        .matchedGeometryEffect(id: "cover", in: coverNS, isSource: false)
+                        .frame(width: flightRect.width, height: flightRect.height)
                         .clipShape(RoundedRectangle(cornerRadius: coverAtCard ? 2 : theme.artCornerRadius))
+                        .offset(x: flightRect.minX, y: flightRect.minY)
+                        .animation(flightGlide, value: flightRect)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -491,6 +500,16 @@ struct NowPlayingScreen: View {
     static let flyerSide: CGFloat = 300
 
     // MARK: Settings
+
+    /// Where the flying copy is now: the card's box when it flies there (once the card has been laid out), else the player's.
+    private var flightRect: CGRect {
+        let target = coverAtCard ? coverFrames.card : coverFrames.player
+        return target ?? coverFrames.player ?? .zero
+    }
+
+    private var flightGlide: Animation? {
+        reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.55, dampingFraction: 0.9)
+    }
 
     private func setSettings(_ open: Bool) {
         guard open != settingsOpen else { return }
@@ -1059,7 +1078,7 @@ struct NowPlayingScreen: View {
                     stage(side: KeychainMetrics.screenSide(for: side))
                 }
                 // The whole box is what flies to Settings' card (the cover alone did before).
-                .background(Color.clear.matchedGeometryEffect(id: "cover", in: coverNS, isSource: !coverAtCard))
+                .coverFrameSource(card: false)
                 .opacity(coverFlying ? 0 : 1)
                 // The glow is part of the box: it moves, shrinks into Live and spins with it (owner, 2026-12-06).
                 .background(alignment: .center) {
@@ -1163,7 +1182,7 @@ struct NowPlayingScreen: View {
         // Where the cover flies from / back to when Settings opens and closes (no case: the cover alone).
         .background {
             if theme.housing == nil {
-                Color.clear.matchedGeometryEffect(id: "cover", in: coverNS, isSource: !coverAtCard)
+                Color.clear.coverFrameSource(card: false)
             }
         }
         .opacity(coverFlying && theme.housing == nil ? 0 : 1)

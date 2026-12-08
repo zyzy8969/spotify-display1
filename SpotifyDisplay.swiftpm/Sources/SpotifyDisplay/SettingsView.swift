@@ -285,11 +285,7 @@ struct SettingsView: View {
             }
         }
         // The player's box flies in here when Settings opens (and back out when it closes).
-        .background {
-            if let flight = coverFlight {
-                Color.clear.matchedGeometryEffect(id: "cover", in: flight.namespace, isSource: flight.atCard)
-            }
-        }
+        .coverFrameSource(card: true)
         .opacity(coverFlight?.flying == true ? 0 : 1)
         // Spins with the player's box when the board starts the swap's transition (`CoverFlight.turns`).
         .rotation3DEffect(.degrees(coverFlight?.turns ?? 0), axis: (x: 0, y: 1, z: 0), perspective: 0.6)

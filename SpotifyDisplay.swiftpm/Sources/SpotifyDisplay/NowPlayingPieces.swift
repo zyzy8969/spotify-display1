@@ -368,6 +368,34 @@ private struct IntroCoveringKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+/// Where the player's box and Settings' box card are, measured in the "coverFlight" space, so the flying copy is
+/// moved between the two by plain frames (it used matchedGeometryEffect, which showed nothing when the card sat
+/// inside Settings' NavigationStack and had not been laid out yet: owner, 2026-12-08, "i dont even see the box move").
+struct CoverFrames: Equatable {
+    var player: CGRect?
+    var card: CGRect?
+}
+
+struct CoverFrameKey: PreferenceKey {
+    static var defaultValue = CoverFrames()
+    static func reduce(value: inout CoverFrames, nextValue: () -> CoverFrames) {
+        let next = nextValue()
+        if let p = next.player { value.player = p }
+        if let c = next.card { value.card = c }
+    }
+}
+
+extension View {
+    /// Reports this view's frame as the player's box (`card: false`) or Settings' card box (`card: true`).
+    func coverFrameSource(card: Bool) -> some View {
+        background(GeometryReader { g in
+            let frame = g.frame(in: .named("coverFlight"))
+            Color.clear.preference(key: CoverFrameKey.self,
+                                   value: card ? CoverFrames(player: nil, card: frame) : CoverFrames(player: frame, card: nil))
+        })
+    }
+}
+
 /// The cover's flight into Settings' box card (`NowPlayingScreen.setSettings`).
 struct CoverFlight {
     let namespace: Namespace.ID
