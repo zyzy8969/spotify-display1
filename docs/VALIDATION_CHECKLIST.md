@@ -379,3 +379,8 @@ Flash by cable once first (`pio run -t upload`): the flash layout changed.
       failed update (switch the phone's Bluetooth off mid-send) GIFs and the next update still work.
 - [ ] Rollback: flash a build that panics at start; after 3 crash resets the box boots the previous firmware by itself.
       Normal power cycles never switch firmware.
+
+## Text page and Library tabs (2026-12-08)
+- Type a 4-letter word (e.g. "Test"): it stays on one line at the biggest size, never 3 + 1. Two words stack as large as fits.
+- Drag the words past the edge of the preview: they can leave the square (a corner stays reachable). Twist with two fingers: they turn, snapping upright near 0. "Reset" appears and puts them back centred and upright. Show on box sends the turned picture; Recent rows replay it.
+- Library: switch Photos / GIFs / QR / Text; the title and tab bar stay still and only the content crossfades (no second slide-in).

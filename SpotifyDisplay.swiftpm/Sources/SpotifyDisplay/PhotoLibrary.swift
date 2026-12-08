@@ -180,6 +180,7 @@ struct PhotoLibraryView: View {
     /// Back to Now when shown as a tab; otherwise closes the sheet.
     private func dismiss() { if let tabPage { tabPage() } else { sheetDismiss() } }
     @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pickedItems: [PhotosPickerItem] = []
     /// Photos still being read and saved after a multi-pick (shown under the add button).
     @State private var adding = 0
@@ -193,9 +194,17 @@ struct PhotoLibraryView: View {
     private let columns = [GridItem(.adaptive(minimum: 100), spacing: 4)]
 
     var body: some View {
-        Group {
-            if tab == .text { textPage } else { scrollPage }
+        // The header and the four tabs never move (owner, 2026-12-08: switching tabs should be seamless, like the
+        // Settings and Live transitions); only what is under them crossfades.
+        VStack(alignment: .leading, spacing: 18) {
+            libraryHeader
+                .padding(.horizontal, theme.margin + 4)
+            ZStack(alignment: .top) {
+                if tab == .text { textPage.transition(.opacity) } else { scrollPage.transition(.opacity) }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: tab)
         // Scrolling keeps the keyboard up so typing goes on (owner, 2026-12-06); tapping off the field closes it
         // (the Text page's background tap).
         .scrollDismissesKeyboard(.never)
@@ -227,7 +236,6 @@ struct PhotoLibraryView: View {
     /// everything else scrolls (owner, 2026-12-08: always see what the box looks like).
     private var textPage: some View {
         VStack(alignment: .leading, spacing: 18) {
-            libraryHeader
             // A message is drawn here as a 240x240 picture and shown like a photo: no BLE change.
             TextPageContent { jpeg in
                 onChoose(jpeg)
@@ -241,7 +249,6 @@ struct PhotoLibraryView: View {
     private var scrollPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                libraryHeader
                 if tab == .gifs {
                     GifPageContent(onSend: onGIF) { dismiss() }
                 } else if tab == .qr {

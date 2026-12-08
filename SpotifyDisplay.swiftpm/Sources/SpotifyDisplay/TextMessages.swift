@@ -22,10 +22,13 @@ struct TextMessageEntry: Codable, Identifiable, Equatable {
     /// able to move the words"). nil = centred; optional so older saved messages still load.
     var dx: Double? = nil
     var dy: Double? = nil
+    /// Turned by this many degrees, clockwise (owner, 2026-12-08); nil = upright.
+    var rot: Double? = nil
     /// A photo behind the words (file name in `TextBackgrounds`); nil = the plain `paper` colour.
     var photo: String? = nil
 
     var offset: CGSize { CGSize(width: dx ?? 0, height: dy ?? 0) }
+    var angle: Double { rot ?? 0 }
 
     var face: TextFace { font ?? .app }
 }
@@ -101,12 +104,13 @@ final class TextMessageStore: ObservableObject {
 
     /// Newest first; the same message again moves to the top instead of being listed twice.
     func add(text: String, paper: UInt32, face: TextFace, ink: UInt32?, size: Double?, offset: CGSize = .zero,
-             photo: String? = nil) {
+             angle: Double = 0, photo: String? = nil) {
+        let rot: Double? = angle == 0 ? nil : angle
         let dx: Double? = offset.width == 0 ? nil : Double(offset.width)
         let dy: Double? = offset.height == 0 ? nil : Double(offset.height)
         entries.removeAll { $0.text == text && $0.paper == paper && $0.face == face && $0.ink == ink && $0.size == size
-            && $0.dx == dx && $0.dy == dy && $0.photo == photo }
-        entries.insert(TextMessageEntry(text: text, paper: paper, font: face, ink: ink, size: size, dx: dx, dy: dy,
+            && $0.dx == dx && $0.dy == dy && $0.rot == rot && $0.photo == photo }
+        entries.insert(TextMessageEntry(text: text, paper: paper, font: face, ink: ink, size: size, dx: dx, dy: dy, rot: rot,
                                         photo: photo), at: 0)
         if entries.count > Self.maxKept { entries.removeLast(entries.count - Self.maxKept) }
         save()
@@ -131,7 +135,7 @@ enum TextRenderer {
     static let maxLines = 6
     /// Smallest letters on the 240 px panel; below this the 1.3" screen gets hard to read.
     static let minPoint: CGFloat = 26
-    static let maxPoint: CGFloat = 96
+    static let maxPoint: CGFloat = 200
     static let side: CGFloat = 240
     static let inset: CGFloat = 16
 
@@ -178,6 +182,15 @@ enum TextRenderer {
         return NSAttributedString(string: face.isMeme ? text.uppercased() : text, attributes: attrs)
     }
 
+    /// True when every word fits on one line at this size.
+    private static func wordsStayWhole(_ text: String, size: CGFloat, face: TextFace) -> Bool {
+        let box = side - inset * 2
+        for word in text.split(whereSeparator: { $0.isWhitespace }) {
+            if ceil(attributed(String(word), size: size, ink: 0, face: face).size().width) > box { return false }
+        }
+        return true
+    }
+
     /// The largest point size whose text fits the square (binary search, whole points).
     static func fittingSize(_ text: String, face: TextFace) -> CGFloat {
         let box = side - inset * 2
@@ -187,7 +200,9 @@ enum TextRenderer {
             let r = attributed(text, size: mid, ink: 0, face: face)
                 .boundingRect(with: CGSize(width: box, height: .greatestFiniteMagnitude),
                               options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-            if r.height <= box && r.width <= box + 0.5 { lo = mid } else { hi = mid }
+            // No word may be broken across lines (owner, 2026-12-08: "4 letters became 3 and 1"): the size
+            // must also keep every word whole, unless even the smallest size cannot.
+            if r.height <= box && r.width <= box + 0.5 && wordsStayWhole(text, size: mid, face: face) { lo = mid } else { hi = mid }
         }
         return lo
     }
@@ -201,20 +216,23 @@ enum TextRenderer {
         return min(max(minPoint, size), fit)
     }
 
-    /// Where the words' block goes: centred, moved by `offset` (panel pixels), kept wholly on the square.
-    static func placement(height: CGFloat, width: CGFloat, offset: CGSize) -> CGPoint {
-        let left = min(max(0, (side - width) / 2 + offset.width), max(0, side - width))
-        let top = min(max(0, (side - height) / 2 + offset.height), max(0, side - height))
-        return CGPoint(x: left, y: top)
-    }
-
-    /// The offset as it can actually be drawn (the words stay on the square).
-    static func clampedOffset(_ text: String, face: TextFace, size: CGFloat?, offset: CGSize) -> CGSize {
+    /// The offset as it can be drawn: the words may go off the square (owner, 2026-12-08), but a corner of
+    /// the turned block always stays on it so they can be dragged back.
+    static func clampedOffset(_ text: String, face: TextFace, size: CGFloat?, offset: CGSize,
+                              angle: Double = 0) -> CGSize {
         let words = trimmed(text)
         guard !words.isEmpty else { return .zero }
         let r = blockSize(words, face: face, size: size)
-        let p = placement(height: r.height, width: r.width, offset: offset)
-        return CGSize(width: p.x - (side - r.width) / 2, height: p.y - (side - r.height) / 2)
+        return clamp(offset, width: r.width, height: r.height, angle: angle)
+    }
+
+    private static func clamp(_ offset: CGSize, width: CGFloat, height: CGFloat, angle: Double) -> CGSize {
+        let a = angle * .pi / 180
+        let ex = (abs(width * cos(a)) + abs(height * sin(a))) / 2
+        let ey = (abs(width * sin(a)) + abs(height * cos(a))) / 2
+        let keep: CGFloat = 24
+        let mx = side / 2 + ex - keep, my = side / 2 + ey - keep
+        return CGSize(width: min(max(-mx, offset.width), mx), height: min(max(-my, offset.height), my))
     }
 
     private static func blockSize(_ words: String, face: TextFace, size: CGFloat?) -> CGSize {
@@ -225,7 +243,7 @@ enum TextRenderer {
     }
 
     static func image(_ text: String, paper: UInt32, ink: UInt32? = nil, face: TextFace = .app,
-                      size: CGFloat? = nil, offset: CGSize = .zero, photo: UIImage? = nil,
+                      size: CGFloat? = nil, offset: CGSize = .zero, angle: Double = 0, photo: UIImage? = nil,
                       scale: CGFloat = 1) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
@@ -255,21 +273,23 @@ enum TextRenderer {
                                    options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
             // Centred lines in a box as wide as the widest line, placed where the person moved it.
             let w = min(box, ceil(r.width))
-            let at = placement(height: r.height, width: w, offset: offset)
-            s.draw(with: CGRect(x: at.x, y: at.y, width: w, height: r.height),
+            let o = clamp(offset, width: w, height: r.height, angle: angle)
+            ctx.cgContext.translateBy(x: side / 2 + o.width, y: side / 2 + o.height)
+            ctx.cgContext.rotate(by: angle * .pi / 180)
+            s.draw(with: CGRect(x: -w / 2, y: -r.height / 2, width: w, height: r.height),
                    options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         }
     }
 
     static func boxJPEG(_ text: String, paper: UInt32, ink: UInt32?, face: TextFace, size: CGFloat?,
-                        offset: CGSize = .zero, photo: UIImage? = nil) -> Data? {
-        image(text, paper: paper, ink: ink, face: face, size: size, offset: offset, photo: photo)
+                        offset: CGSize = .zero, angle: Double = 0, photo: UIImage? = nil) -> Data? {
+        image(text, paper: paper, ink: ink, face: face, size: size, offset: offset, angle: angle, photo: photo)
             .jpegData(compressionQuality: 0.95)
     }
 
     static func boxJPEG(_ entry: TextMessageEntry) -> Data? {
         boxJPEG(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face, size: entry.size.map { CGFloat($0) },
-                offset: entry.offset, photo: entry.photo.flatMap { TextBackgrounds.image($0) })
+                offset: entry.offset, angle: entry.angle, photo: entry.photo.flatMap { TextBackgrounds.image($0) })
     }
 }
 
@@ -343,6 +363,9 @@ struct TextPageContent: View {
     /// Words moved from the centre (panel pixels), by dragging them on the preview.
     @State private var offset: CGSize = .zero
     @State private var dragFrom: CGSize?
+    /// Turned clockwise by this many degrees (two-finger twist on the preview).
+    @State private var angle: Double = 0
+    @State private var angleFrom: Double?
     /// A photo behind the words (its file in `TextBackgrounds`), instead of the plain colour.
     @State private var photo: String?
     @State private var photoPick: PhotosPickerItem?
@@ -414,9 +437,9 @@ struct TextPageContent: View {
                 guard !words.isEmpty,
                       let jpeg = TextRenderer.boxJPEG(words, paper: paper, ink: ink, face: face,
                                                       size: size.map { CGFloat($0) }, offset: offset,
-                                                      photo: photoImage) else { return }
+                                                      angle: angle, photo: photoImage) else { return }
                 editing = false
-                store.add(text: words, paper: paper, face: face, ink: ink, size: size, offset: offset, photo: photo)
+                store.add(text: words, paper: paper, face: face, ink: ink, size: size, offset: offset, angle: angle, photo: photo)
                 onShow(jpeg)
             } label: {
                 Text("Show on box")
@@ -493,7 +516,7 @@ struct TextPageContent: View {
                 Text("\(text.count) / \(TextRenderer.maxCharacters) · " + (
                     text.count >= TextRenderer.maxCharacters ? "limit reached"
                         : lineCount >= TextRenderer.maxLines ? "\(TextRenderer.maxLines) lines at most"
-                        : offset == .zero ? "drag the words to move them" : "moved"))
+                        : offset == .zero && angle == 0 ? "drag to move \u{00B7} twist to turn" : "moved"))
                     .themeText(.eyebrow)
                     .monospacedDigit()
                     .foregroundStyle(text.count >= TextRenderer.maxCharacters ? theme.destructive : theme.inkFaint)
@@ -508,16 +531,16 @@ struct TextPageContent: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Closes the keyboard")
-                } else if offset != .zero {
-                    Button { withAnimation(.easeOut(duration: 0.2)) { offset = .zero } } label: {
-                        Text("Centre")
+                } else if offset != .zero || angle != 0 {
+                    Button { withAnimation(.easeOut(duration: 0.2)) { offset = .zero; angle = 0 } } label: {
+                        Text("Reset")
                             .themeText(.rowValue)
                             .foregroundStyle(theme.ink)
                             .frame(minWidth: 44 * ui, minHeight: 28 * ui, alignment: .trailing)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Puts the words back in the middle")
+                    .accessibilityHint("Puts the words back in the middle, upright")
                 }
             }
         }
@@ -525,7 +548,7 @@ struct TextPageContent: View {
 
     private var preview: some View {
         Image(uiImage: TextRenderer.image(text, paper: paper, ink: ink, face: face,
-                                          size: size.map { CGFloat($0) }, offset: offset, photo: photoImage, scale: 3))
+                                          size: size.map { CGFloat($0) }, offset: offset, angle: angle, photo: photoImage, scale: 3))
             .resizable()
             .interpolation(.high)
             .aspectRatio(1, contentMode: .fit)
@@ -545,9 +568,20 @@ struct TextPageContent: View {
                                     offset = TextRenderer.clampedOffset(
                                         words, face: face, size: size.map { CGFloat($0) },
                                         offset: CGSize(width: from.width + v.translation.width * k,
-                                                       height: from.height + v.translation.height * k))
+                                                       height: from.height + v.translation.height * k),
+                                        angle: angle)
                                 }
                                 .onEnded { _ in dragFrom = nil }
+                                .simultaneously(with: RotationGesture()
+                                    .onChanged { r in
+                                        editing = false
+                                        let from = angleFrom ?? angle
+                                        if angleFrom == nil { angleFrom = angle }
+                                        var a = (from + r.degrees).truncatingRemainder(dividingBy: 360)
+                                        if a > 180 { a -= 360 } else if a <= -180 { a += 360 }
+                                        angle = abs(a) < 4 ? 0 : a.rounded()
+                                    }
+                                    .onEnded { _ in angleFrom = nil })
                         )
                         .onTapGesture { editing = false }
                 }
@@ -735,14 +769,14 @@ struct TextPageContent: View {
         Button {
             if let jpeg = TextRenderer.boxJPEG(entry) {
                 store.add(text: entry.text, paper: entry.paper, face: entry.face, ink: entry.ink, size: entry.size,
-                          offset: entry.offset, photo: entry.photo)
+                          offset: entry.offset, angle: entry.angle, photo: entry.photo)
                 onShow(jpeg)
             }
         } label: {
             HStack(spacing: 12) {
                 Image(uiImage: TextRenderer.image(entry.text, paper: entry.paper, ink: entry.ink, face: entry.face,
                                           size: entry.size.map { CGFloat($0) }, offset: entry.offset,
-                                          photo: entry.photo.flatMap { TextBackgrounds.image($0) }, scale: 0.25))
+                                          angle: entry.angle, photo: entry.photo.flatMap { TextBackgrounds.image($0) }, scale: 0.25))
                     .resizable()
                     .frame(width: 40 * ui, height: 40 * ui)
                     .overlay(Rectangle().stroke(theme.rule, lineWidth: 1))
@@ -766,7 +800,7 @@ struct TextPageContent: View {
         .contextMenu {
             Button {
                 text = entry.text; paper = entry.paper; face = entry.face; ink = entry.ink; size = entry.size
-                offset = entry.offset
+                offset = entry.offset; angle = entry.angle
                 photo = entry.photo
             } label: {
                 Label("Edit", systemImage: "pencil")
