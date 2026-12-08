@@ -227,7 +227,7 @@ enum TextRenderer {
     }
 
     private static func clamp(_ offset: CGSize, width: CGFloat, height: CGFloat, angle: Double) -> CGSize {
-        let a = angle * .pi / 180
+        let a = CGFloat(angle * Double.pi / 180)
         let ex = (abs(width * cos(a)) + abs(height * sin(a))) / 2
         let ey = (abs(width * sin(a)) + abs(height * cos(a))) / 2
         let keep: CGFloat = 24
@@ -275,7 +275,7 @@ enum TextRenderer {
             let w = min(box, ceil(r.width))
             let o = clamp(offset, width: w, height: r.height, angle: angle)
             ctx.cgContext.translateBy(x: side / 2 + o.width, y: side / 2 + o.height)
-            ctx.cgContext.rotate(by: angle * .pi / 180)
+            ctx.cgContext.rotate(by: CGFloat(angle * Double.pi / 180))
             s.draw(with: CGRect(x: -w / 2, y: -r.height / 2, width: w, height: r.height),
                    options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         }
