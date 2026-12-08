@@ -38,6 +38,7 @@ struct SettingsView: View {
     @State private var confirmClear = false
     @State private var confirmForget = false
     @State private var confirmReset = false
+    @State private var confirmClearSaved = false
     /// Each page grows out of the row (or the box card) that opened it (iOS 18 zoom; a push before that).
     @Namespace private var zoomNS
 
@@ -172,11 +173,22 @@ struct SettingsView: View {
 
                 BoxSection(label: "Reset", top: 16) {
                     StatsPanel {
+                        BoxButtonRow(row: BoxRow(title: "Clear saved memory", trailing: .none, titleColor: theme.destructive)) {
+                            confirmClearSaved = true
+                        }
+                        .accessibilityHint("Asks first")
+                        StatsPanelRule()
                         BoxButtonRow(row: BoxRow(title: "Reset the app", trailing: .none, titleColor: theme.destructive)) {
                             confirmReset = true
                         }
                         .accessibilityHint("Asks first")
                     }
+                }
+                .alert("Clear saved memory?", isPresented: $confirmClearSaved) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Clear", role: .destructive) { AppReset.clearSaved() }
+                } message: {
+                    Text("This deletes the photos, GIFs and cover history saved on this phone, then closes the app. Your settings, Spotify sign-in and your box stay as they are.")
                 }
                 .alert("Reset the app?", isPresented: $confirmReset) {
                     Button("Cancel", role: .cancel) {}
