@@ -355,17 +355,17 @@ struct QRNewSheet: View {
                 HStack {
                     headerButton("Cancel") { dismiss() }
                     Spacer()
+                    Text("New QR code")
+                        .themeText(.row)
+                        .foregroundStyle(theme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
                     headerButton("Save") { save(); dismiss() }
                         .disabled(link.isEmpty)
                         .opacity(link.isEmpty ? 0.4 : 1)
                 }
-                Text("New QR code")
-                    .themeText(.heading)
-                    .foregroundStyle(theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 6)
                 preview
-                    .padding(.top, 12)
+                    .padding(.top, 4)
             }
             .padding(.horizontal, theme.margin)
             .padding(.top, 16)

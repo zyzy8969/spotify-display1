@@ -50,8 +50,9 @@ struct LifetimeStatsView: View {
 
 // MARK: - Page pieces
 
-/// Top of a sub-page: a back link ("< Box", or a bare "Live"), an optional trailing word ("Done"), and
-/// the page's big title. Both links close the page.
+/// Top of a sub-page, one row (owner, 2026-12-08, so the content starts higher everywhere): a back link
+/// ("< Settings", or a bare "Live") on the left, the page's title, and an optional trailing word ("Done").
+/// Both links close the page.
 struct StatsSubpageHeader: View {
     @Environment(\.uiScale) private var ui
     let backTitle: String
@@ -64,8 +65,8 @@ struct StatsSubpageHeader: View {
     @ScaledMetric(relativeTo: .subheadline) private var chevronSize: CGFloat = 14
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
                 Button(action: onClose) {
                     HStack(spacing: 4) {
                         if showsChevron {
@@ -81,6 +82,11 @@ struct StatsSubpageHeader: View {
                 .buttonStyle(ThemedPressStyle())
                 .accessibilityLabel("Back to \(backTitle)")
                 Spacer(minLength: 8)
+                Text(title)
+                    .themeText(.row)
+                    .foregroundStyle(theme.ink)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
                 if let trailingTitle {
                     Button(action: onClose) {
                         Text(trailingTitle)
@@ -92,13 +98,8 @@ struct StatsSubpageHeader: View {
                     .buttonStyle(ThemedPressStyle())
                 }
             }
-            Text(title)
-                .themeText(.heading)
-                .foregroundStyle(theme.ink)
-                .accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.top, 8)
+        .padding(.top, 4)
     }
 }
 
