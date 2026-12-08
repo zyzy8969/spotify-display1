@@ -213,7 +213,9 @@ enum TextRenderer {
     static func pointSize(_ words: String, face: TextFace, size: CGFloat?) -> CGFloat {
         let fit = fittingSize(words, face: face)
         guard let size else { return fit }
-        return min(max(minPoint, size), fit)
+        // A chosen size may go past what fits (owner, 2026-12-08: scale up and down freely); the words are
+        // then bigger than the square and can be moved around.
+        return min(max(minPoint, size), maxPoint)
     }
 
     /// The offset as it can be drawn: the words may go off the square (owner, 2026-12-08), but a corner of
@@ -366,6 +368,7 @@ struct TextPageContent: View {
     /// Turned clockwise by this many degrees (two-finger twist on the preview).
     @State private var angle: Double = 0
     @State private var angleFrom: Double?
+    @State private var sizeFrom: Double?
     /// A photo behind the words (its file in `TextBackgrounds`), instead of the plain colour.
     @State private var photo: String?
     @State private var photoPick: PhotosPickerItem?
@@ -516,7 +519,7 @@ struct TextPageContent: View {
                 Text("\(text.count) / \(TextRenderer.maxCharacters) · " + (
                     text.count >= TextRenderer.maxCharacters ? "limit reached"
                         : lineCount >= TextRenderer.maxLines ? "\(TextRenderer.maxLines) lines at most"
-                        : offset == .zero && angle == 0 ? "drag to move \u{00B7} twist to turn" : "moved"))
+                        : offset == .zero && angle == 0 && size == nil ? "drag \u{00B7} pinch \u{00B7} twist" : "changed"))
                     .themeText(.eyebrow)
                     .monospacedDigit()
                     .foregroundStyle(text.count >= TextRenderer.maxCharacters ? theme.destructive : theme.inkFaint)
@@ -531,16 +534,18 @@ struct TextPageContent: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Closes the keyboard")
-                } else if offset != .zero || angle != 0 {
-                    Button { withAnimation(.easeOut(duration: 0.2)) { offset = .zero; angle = 0 } } label: {
+                } else if offset != .zero || angle != 0 || size != nil {
+                    Button { withAnimation(.easeOut(duration: 0.2)) { offset = .zero; angle = 0; size = nil } } label: {
                         Text("Reset")
                             .themeText(.rowValue)
-                            .foregroundStyle(theme.ink)
-                            .frame(minWidth: 44 * ui, minHeight: 28 * ui, alignment: .trailing)
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 12)
+                            .frame(minWidth: 44 * ui, minHeight: 28 * ui)
+                            .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.destructive))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Puts the words back in the middle, upright")
+                    .accessibilityHint("Puts the words back in the middle, upright, at the automatic size")
                 }
             }
         }
@@ -582,6 +587,14 @@ struct TextPageContent: View {
                                         angle = abs(a) < 4 ? 0 : a.rounded()
                                     }
                                     .onEnded { _ in angleFrom = nil })
+                                .simultaneously(with: MagnificationGesture()
+                                    .onChanged { m in
+                                        editing = false
+                                        let base = sizeFrom ?? Double(TextRenderer.pointSize(words, face: face, size: size.map { CGFloat($0) }))
+                                        if sizeFrom == nil { sizeFrom = base }
+                                        size = min(Double(TextRenderer.maxPoint), max(Double(TextRenderer.minPoint), (base * Double(m)).rounded()))
+                                    }
+                                    .onEnded { _ in sizeFrom = nil })
                         )
                         .onTapGesture { editing = false }
                 }
@@ -680,10 +693,6 @@ struct TextPageContent: View {
                         .font(.system(size: 20 * ui, weight: .semibold))
                         .foregroundStyle(theme.inkFaint)
                         .accessibilityHidden(true)
-                }
-                if let size, !words.isEmpty,
-                   TextRenderer.pointSize(words, face: face, size: CGFloat(size)) < CGFloat(size) {
-                    BoxFootnote(text: "Made smaller so the whole message fits.")
                 }
             }
         case .font:

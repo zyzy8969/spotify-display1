@@ -50,7 +50,26 @@ struct BoxPinnedSubpage<Pinned: View, Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                StatsSubpageHeader(backTitle: "Settings", title: title) { dismiss() }
+                // Back link and title share one row, so the box preview sits higher (owner, 2026-12-08).
+                HStack(spacing: 8) {
+                    Button { dismiss() } label: {
+                        HStack(spacing: 4) {
+                            GlyphIcon(glyph: .chevronLeft, color: theme.backTint, size: 14)
+                            Text("Settings")
+                                .themeText(.headerLink)
+                                .foregroundStyle(theme.headerLink)
+                        }
+                        .frame(minWidth: 44 * ui, minHeight: 40 * ui, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ThemedPressStyle())
+                    .accessibilityLabel("Back to Settings")
+                    Spacer(minLength: 8)
+                    Text(title)
+                        .themeText(.row)
+                        .foregroundStyle(theme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 pinned()
             }
             .padding(.horizontal, theme.margin)
@@ -441,7 +460,7 @@ struct SongDetailsPage: View {
         BoxPinnedSubpage(title: "Song details", pinned: {
             // What the box and the cover will show, drawn with the settings below, whatever Aa says.
             SongDetailsPreview(bleManager: bleManager)
-                .padding(.top, 8)
+                .padding(.top, 2)
         }) {
             BoxSection(label: "Show on each song") {
                 StatsPanel {
