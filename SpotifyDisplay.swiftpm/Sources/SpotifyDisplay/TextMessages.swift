@@ -362,11 +362,41 @@ struct TextPageContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            messageField
-
-            // The exact picture the box gets. Drag the words to move them.
+            // The exact picture the box gets, pinned: only what is under it scrolls. Drag the words to move them.
             preview
-                .padding(.top, 12)
+                .padding(.bottom, 10)
+            ScrollView {
+                scrolledPart
+                    .padding(.bottom, 32)
+            }
+            .bouncesOnlyWhenNeeded()
+            .scrollDismissesKeyboard(.never)
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.9), value: openPart)
+        // Tapping anywhere off the field closes the keyboard (owner, 2026-12-05: it only closed with Done).
+        // A background takes only taps nothing in front of it handled, so buttons and the field still work.
+        .background(
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { editing = false }
+        )
+        .onChange(of: photoPick) { item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let name = TextBackgrounds.save(data) {
+                    await MainActor.run {
+                        photo = name
+                        photoPick = nil
+                    }
+                }
+            }
+        }
+    }
+
+    private var scrolledPart: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            messageField
 
             // Four tabs; one opens at a time under them, so the page fits without scrolling.
             HStack(spacing: 6) {
@@ -426,26 +456,6 @@ struct TextPageContent: View {
                     .transition(.opacity)
                     BoxFootnote(text: "Tap one to show it again. Touch and hold to edit or delete it.")
                         .padding(.top, 8)
-                }
-            }
-        }
-        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.9), value: openPart)
-        // Tapping anywhere off the field closes the keyboard (owner, 2026-12-05: it only closed with Done).
-        // A background takes only taps nothing in front of it handled, so buttons and the field still work.
-        .background(
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { editing = false }
-        )
-        .onChange(of: photoPick) { item in
-            guard let item else { return }
-            Task {
-                if let data = try? await item.loadTransferable(type: Data.self),
-                   let name = TextBackgrounds.save(data) {
-                    await MainActor.run {
-                        photo = name
-                        photoPick = nil
-                    }
                 }
             }
         }

@@ -193,18 +193,57 @@ struct PhotoLibraryView: View {
     private let columns = [GridItem(.adaptive(minimum: 100), spacing: 4)]
 
     var body: some View {
+        Group {
+            if tab == .text { textPage } else { scrollPage }
+        }
+        // Scrolling keeps the keyboard up so typing goes on (owner, 2026-12-06); tapping off the field closes it
+        // (the Text page's background tap).
+        .scrollDismissesKeyboard(.never)
+        .background(theme.background.ignoresSafeArea())
+        .alert("Delete \(selected.count) photo\(selected.count == 1 ? "" : "s")?", isPresented: $confirmDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) {
+                for item in library.items where selected.contains(item.id) { library.remove(item) }
+                selected.removeAll()
+                selecting = false
+            }
+        } message: {
+            Text("They're removed from this list on your phone. Your Photos app keeps the originals.")
+        }
+        .onChange(of: tab) { _ in
+            selecting = false
+            selected.removeAll()
+        }
+    }
+
+    private var libraryHeader: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SheetHeader(title: tabPage != nil ? "Library" : (tab == .photos ? "Photos" : tab == .gifs ? "GIFs" : tab == .qr ? "QR codes" : "Text")) { dismiss() }
+            BoxSegmented(selection: $tab, options: [(Tab.photos, "Photos"), (Tab.gifs, "GIFs"), (Tab.qr, "QR"), (Tab.text, "Text")])
+        }
+    }
+
+    /// The Text tab: the header stays, and the page below it keeps the box's picture pinned at the top while
+    /// everything else scrolls (owner, 2026-12-08: always see what the box looks like).
+    private var textPage: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            libraryHeader
+            // A message is drawn here as a 240x240 picture and shown like a photo: no BLE change.
+            TextPageContent { jpeg in
+                onChoose(jpeg)
+                dismiss()
+            }
+        }
+        .padding(.horizontal, theme.margin + 4)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var scrollPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                SheetHeader(title: tabPage != nil ? "Library" : (tab == .photos ? "Photos" : tab == .gifs ? "GIFs" : tab == .qr ? "QR codes" : "Text")) { dismiss() }
-                BoxSegmented(selection: $tab, options: [(Tab.photos, "Photos"), (Tab.gifs, "GIFs"), (Tab.qr, "QR"), (Tab.text, "Text")])
+                libraryHeader
                 if tab == .gifs {
                     GifPageContent(onSend: onGIF) { dismiss() }
-                } else if tab == .text {
-                    // A message is drawn here as a 240x240 picture and shown like a photo: no BLE change.
-                    TextPageContent { jpeg in
-                        onChoose(jpeg)
-                        dismiss()
-                    }
                 } else if tab == .qr {
                     // A code is shown like a photo: the same send path, no BLE change.
                     QRPageContent { jpeg in
@@ -343,24 +382,6 @@ struct PhotoLibraryView: View {
             }
             .padding(.horizontal, theme.margin + 4)
             .padding(.bottom, 32)
-        }
-        // Scrolling keeps the keyboard up so typing goes on (owner, 2026-12-06); tapping off the field closes it
-        // (the Text page's background tap).
-        .scrollDismissesKeyboard(.never)
-        .background(theme.background.ignoresSafeArea())
-        .alert("Delete \(selected.count) photo\(selected.count == 1 ? "" : "s")?", isPresented: $confirmDelete) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) {
-                for item in library.items where selected.contains(item.id) { library.remove(item) }
-                selected.removeAll()
-                selecting = false
-            }
-        } message: {
-            Text("They're removed from this list on your phone. Your Photos app keeps the originals.")
-        }
-        .onChange(of: tab) { _ in
-            selecting = false
-            selected.removeAll()
         }
     }
 

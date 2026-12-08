@@ -349,7 +349,8 @@ struct QRNewSheet: View {
     private var link: String { QRRenderer.normalised(typed) }
 
     var body: some View {
-        ScrollView {
+        VStack(spacing: 0) {
+            // The code as the box shows it stays at the top; only what is under it scrolls (owner, 2026-12-08).
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     headerButton("Cancel") { dismiss() }
@@ -363,6 +364,13 @@ struct QRNewSheet: View {
                     .foregroundStyle(theme.ink)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 6)
+                preview
+                    .padding(.top, 12)
+            }
+            .padding(.horizontal, theme.margin)
+            .padding(.top, 16)
+            ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
                 BoxSection(label: "Link", top: 18) {
                     HStack(spacing: 8) {
                         BoxField(prompt: "Paste or type a link", text: $typed)
@@ -389,8 +397,6 @@ struct QRNewSheet: View {
                 BoxSection(label: "Name") {
                     BoxField(prompt: link.isEmpty ? "Optional" : QRRenderer.defaultTitle(link), text: $title)
                 }
-                preview
-                    .padding(.top, 18)
                 QRStyleEditor(style: $style)
                 Button {
                     guard let jpeg = QRRenderer.boxJPEG(link, style: style) else { return }
@@ -410,7 +416,6 @@ struct QRNewSheet: View {
                 .padding(.top, 18)
             }
             .padding(.horizontal, theme.margin)
-            .padding(.top, 16)
             .padding(.bottom, 32)
             // Tapping off the link field closes the keyboard; buttons and fields in front still take their taps.
             .background(
@@ -424,6 +429,7 @@ struct QRNewSheet: View {
         .bouncesOnlyWhenNeeded()
         // Typing goes on while scrolling (owner, 2026-12-06); tapping off the field closes the keyboard.
         .scrollDismissesKeyboard(.never)
+        }
         .background(theme.background.ignoresSafeArea())
     }
 
@@ -434,7 +440,7 @@ struct QRNewSheet: View {
                 // (Figma 23 "On the box · QR": black on white, box logo in the middle), full strength, so the
                 // style choices below show on a real code from the start. The word sits under it, not on it.
                 VStack(spacing: 8) {
-                    QRCodeView(link: Self.exampleLink, side: 220, style: style)
+                    QRCodeView(link: Self.exampleLink, side: 160, style: style)
                     Text("EXAMPLE")
                         .themeText(.eyebrow)
                         .foregroundStyle(theme.inkFaint)
@@ -443,7 +449,7 @@ struct QRNewSheet: View {
                     .accessibilityLabel("Example code. Your code shows here once you add a link.")
                     .transition(.opacity)
             } else {
-                QRCodeView(link: link, side: 220, style: style)
+                QRCodeView(link: link, side: 160, style: style)
                     .transition(.opacity)
             }
         }

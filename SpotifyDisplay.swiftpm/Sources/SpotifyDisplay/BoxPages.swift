@@ -37,6 +37,36 @@ struct BoxSubpage<Content: View>: View {
     }
 }
 
+/// A sub-page whose header and `pinned` view (the box's preview) stay put at the top while the content scrolls
+/// under them (owner, 2026-12-08: always see what the box looks like while customizing).
+struct BoxPinnedSubpage<Pinned: View, Content: View>: View {
+    let title: String
+    @ViewBuilder let pinned: () -> Pinned
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
+    @Environment(\.uiScale) private var ui
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                StatsSubpageHeader(backTitle: "Settings", title: title) { dismiss() }
+                pinned()
+            }
+            .padding(.horizontal, theme.margin)
+            ScrollView {
+                PageColumns(minColumn: 300 * ui) { content() }
+                    .padding(.horizontal, theme.margin)
+                    .padding(.bottom, 32)
+            }
+            .bouncesOnlyWhenNeeded()
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
 /// A mono-caps label with the content under it (Figma: 22 pt above the label, 8 pt to the panel).
 struct BoxSection<Content: View>: View {
     let label: String
@@ -408,10 +438,11 @@ struct SongDetailsPage: View {
     }
 
     var body: some View {
-        BoxSubpage(title: "Song details") {
+        BoxPinnedSubpage(title: "Song details", pinned: {
             // What the box and the cover will show, drawn with the settings below, whatever Aa says.
             SongDetailsPreview(bleManager: bleManager)
-                .padding(.top, 18)
+                .padding(.top, 8)
+        }) {
             BoxSection(label: "Show on each song") {
                 StatsPanel {
                     Toggle(isOn: Binding(get: { bleManager.songTextFlashOn }, set: { bleManager.songTextFlashOn = $0 })) {
@@ -628,7 +659,7 @@ private struct SongDetailsPreview: View {
 
     var body: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, 300)
+            let side = min(geo.size.width, 220)
             ZStack {
                 coverLayer(side: side)
                 if let layout {
@@ -642,7 +673,7 @@ private struct SongDetailsPreview: View {
             .frame(maxWidth: .infinity)
         }
         .aspectRatio(1, contentMode: .fit)
-        .frame(maxWidth: 300)
+        .frame(maxWidth: 220)
         .frame(maxWidth: .infinity)
         .animation(fade, value: layout?.mask.hashValue)
         .animation(fade, value: coverID)
