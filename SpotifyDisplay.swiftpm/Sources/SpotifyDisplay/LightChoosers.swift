@@ -37,7 +37,7 @@ struct LightCard<Swatch: View>: View {
         }
         .buttonStyle(ThemedPressStyle())
         .accessibilityElement(children: .combine)
-        .accessibilityHint(compact ? detail : "")
+        .accessibilityHint(detail)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -80,15 +80,9 @@ struct LightCard<Swatch: View>: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .padding(.top, 10)
-            Text(detail)
-                .themeText(.footnote)
-                .foregroundStyle(theme.inkFaint)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
         }
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 104 * ui, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 84 * ui, alignment: .topLeading)
     }
 }
 
@@ -137,11 +131,13 @@ struct LightSquare: View {
     @Environment(\.uiScale) private var ui
     let hex: UInt32
     let selected: Bool
+    /// In a palette grid: as wide as its column (square), so the grid fills the panel evenly.
+    var fill = false
     @Environment(\.theme) private var theme
     var body: some View {
         RoundedRectangle(cornerRadius: 2)
             .fill(Color(hex: hex))
-            .frame(width: 40 * ui, height: 40 * ui)
+            .modifier(SquareSize(fill: fill, side: 40 * ui))
             .overlay(RoundedRectangle(cornerRadius: 2).stroke(selected ? theme.ink : theme.rule,
                                                               lineWidth: selected ? 2 : 1))
             .contentShape(Rectangle())
@@ -155,6 +151,7 @@ struct LightWheelSquare: View {
     @Environment(\.uiScale) private var ui
     let hex: UInt32
     let title: String
+    var fill = false
     let set: (UInt32) -> Void
     @Environment(\.theme) private var theme
     @State private var open = false
@@ -175,7 +172,7 @@ struct LightWheelSquare: View {
                         .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.5))
                 }
             }
-            .frame(width: 40 * ui, height: 40 * ui)
+            .modifier(SquareSize(fill: fill, side: 40 * ui))
             .clipShape(RoundedRectangle(cornerRadius: 2))
             .overlay(RoundedRectangle(cornerRadius: 2).stroke(custom ? theme.ink : theme.rule,
                                                               lineWidth: custom ? 2 : 1))
@@ -193,42 +190,62 @@ struct LightWheelSquare: View {
     }
 }
 
-/// The presets and the wheel square, five to a row (two rows).
+/// Fixed side, or (in a grid) as wide as the column and square.
+private struct SquareSize: ViewModifier {
+    let fill: Bool
+    let side: CGFloat
+    func body(content: Content) -> some View {
+        if fill { content.frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit) }
+        else { content.frame(width: side, height: side) }
+    }
+}
+
+/// THE colour picker, used by every colour menu in the app: the preset squares (`extras` first, e.g. black and
+/// grey for song text), then the wheel square. The squares share the panel's width evenly: 6 to a row when the
+/// cells fill whole rows of 6 (12 = black, grey, 9 colours, wheel), otherwise 5 (10 = 9 colours + wheel).
 struct LightPaletteGrid: View {
     let selected: UInt32?
     let wheelHex: UInt32
     let wheelTitle: String
+    var extras: [UInt32] = []
     let set: (UInt32) -> Void
 
+    private var cells: [UInt32] { extras + LightPalette.swatches.map { $0.hex }.filter { !extras.contains($0) } }
+    private var columns: Int { (cells.count + 1) % 6 == 0 ? 6 : 5 }
+
+    private func name(_ hex: UInt32) -> String {
+        LightPalette.swatches.first { $0.hex == hex }?.name
+            ?? (hex == 0x000000 ? "Black" : (hex == 0x808080 ? "Grey" : String(format: "Colour %06X", hex)))
+    }
+
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(40), spacing: 10), count: 5),
-                  alignment: .leading, spacing: 10) {
-            ForEach(LightPalette.swatches, id: \.hex) { swatch in
-                Button { set(swatch.hex) } label: {
-                    LightSquare(hex: swatch.hex, selected: swatch.hex == selected)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
+            ForEach(cells, id: \.self) { hex in
+                Button { set(hex) } label: {
+                    LightSquare(hex: hex, selected: hex == selected, fill: true)
                 }
                 .buttonStyle(ThemedPressStyle())
-                .accessibilityLabel(swatch.name)
-                .accessibilityAddTraits(swatch.hex == selected ? .isSelected : [])
+                .accessibilityLabel(name(hex))
+                .accessibilityAddTraits(hex == selected ? .isSelected : [])
             }
-            LightWheelSquare(hex: wheelHex, title: wheelTitle, set: set)
+            LightWheelSquare(hex: wheelHex, title: wheelTitle, fill: true, set: set)
         }
     }
 }
 
-/// One colour: the preset squares; the last square opens the colour wheel for any other colour.
+/// One colour in its grey panel: the shared picker.
 struct LightColourPanel: View {
     let selected: UInt32
+    var title = "Any colour"
+    var extras: [UInt32] = []
     let set: (UInt32) -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            LightPaletteGrid(selected: selected, wheelHex: selected, wheelTitle: "Any colour", set: set)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+        LightPaletteGrid(selected: selected, wheelHex: selected, wheelTitle: title, extras: extras, set: set)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
     }
 }
 
@@ -239,7 +256,6 @@ struct LightFadePanel: View {
     let hexes: [UInt32]
     @Binding var stop: Int
     let noun: String
-    let note: String
     let set: ([UInt32]) -> Void
     @Environment(\.theme) private var theme
     @Environment(\.lightCompact) private var compact
@@ -248,7 +264,6 @@ struct LightFadePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !compact { StatsEyebrow(text: "YOUR COLOURS \u{00B7} \(hexes.count) OF \(LoadingColour.gradientMax)") }
             HStack(spacing: 10) {
                 ForEach(hexes.indices, id: \.self) { i in
                     Button { stop = i } label: {
@@ -295,11 +310,9 @@ struct LightFadePanel: View {
                     .accessibilityLabel("Remove \(noun) \(current + 1)")
                 }
             }
-            if !compact { StatsEyebrow(text: "CHANGE THE OUTLINED ONE") }
             LightPaletteGrid(selected: hexes.indices.contains(current) ? hexes[current] : nil,
                              wheelHex: hexes.isEmpty ? 0xFF0000 : hexes[current],
                              wheelTitle: "Fade colour \(current + 1)") { replace($0) }
-            BoxFootnote(text: note)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -317,16 +330,13 @@ struct LightFadePanel: View {
 /// Slow / Normal / Fast for a rainbow.
 struct RainbowSpeedPanel: View {
     let speed: RainbowSpeed
-    let note: String
     let set: (RainbowSpeed) -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            StatsEyebrow(text: "SPEED")
             BoxSegmented(selection: Binding(get: { speed }, set: set),
                          options: RainbowSpeed.allCases.map { ($0, $0.title) })
-            BoxFootnote(text: note)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -372,23 +382,15 @@ struct SongLightChooser: View {
     private var options: some View {
         switch mode {
         case .album:
-            HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color(hex: bleManager.albumLightHex))
-                    .frame(width: 14 * ui, height: 14 * ui)
-                    .accessibilityHidden(true)
-                BoxFootnote(text: "Now: picked from the cover on your box. Black-and-white covers get white.")
-            }
+            EmptyView()  // the card's own swatch already shows the colour
         case .colour:
             LightColourPanel(selected: bleManager.songLightHex) { bleManager.setSongLightColour($0) }
         case .fade:
-            LightFadePanel(hexes: bleManager.songFadeHexes, stop: $stop, noun: "fade colour",
-                           note: "The light fades from each colour to the next while a song plays, 3 s per colour.") {
+            LightFadePanel(hexes: bleManager.songFadeHexes, stop: $stop, noun: "fade colour") {
                 bleManager.setSongFade($0)
             }
         case .rainbow:
-            RainbowSpeedPanel(speed: bleManager.songRainbowSpeed,
-                              note: "One turn through every colour every \(Int(bleManager.songRainbowSpeed.songSeconds)) s.") {
+            RainbowSpeedPanel(speed: bleManager.songRainbowSpeed) {
                 bleManager.setSongRainbowSpeed($0)
             }
         case .off:
@@ -443,18 +445,15 @@ struct LoadingLightChooser: View {
         case .one:
             LightColourPanel(selected: bleManager.customLoadingHex) { bleManager.setCustomLoadingColour($0) }
         case .fade:
-            LightFadePanel(hexes: bleManager.gradientHexes, stop: $stop, noun: "fade colour",
-                           note: "The light fades from each colour to the next while a cover loads, 1 s per colour.") {
+            LightFadePanel(hexes: bleManager.gradientHexes, stop: $stop, noun: "fade colour") {
                 bleManager.setGradient($0)
             }
         case .rainbow:
-            RainbowSpeedPanel(speed: bleManager.loadingRainbowSpeed,
-                              note: String(format: "One turn through every colour every %.1f s.",
-                                           bleManager.loadingRainbowSpeed.loadingSeconds)) {
+            RainbowSpeedPanel(speed: bleManager.loadingRainbowSpeed) {
                 bleManager.setLoadingRainbowSpeed($0)
             }
         case .none:
-            BoxFootnote(text: "No light while a cover loads. The green \u{201C}done\u{201D} still shows.")
+            EmptyView()
         }
     }
 }

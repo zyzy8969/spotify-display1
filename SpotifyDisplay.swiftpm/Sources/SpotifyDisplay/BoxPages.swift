@@ -466,11 +466,11 @@ struct SongDetailsPage: View {
                 if bleManager.songTextFlashOn {
                     songTimeline
                 }
-                BoxFootnote(text: showFootnote)
+                if !showFootnote.isEmpty { BoxFootnote(text: showFootnote) }
             }
-            BoxSection(label: "Look") {
+            BoxSection(label: "Personalize") {
                 StatsPanel {
-                    BoxButtonRow(row: BoxRow(title: showLook ? "Hide look options" : "Change the look",
+                    BoxButtonRow(row: BoxRow(title: showLook ? "Done" : "Colours, placement, fade",
                                              value: showLook ? nil : lookValue)) {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showLook.toggle() }
                     }
@@ -484,15 +484,14 @@ struct SongDetailsPage: View {
                     .disabled(!newOK)
                     .opacity(newOK ? 1 : 0.45)
                 if bleManager.songTextEffectiveColourMode == .custom {
-                    VStack(alignment: .leading, spacing: 14) {
-                        StatsEyebrow(text: "BACKGROUND")
-                        colourGrid(selected: bleManager.songTextBgHex, title: "Background colour") { bleManager.songTextBgHex = $0 }
-                        StatsEyebrow(text: "TEXT")
-                        colourGrid(selected: bleManager.songTextFgHex, title: "Text colour") { bleManager.songTextFgHex = $0 }
+                    BoxSection(label: "Background") {
+                        LightColourPanel(selected: bleManager.songTextBgHex, title: "Background colour",
+                                         extras: Self.songPaletteExtras) { bleManager.songTextBgHex = $0 }
                     }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+                    BoxSection(label: "Text") {
+                        LightColourPanel(selected: bleManager.songTextFgHex, title: "Text colour",
+                                         extras: Self.songPaletteExtras) { bleManager.songTextFgHex = $0 }
+                    }
                     .transition(.opacity)
                 }
                 if !newOK {
@@ -502,9 +501,7 @@ struct SongDetailsPage: View {
                     .opacity(0.45)
                     .accessibilityElement(children: .combine)
                 }
-                BoxFootnote(text: newOK
-                            ? "Automatic: black with white words at night, white with black words by day. Album cover: a colour from the song's cover, dark with white words or light with black ones, so they stay easy to read."
-                            : "Album cover and Custom colours need newer box firmware. Your box keeps the black and white look.")
+                if !newOK { BoxFootnote(text: "Album cover and Custom colours need newer box firmware.") }
             }
             BoxSection(label: "Placement") {
                 BoxSegmented(selection: Binding(get: { bleManager.songTextEffectivePlace },
@@ -517,13 +514,11 @@ struct SongDetailsPage: View {
                     .opacity(0.45)
                     .accessibilityElement(children: .combine)
                 }
-                BoxFootnote(text: "A band sits along the bottom or top. Whole screen puts the words centred up and down, with the cover dimmed under them. Words arrive with the cover and fade in; covers saved on your box keep only the artwork.")
             }
             BoxSection(label: "Align") {
                 BoxSegmented(selection: Binding(get: { bleManager.songTextEffectiveAlign },
                                                 set: { bleManager.songTextAlign = $0 }),
                              options: alignOptions)
-                BoxFootnote(text: "Justified sizes every line to the same width, like a poster.")
             }
             if bleManager.songTextEffectivePlace == .screen {
                 BoxSection(label: "Dim") {
@@ -549,7 +544,6 @@ struct SongDetailsPage: View {
                         .padding(.horizontal, 16)
                         .frame(minHeight: 50 * ui)
                     }
-                    BoxFootnote(text: "How far the cover is pulled toward the background colour under the words.")
                 }
                 .transition(.opacity)
             }
@@ -557,7 +551,6 @@ struct SongDetailsPage: View {
                 BoxSegmented(selection: Binding(get: { bleManager.songTextFadeMs },
                                                 set: { bleManager.songTextFadeMs = $0 }),
                              options: fadeOptions)
-                BoxFootnote(text: "How slowly the words fade in and out, on the box and here.")
             }
             }
         }
@@ -568,15 +561,9 @@ struct SongDetailsPage: View {
     }
 
     private var showFootnote: String {
-        if !bleManager.songTextTimedUsable { return "Showing them by themselves needs newer box firmware. Aa on Now still works." }
-        if !bleManager.songTextFlashOn { return "Off: your box shows only the cover. Press Aa on Now to keep the title and artist up." }
-        let when: String
-        switch bleManager.songTextWhen {
-        case .start: when = "1 second after the cover is on your box"
-        case .end: when = "At the end of each song"
-        case .both: when = "1 second after the cover, and again at the end"
-        }
-        return "\(when), the words fade in, stay \(bleManager.songTextFlashSeconds) s and fade out. To keep them up all the time, press Aa on Now."
+        if !bleManager.songTextTimedUsable { return "Needs newer box firmware." }
+        if !bleManager.songTextFlashOn { return "Press Aa on Now to keep the words up." }
+        return ""
     }
 
     /// Where in the song the words are up.
@@ -604,22 +591,8 @@ struct SongDetailsPage: View {
         .accessibilityHidden(true)
     }
 
-    /// Black and white first (a band is usually one of them), then the light palette; the last square is the wheel.
-    private func colourGrid(selected: UInt32, title: String, set: @escaping (UInt32) -> Void) -> some View {
-        let hexes: [UInt32] = [0x000000, 0xFFFFFF] + LightPalette.swatches.map { $0.hex }.filter { $0 != 0xFFFFFF }
-        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(40), spacing: 10), count: 5),
-                         alignment: .leading, spacing: 10) {
-            ForEach(hexes, id: \.self) { hex in
-                Button { set(hex) } label: {
-                    LightSquare(hex: hex, selected: hex == selected)
-                }
-                .buttonStyle(ThemedPressStyle())
-                .accessibilityLabel(hex == 0x000000 ? "Black" : (hex == 0xFFFFFF ? "White" : String(format: "Colour %06X", hex)))
-                .accessibilityAddTraits(hex == selected ? .isSelected : [])
-            }
-            LightWheelSquare(hex: selected, title: title, set: set)
-        }
-    }
+    /// Black and grey ahead of the shared palette (a band is usually black or white).
+    private static let songPaletteExtras: [UInt32] = [0x000000, 0x808080]
 }
 
 /// The top of Song details: a square with the current song's cover (a "Midnight City / M83" gradient when nothing

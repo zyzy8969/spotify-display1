@@ -837,14 +837,15 @@ struct ScreenColourGrid: View {
     }
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(40 * ui), spacing: 10), count: 5),
-                  alignment: .leading, spacing: 10) {
+        // Same evenly filled 5-wide grid as the shared picker (LightPaletteGrid): 10 cells, two full rows.
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
             if let auto {
                 Button(action: auto) {
                     Text("Auto")
                         .themeText(.eyebrow)
                         .foregroundStyle(theme.ink)
-                        .frame(width: 40 * ui, height: 40 * ui)
+                        .frame(maxWidth: .infinity)
+                        .aspectRatio(1, contentMode: .fit)
                         .overlay(RoundedRectangle(cornerRadius: 2)
                             .stroke(autoOn ? theme.ink : theme.rule, lineWidth: autoOn ? 2 : 1))
                         .contentShape(Rectangle())
@@ -856,7 +857,7 @@ struct ScreenColourGrid: View {
             ForEach(basics, id: \.hex) { swatch in
                 let on = !autoOn && ScreenPalette.matches(selected, swatch.hex)
                 Button { onPick(swatch.hex) } label: {
-                    LightSquare(hex: swatch.hex, selected: on)
+                    LightSquare(hex: swatch.hex, selected: on, fill: true)
                 }
                 .buttonStyle(ThemedPressStyle())
                 .accessibilityLabel("\(label): \(swatch.name)")
@@ -891,7 +892,8 @@ struct ScreenColourGrid: View {
                     .frame(width: 22 * ui, height: 22 * ui)
                     .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.5))
             }
-            .frame(width: 40 * ui, height: 40 * ui)
+            .frame(maxWidth: .infinity)
+            .aspectRatio(1, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 2))
             .overlay(RoundedRectangle(cornerRadius: 2).stroke(customOn ? theme.ink : theme.rule,
                                                               lineWidth: customOn ? 2 : 1))
