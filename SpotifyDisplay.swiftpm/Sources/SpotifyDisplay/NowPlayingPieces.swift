@@ -569,3 +569,120 @@ struct LaunchIntro: View {
         }
     }
 }
+
+// MARK: - The music bar in the header while Settings is open (owner, 2026-12-09)
+
+/// Frames of the player's status bar, title and controls ("p.*") and of their small copies in the header ("h.*"),
+/// in the "coverFlight" space, so they can fly between the two like the cover does.
+struct MiniFrameKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+extension View {
+    func miniFrameSource(_ id: String) -> some View {
+        background(GeometryReader { g in
+            Color.clear.preference(key: MiniFrameKey.self, value: [id: g.frame(in: .named("coverFlight"))])
+        })
+    }
+}
+
+/// The parts of the header's music bar. Each is drawn at its header size (the flying copies too, scaled).
+enum HeaderMiniPart: String, CaseIterable {
+    case status, title, controls
+}
+
+/// The song's thin bar: where the song is, in the status light's colour.
+struct HeaderMiniBar: View {
+    let clock: SongClock?
+    let color: Color
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(theme.rule)
+                    Rectangle().fill(color)
+                        .frame(width: g.size.width * CGFloat(clock?.fraction(at: ctx.date) ?? 0))
+                }
+            }
+        }
+        .frame(height: 2)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The song's title, small, on one line.
+struct HeaderMiniTitle: View {
+    let title: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(theme.ink)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+/// Previous / play-pause / next, small (each still a 30 pt target).
+struct HeaderMiniControls: View {
+    @ObservedObject var spotifyManager: SpotifyManager
+    var photoUp = false
+    var onPhoto: () -> Void = {}
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 0) {
+            button("backward.fill", label: "Previous track") { Task { await spotifyManager.skipToPrevious() } }
+            button(photoUp ? "photo" : (spotifyManager.isPlaying ? "pause.fill" : "play.fill"),
+                   label: photoUp ? "Back to the song" : (spotifyManager.isPlaying ? "Pause" : "Play")) {
+                if photoUp { onPhoto(); return }
+                let play = !spotifyManager.isPlaying
+                Task { _ = await spotifyManager.setPlaying(play) }
+            }
+            button("forward.fill", label: "Next track") { Task { await spotifyManager.skipToNext() } }
+        }
+    }
+
+    private func button(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.ink)
+                .frame(width: 30, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ThemedPressStyle())
+        .accessibilityLabel(label)
+    }
+}
+
+/// The three together, as they sit in the header between the logo and the squares. `report` = say where each
+/// part is (the real one; the flying copies do not).
+struct HeaderMiniPlayer: View {
+    @ObservedObject var spotifyManager: SpotifyManager
+    let title: String
+    let color: Color
+    var photoUp = false
+    var onPhoto: () -> Void = {}
+
+    var body: some View {
+        // Fixed sizes, at most the header's own height, so the header never grows (Now would move).
+        VStack(spacing: 2) {
+            HeaderMiniTitle(title: title).miniFrameSource("h.title")
+            HeaderMiniBar(clock: spotifyManager.currentTrack == nil ? nil : spotifyManager.songClock, color: color)
+                .padding(.horizontal, 6)
+                .miniFrameSource("h.status")
+            HeaderMiniControls(spotifyManager: spotifyManager, photoUp: photoUp, onPhoto: onPhoto)
+                .miniFrameSource("h.controls")
+        }
+        .frame(maxWidth: 150)
+        .frame(height: 42)
+    }
+}
+

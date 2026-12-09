@@ -411,4 +411,10 @@ Flash by cable once first (`pio run -t upload`): the flash layout changed.
   Now shows through; let go past half or flick: it closes (Settings: the cover flies home); short drag: springs back.
   Inside a Settings sub-page the edge swipe goes back one page only. Vertical scrolling is not affected. Reduce
   Motion: a swipe just closes it.
+- Open Settings from Now and from Live: title, bar and controls fly up into the header next to the logo and the Live
+  square while the cover flies into the card; nothing stutters; the header's height does not change. Close it: they
+  fly back. The header's small controls skip / pause.
+- Aa on, skip songs: the cover draws, the green light runs, then the words fade in (box and app together).
+- Aa tap: the words start showing at once (quick start, then they settle).
+- Update the box: its screen says "updating", the square flashes orange and the percentage counts up.
 

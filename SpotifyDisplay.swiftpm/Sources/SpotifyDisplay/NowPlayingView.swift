@@ -218,6 +218,12 @@ struct NowPlayingScreen: View {
     @State private var libraryBack: CGFloat = 0
     @State private var settingsBack: CGFloat = 0
     @State private var settingsAtRoot = true
+    /// Settings is built once (after launch) and kept, hidden, so opening it is only a fade and the cover's flight:
+    /// building it at the start of the animation made the first frames stutter (owner, 2026-12-09).
+    @State private var settingsMounted = false
+    /// The status bar, title and controls are flying between the player and the header's music bar.
+    @State private var miniFlying = false
+    @State private var miniFrames: [String: CGRect] = [:]
 
     var body: some View {
         // No bottom bar (Figma, owner 2026-12-05): Library and Settings open from the header's squares
@@ -286,9 +292,9 @@ struct NowPlayingScreen: View {
                     .opacity(settingsOpen ? settingsBack * playerOpacity : playerOpacity)
                     .allowsHitTesting(!settingsOpen)
                     .accessibilityHidden(settingsOpen)
-                    if settingsOpen {
+                    if settingsMounted {
                         // Its "‹ Now" closes it, the same as the gear.
-                        SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
+                        SettingsView(spotifyManager: spotifyManager, bleManager: bleManager, visible: settingsOpen)
                             .environment(\.tabPage, { setSettings(false) })
                             // Swipe from the left edge closes it; the cover flies home from wherever the card is.
                             .onPreferenceChange(SettingsAtRootKey.self) { settingsAtRoot = $0 }
@@ -307,15 +313,17 @@ struct NowPlayingScreen: View {
                                                                    animation: shownIsPhoto ? bleManager.playingAnimation : nil,
                                                                    animationLoop: bleManager.animLoopCount,
                                                                    animationLoopSeconds: bleManager.animLoopSeconds))
-                            // In: rises and fades. Out: only fades, so nothing slides under the cover flying home
-                            // (owner, 2026-12-08: Settings to main "a little glitchy").
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: reduceMotion ? 0 : 24)),
-                                                    removal: .opacity))
+                            // Always built, only faded: nothing moves under the flying cover and nothing is built
+                            // while it flies (owner, 2026-12-09: "the settings transition still isn't smooth").
+                            .opacity(settingsOpen ? 1 : 0)
+                            .allowsHitTesting(settingsOpen)
+                            .accessibilityHidden(!settingsOpen)
                     }
                 }
             }
             .coordinateSpace(name: "coverFlight")
             .onPreferenceChange(CoverFrameKey.self) { coverFrames = $0 }
+            .onPreferenceChange(MiniFrameKey.self) { miniFrames.merge($0) { $1 } }
             // The cover's copy while it flies between the player and Settings' box card.
             .overlay(alignment: .topLeading) {
                 if coverFlying, let housing = theme.housing {
@@ -355,6 +363,7 @@ struct NowPlayingScreen: View {
                         .accessibilityHidden(true)
                 }
             }
+            .overlay(alignment: .topLeading) { miniFlyers }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background {
                 // Quiet's signature: the cover's glow behind the big cover (normal layout only; nerd
@@ -395,6 +404,8 @@ struct NowPlayingScreen: View {
             Text(photoError ?? "")
         }
         .onAppear {
+            // Build Settings once the launch has settled, so its first opening is as smooth as the rest.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { settingsMounted = true }
             shownImage = Self.decode(bleManager.currentAlbumArt)
             shownIsPhoto = bleManager.photoHold
             if !shownIsPhoto { songImage = shownImage }
@@ -536,6 +547,13 @@ struct NowPlayingScreen: View {
     private func setSettings(_ open: Bool) {
         guard open != settingsOpen else { return }
         if open { settingsBack = 0 }
+        if open && !settingsMounted {
+            // Not built yet (opened in the first moments after launch): build it, then open on the next frame.
+            settingsMounted = true
+            DispatchQueue.main.async { setSettings(true) }
+            return
+        }
+        miniFlying = !reduceMotion && spotifyManager.isAuthenticated
         let flies = !reduceMotion && shownImage != nil
         // The copy starts where the cover is now; both places are laid out, so it can.
         coverAtCard = !open
@@ -558,7 +576,7 @@ struct NowPlayingScreen: View {
             // (owner, 2026-12-08: "live mode to settings is glitchy"). Live from the header turns it back on.
             // The copy is dropped only once the spring has settled (~0.8 s), so the real cover takes over in place.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) {
-                if coverAtCard == open { coverFlying = false }
+                if coverAtCard == open { coverFlying = false; miniFlying = false }
                 if open && settingsOpen && nerdMode {
                     var cut = Transaction()
                     cut.disablesAnimations = true
@@ -697,6 +715,16 @@ struct NowPlayingScreen: View {
             ),
             problem: bleManager.isConnected && stripFailed,
             onLibrary: { go(.library) },
+            // While Settings is open the song's title, bar and controls sit small up here, next to the box and
+            // the Live square (owner, 2026-12-09: "at the top top top").
+            center: spotifyManager.isAuthenticated ? AnyView(
+                HeaderMiniPlayer(spotifyManager: spotifyManager, title: miniTitle,
+                                 color: ledGlow.color ?? theme.spotify, photoUp: bleManager.photoHold,
+                                 onPhoto: backToSpotify)
+                    .opacity(settingsOpen && !miniFlying ? 1 : 0)
+                    .allowsHitTesting(settingsOpen)
+                    .accessibilityHidden(!settingsOpen)
+            ) : nil,
             // Transitions and brightness live in Settings (owner, 2026-12-05).
             onOpen: { panel in if panel == .settings { setSettings(!settingsOpen) } else { onOpen(panel) } }
         )
@@ -994,6 +1022,7 @@ struct NowPlayingScreen: View {
             // Owner's Figma (2026-12-05): the status line, the bar right under it with the times, then the
             // title. While a photo or GIF is up the bar keeps its space (only fades), so nothing moves.
             strip(nerd: false)
+                .miniFrameSource("p.status")
                 // A problem (no box, Spotify trouble) takes the song bar's place on its own line, so nothing
                 // below moves (owner, 2026-12-06: "not connected to display" popped on and off and moved things).
                 .opacity(songLineNote != nil ? 0 : 1)
@@ -1020,6 +1049,7 @@ struct NowPlayingScreen: View {
                     TrackInfo(title: trackTitle, subtitle: trackSubtitle, compact: nerd, leading: true)
                         .scaleEffect(textScale, anchor: .topLeading)
                 }
+                .miniFrameSource("p.title")
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // Tapping the title or artist puts them on the box's cover, or takes them off (owner, 2026-12-06).
                 .contentShape(Rectangle())
@@ -1036,6 +1066,7 @@ struct NowPlayingScreen: View {
             ZStack {
                 PlaybackControls(spotifyManager: spotifyManager, compact: nerd, photoUp: bleManager.photoHold,
                                  onPhoto: backToSpotify)
+                    .miniFrameSource("p.controls")
                     .frame(maxWidth: .infinity, alignment: .center)
                     .opacity(openSpotify ? 0 : 1)
                     .allowsHitTesting(!openSpotify)
@@ -1254,7 +1285,9 @@ struct NowPlayingScreen: View {
             }
         }
         // Fades in and out as slowly as the box does (Settings > Song details > Fade; owner: "fade in and out slower").
-        .animation(reduceMotion ? nil : .easeInOut(duration: Double(bleManager.songTextFadeMs) / 1000), value: bleManager.songTextLayout)
+        // Ease-out like the box's fade: the words are there at once, then settle (owner, 2026-12-09).
+        .animation(reduceMotion ? nil : .timingCurve(0.33, 1, 0.68, 1, duration: Double(bleManager.songTextFadeMs) / 1000),
+                   value: bleManager.songTextLayout)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: shownIsPhoto)
         // While the box shows its own screen (looking for the phone, or nothing played yet) the cover spot
         // shows that screen too (Figma "0 · Intro"). The stage stays underneath, so transitions keep their view.
@@ -1392,6 +1425,56 @@ struct NowPlayingScreen: View {
     /// The song's name can go over the cover: a song (not a photo) is up. Always offered (owner, 2026-12-06: the
     /// button was missing): the app's cover shows the band at once; the box draws it too once its firmware says
     /// `CAPS:songtext`.
+    private var miniTitle: String {
+        spotifyManager.currentTrack?.name ?? (bleManager.isConnected ? "Nothing playing" : "Looking for your box")
+    }
+
+    /// The flying copies of the status bar, title and controls (Settings opening or closing): each is drawn at its
+    /// header size and scaled to wherever it is between the player and the header, fading in on the way up and out
+    /// on the way down while the player's own fade, so the two never show doubled.
+    @ViewBuilder
+    private var miniFlyers: some View {
+        if miniFlying {
+            ForEach(HeaderMiniPart.allCases, id: \.self) { part in
+                if let to = miniFrames["h." + part.rawValue], to.width > 0,
+                   let from = miniSource(part) {
+                    let rect = coverAtCard ? to : from
+                    GeometryReader { g in
+                        miniPart(part)
+                            .frame(width: to.width, height: to.height)
+                            .scaleEffect(g.size.width / to.width, anchor: .topLeading)
+                    }
+                    .frame(width: rect.width, height: max(1, rect.width / to.width * to.height))
+                    .offset(x: rect.minX, y: rect.minY)
+                    .opacity(coverAtCard ? 1 : 0)
+                    .animation(flightGlide, value: rect)
+                    .animation(flightGlide, value: coverAtCard)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    /// Where a part starts on the player (the title for the status bar in Live, which has none).
+    private func miniSource(_ part: HeaderMiniPart) -> CGRect? {
+        if let r = miniFrames["p." + part.rawValue], r.height > 1 { return r }
+        return miniFrames["p.title"]
+    }
+
+    @ViewBuilder
+    private func miniPart(_ part: HeaderMiniPart) -> some View {
+        switch part {
+        case .status:
+            HeaderMiniBar(clock: spotifyManager.currentTrack == nil ? nil : spotifyManager.songClock,
+                          color: ledGlow.color ?? theme.spotify)
+        case .title:
+            HeaderMiniTitle(title: miniTitle)
+        case .controls:
+            HeaderMiniControls(spotifyManager: spotifyManager, photoUp: bleManager.photoHold)
+        }
+    }
+
     private var songTextTransition: AnyTransition {
         if reduceMotion { return .opacity }
         let place = bleManager.songTextEffectivePlace
@@ -1821,6 +1904,8 @@ struct StatusHeader: View {
     /// Opens the Library; nil hides its square (signed-out screen).
     var onLibrary: (() -> Void)? = nil
     var showsSettings = true
+    /// Between the logo and the squares (the music bar while Settings is open).
+    var center: AnyView? = nil
     let onOpen: (Panel) -> Void
 
     @Environment(\.theme) private var theme
@@ -1832,7 +1917,11 @@ struct StatusHeader: View {
             BrandMark(light: light, flashes: !displayOn && !problem, isDark: boxDark) {
                 ThemeFade.perform { boxDark.toggle() }
             }
-            Spacer(minLength: 4)
+            ZStack {
+                Color.clear
+                if let center { center }
+            }
+            .frame(maxWidth: .infinity)
             // 40 pt hit areas around 34 pt squares: 2 pt spacing draws the squares 8 pt apart.
             HStack(spacing: 2) {
                 if let extras, extras.nerdEnabled {

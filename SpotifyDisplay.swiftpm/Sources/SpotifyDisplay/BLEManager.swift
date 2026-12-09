@@ -479,7 +479,33 @@ final class BLEManager: NSObject, ObservableObject {
         pendingMirrorTimeout = nil
         guard let pending = pendingSongTextMirror else { return }
         pendingSongTextMirror = nil
-        songTextLayout = pending.layout
+        showSongTextMirror(pending.layout)
+    }
+
+    private var mirrorAfterGreen: Task<Void, Never>?
+
+    /// The app's copy of words that stay: like the box, new words come once the cover's green light is done
+    /// (`songTextDelayMs` after DRAWN; owner, 2026-12-09), not with the cover. Changes to words already shown,
+    /// and taking them away, happen at once.
+    private func showSongTextMirror(_ layout: SongTextLayout?) {
+        mirrorAfterGreen?.cancel()
+        mirrorAfterGreen = nil
+        guard let layout, layout.mask != songTextLayout?.mask, let drawn = drawnAt else {
+            songTextLayout = layout
+            return
+        }
+        let wait = Double(songTextDelayMs) / 1000 - Date().timeIntervalSince(drawn)
+        guard wait > 0.05 else {
+            songTextLayout = layout
+            return
+        }
+        songTextLayout = nil
+        mirrorAfterGreen = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.songTextLayout = layout
+            self.mirrorAfterGreen = nil
+        }
     }
 
     // MARK: The Aa button
@@ -764,9 +790,20 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     /// The words laid out for the style they are drawn in.
+    /// Laid-out words by title, artist, place and alignment: drawing them takes a moment, and Aa should answer at
+    /// once (owner, 2026-12-09), so a song's words are drawn once and reused.
+    private var songTextLayoutCache: [String: SongTextLayout] = [:]
+
     private func songTextLayoutFor(_ names: (title: String, artist: String), style: SongTextStyle) -> SongTextLayout? {
-        SongTextRenderer.make(title: names.title, artist: names.artist, screen: style.place == .screen,
-                              align: songTextAlign.resolved(screen: style.place == .screen))
+        let screen = style.place == .screen
+        let align = songTextAlign.resolved(screen: screen)
+        let key = "\(names.title)\u{1F}\(names.artist)\u{1F}\(screen)\u{1F}\(align.rawValue)"
+        if let hit = songTextLayoutCache[key] { return hit }
+        guard let made = SongTextRenderer.make(title: names.title, artist: names.artist, screen: screen, align: align)
+        else { return nil }
+        if songTextLayoutCache.count > 24 { songTextLayoutCache.removeAll() }
+        songTextLayoutCache[key] = made
+        return made
     }
 
     private var lastSongTextSig: String?
@@ -916,7 +953,7 @@ final class BLEManager: NSObject, ObservableObject {
                 } else if let pending = pendingSongTextMirror {
                     pendingSongTextMirror = (pending.target, layout)
                 } else {
-                    songTextLayout = layout
+                    showSongTextMirror(layout)
                 }
             }
         }

@@ -39,6 +39,8 @@ Changes in 1.38 (2026-12-08; owner-approved). Additive, no reply, one new `CAPS:
   | 26-27 | `holdMs` u16 LE: how long they stay, counted from the end of the fade-in |
   | 28-31 | `endInMs` u32 LE: END shows them this long after the message arrived |
 
+- 2026-12-09 (behaviour, no wire change): words that stay (1.37) for the cover on screen are shown once the green
+  "done" light has finished (held until then), never composed into the cover's transition.
 - 2026-12-09 (behaviour, no wire change): a total-0 message's `fadeMs` sets how fast the shown words fade out; top /
   bottom bands may now carry `dim` below 100 (the board always blended by it).
 - 2026-12-09 (behaviour, no wire change): a START also waits until the board's green "done" light has finished

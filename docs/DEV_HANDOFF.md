@@ -4,6 +4,20 @@ Last updated: 2026-12-06
 
 ## What was committed
 
+- **2026-12-09 (owner's list 3), `feat/sync-songtext-gifs`, app + firmware, no BLE wire change:**
+  - Settings: the song's title, a thin song bar and small previous / play / next sit in the header between the
+    logo and the squares (`HeaderMiniPlayer`); the card is the box only again. Opening / closing, the status bar,
+    title and controls fly between the player and the header with the cover (`miniFlyers`, `MiniFrameKey`).
+  - Settings is built 1.5 s after launch and kept (hidden), so opening it is a fade plus the flights; it goes back
+    to its first page after closing.
+  - Words that stay (Aa) on a new cover: no longer drawn with the cover's transition; they fade in once the green
+    light is done (board: `st2AfterGreen`, also for a stay message arriving during the green; app:
+    `showSongTextMirror` waits `songTextDelayMs` after DRAWN).
+  - Aa faster: laid-out words are cached per song / place / align; the fade is ease-out on the box (`st2Morph`,
+    1 - u^3) and on the app.
+  - Box firmware-update screen: its own, the logo square flashing orange, the percentage received below
+    (`showUpdatingScreen` / `updatingScreenStep`).
+
 - **2026-12-09 (fluid motion), `feat/sync-songtext-gifs`, app only:** Emil Kowalski's `apple-design` skill installed
   (`.agents/skills/apple-design`, linked for Claude as `apple-fluid-motion` because the HIG reviewer already uses
   the name `apple-design`). Applied: `FluidSpring` (critically damped springs in Apple's response / damping terms,

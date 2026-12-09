@@ -632,6 +632,12 @@ struct EdgeSwipeBack: ViewModifier {
                         }
                     } else {
                         onBack()
+                        // The page may be kept (hidden) for next time: back in place once it has faded.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                            var cut = Transaction()
+                            cut.disablesAnimations = true
+                            withTransaction(cut) { dx = 0; progress = 0 }
+                        }
                     }
                 } else {
                     withAnimation(FluidSpring.handoff(velocity: speed, distance: -dx)) {

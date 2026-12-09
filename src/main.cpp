@@ -406,6 +406,8 @@ static uint8_t* st2RxMask = nullptr;    // PSRAM, ST2_MAX_BYTES: pieces land her
 static uint8_t* st2HeldMask = nullptr;  // PSRAM, ST2_MAX_BYTES: the one HOLD slot
 static St2Hdr st2HeldHdr;
 static bool st2HeldValid = false;
+static bool st2AfterGreen = false;        // held words for the cover on screen: show when the green light ends
+static unsigned long st2AfterGreenAt = 0;
 static uint16_t* st2Buf[2] = {nullptr, nullptr};  // PSRAM 240x240: composed words layer (current / next)
 static uint16_t* st2Frame = nullptr;              // PSRAM 240x240: fade frame
 static uint16_t* st2Full = nullptr;               // PSRAM 240x240: cover + held words (drawn by the cover's transition)
@@ -2055,11 +2057,12 @@ static uint16_t box565Lerp(uint16_t a, uint16_t b, float k) {
 #define BOX_BLUE      0x0C3F   // #0A84FF  Bluetooth / searching
 #define BOX_RED       0xF9C6   // #FF3B30  error
 #define BOX_GREEN     0x3EF0   // #3DDC84  connected (Figma; the app's night green)
+#define BOX_ORANGE    0xFC60   // #FF8C00  updating (owner, 2026-12-09: its own screen, "flashing orange")
 
 static bool screenDay = false;  // false = night (default)
 
 enum BoardScreen : uint8_t { BOARD_SCREEN_NONE, BOARD_SCREEN_BOOT, BOARD_SCREEN_WAITING, BOARD_SCREEN_READY,
-                             BOARD_SCREEN_PAIRING };
+                             BOARD_SCREEN_PAIRING, BOARD_SCREEN_UPDATING };
 static BoardScreen boardScreen = BOARD_SCREEN_NONE;  // the board screen last drawn (redrawn on a theme change)
 
 static inline uint16_t boxBg() { return screenDay ? BOX_DAY_BG : BOX_NIGHT_BG; }
@@ -2245,6 +2248,38 @@ void showWaitingScreen() {
     searchFlashShown = 1;
 }
 
+// Firmware update (BLE 1.39) coming in: its own screen (owner, 2026-12-09: "make a custom loading screen
+// instead of reusing the bluetooth ... flashing orange"). The logo's square flashes orange on the search flash's
+// clock and the percentage received shows under the words.
+#define UPDATE_PCT_Y 200
+static int updateShownPct = -1;
+void showUpdatingScreen() {
+    boxStatusScreen("updating", "KEEP IT PLUGGED IN", BOX_ORANGE, false);
+    boardScreen = BOARD_SCREEN_UPDATING;
+    searchFlashStart = millis();
+    searchFlashShown = 1;
+    updateShownPct = -1;
+}
+
+// From loop() while the update screen is up: flash the square, and show the percentage when it changes.
+static void updatingScreenStep(uint32_t got, uint32_t size) {
+    if (boardScreen != BOARD_SCREEN_UPDATING || panelShowsImage) return;
+    const bool on = searchFlashOn(millis());
+    if (searchFlashShown != (on ? 1 : 0)) {
+        searchFlashShown = on ? 1 : 0;
+        waitingScreenSquares(on ? BOX_ORANGE : boxBg());
+    }
+    const int pct = size ? (int)((uint64_t)got * 100 / size) : 0;
+    if (pct != updateShownPct) {
+        updateShownPct = pct;
+        char line[8];
+        snprintf(line, sizeof(line), "%d%%", pct);
+        gfx->drawPixel(0, 0, boxBg());  // panel-window resync, as waitingScreenSquares
+        boxFillRect(0, UPDATE_PCT_Y - 4, DISPLAY_WIDTH, 30, boxBg());
+        boxTextCentred(BoxFontMono, line, UPDATE_PCT_Y, boxSub());
+    }
+}
+
 // Connected, nothing played yet (Figma frame 3).
 void showReadyScreen() {
     boardScreen = BOARD_SCREEN_READY;
@@ -2277,6 +2312,7 @@ static void redrawBoardScreen() {
         case BOARD_SCREEN_BOOT: showBootScreen(); break;
         case BOARD_SCREEN_WAITING: showWaitingScreen(); break;
         case BOARD_SCREEN_READY: showReadyScreen(); break;
+        case BOARD_SCREEN_UPDATING: showUpdatingScreen(); break;
         default: break;
     }
 }
@@ -3978,9 +4014,12 @@ static void st2Morph(const St2Layer& from, const St2Layer& to, uint16_t fadeMs, 
     if (anim) {
       const uint32_t el = millis() - t0;
       if (el < fadeMs) {
-        const uint32_t x = el * 1024u / fadeMs;  // 0..1023
-        t = (int)((x * x * (3072u - 2u * x)) >> 22);  // smoothstep, 0..256
+        // Ease-out (cubic): most of the change lands in the first moments, then it settles (owner, 2026-12-09:
+        // "Aa button needs to display it faster"; was a smoothstep that started slowly). The app's copy matches.
+        const uint32_t u = 1024u - el * 1024u / fadeMs;  // 1024..1
+        t = 256 - (int)((uint64_t)u * u * u >> 22);       // 1 - u^3, 0..256
         if (t > 255) t = 255;
+        if (t < 0) t = 0;
       }
     }
     for (int r = 0; r < rows; r++) {
@@ -4004,6 +4043,10 @@ static void st2Morph(const St2Layer& from, const St2Layer& to, uint16_t fadeMs, 
 // Words that arrive WITH their cover (HOLD, BLE 1.37): composed into a full picture (clean art + words) so the
 // cover's own transition ends on it. imageBuffer stays the clean artwork (SD save, restore, cache).
 static uint16_t* st2ComposeHeld(const uint8_t* key) {
+  // Owner, 2026-12-09: the words come once the green light is done, never with the cover. The held words wait for
+  // the cover (st2CoverJustDrawn), then for the green to end (st2TimedTick). Kept for reference: composing them.
+  (void)key;
+  return nullptr;
   if (!st2Ready || !st2Full || !st2HeldValid) return nullptr;
   if (memcmp(key, st2HeldHdr.tag, 4) != 0) return nullptr;  // other cover: st2CoverJustDrawn drops it
   const int rows = st2HeldHdr.rows, y0 = st2PlaceY0(st2HeldHdr.place, rows);
@@ -4090,8 +4133,15 @@ static void st2Apply() {
   }
   tmValid = false;  // words that stay replace timed ones
   tmHideDue = false;
-  if (st2CoverOn(h.tag)) {
+  if (st2CoverOn(h.tag) && ledMode == LED_DONE) {  // the cover's green light is on: the words come after it
+    st2HeldHdr = h;
+    memcpy(st2HeldMask, st2RxMask, h.total);
+    st2HeldValid = true;
+    st2AfterGreen = true;
+    st2AfterGreenAt = millis();
+  } else if (st2CoverOn(h.tag)) {
     st2HeldValid = false;
+    st2AfterGreen = false;
     st2Show(h, st2RxMask);
   } else if (h.flags & 1) {  // HOLD: wait for the cover with this tag
     st2HeldHdr = h;
@@ -4115,13 +4165,25 @@ static void st2CoverJustDrawn() {
     }
   }
   if (!st2HeldValid) return;
-  st2HeldValid = false;
-  if (st2CoverOn(st2HeldHdr.tag)) st2Show(st2HeldHdr, st2HeldMask);
-  else Serial.println("Song text 1.37: held words dropped (other cover)");
+  if (st2CoverOn(st2HeldHdr.tag)) {
+    st2AfterGreen = true;  // shown by st2TimedTick once the green light is done
+    st2AfterGreenAt = millis();
+  } else {
+    st2HeldValid = false;
+    Serial.println("Song text 1.37: held words dropped (other cover)");
+  }
 }
 
 // 1.38: shows and removes the timed words (loop only).
 static void st2TimedTick() {
+  // Words that stay (Aa) for a cover just drawn: in once the green light has finished (at most 2 s after).
+  if (st2AfterGreen && (ledMode != LED_DONE || millis() - st2AfterGreenAt > 2000)) {
+    st2AfterGreen = false;
+    if (st2HeldValid && st2CoverOn(st2HeldHdr.tag)) {
+      st2HeldValid = false;
+      st2Show(st2HeldHdr, st2HeldMask);
+    }
+  }
   if (tmHideDue && (int32_t)(millis() - tmHideAt) >= 0) {
     tmHideDue = false;
     st2Remove(true);
@@ -4481,8 +4543,7 @@ static void boxManageStep() {
       }
     }
     if (fwBuf) {
-      boxStatusScreen("updating", "KEEP IT PLUGGED IN", BOX_BLUE, false);
-      boardScreen = BOARD_SCREEN_NONE;
+      showUpdatingScreen();
       boxNotify("FW:ready");
       Serial.printf("Update: receiving %lu bytes\n", (unsigned long)fwSize);
     } else {
@@ -4521,6 +4582,7 @@ void loop() {
   ledPoll();
   boxManageStep();
   waitingScreenFlashStep();  // searching: the screen's blue squares flash with the LED
+  updatingScreenStep(fwGot, fwSize);  // firmware coming in: orange flash and percentage
   readyScreenStep();
 
   // BLE_PROTOCOL 1.29: "RX:<bytes>" on Message every RX_CREDIT_STEP bytes of a transfer. A notify wakes an iOS

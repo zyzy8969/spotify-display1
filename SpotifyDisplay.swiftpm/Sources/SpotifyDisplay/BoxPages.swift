@@ -827,7 +827,7 @@ private struct SongDetailsPreview: View {
     }
 
     private var fade: Animation? {
-        reduceMotion ? nil : .easeInOut(duration: Double(bleManager.songTextFadeMs) / 1000)
+        reduceMotion ? nil : .timingCurve(0.33, 1, 0.68, 1, duration: Double(bleManager.songTextFadeMs) / 1000)
     }
 
     var body: some View {
