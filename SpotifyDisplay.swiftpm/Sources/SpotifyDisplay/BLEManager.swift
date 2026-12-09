@@ -494,7 +494,7 @@ final class BLEManager: NSObject, ObservableObject {
             songTextLayout = layout
             return
         }
-        let wait = Double(songTextDelayMs) / 1000 - Date().timeIntervalSince(drawn)
+        let wait = Double(Self.songTextDelayMs) / 1000 - Date().timeIntervalSince(drawn)
         guard wait > 0.05 else {
             songTextLayout = layout
             return
