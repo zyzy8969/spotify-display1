@@ -572,26 +572,19 @@ struct LaunchIntro: View {
 
 // MARK: - The music bar in the header while Settings is open (owner, 2026-12-09)
 
-/// Frames of the player's status bar, title and controls ("p.*") and of their small copies in the header ("h.*"),
-/// in the "coverFlight" space, so they can fly between the two like the cover does.
-struct MiniFrameKey: PreferenceKey {
-    static var defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue()) { $1 }
-    }
-}
+/// The header's small controls and bar: they drop in from above once the player's own have sunk away (a beat
+/// later), and lift away first on the way back.
+struct DropIn: ViewModifier {
+    let shown: Bool
+    let reduceMotion: Bool
 
-extension View {
-    func miniFrameSource(_ id: String) -> some View {
-        background(GeometryReader { g in
-            Color.clear.preference(key: MiniFrameKey.self, value: [id: g.frame(in: .named("coverFlight"))])
-        })
+    func body(content: Content) -> some View {
+        content
+            .offset(y: shown || reduceMotion ? 0 : -16)
+            .opacity(shown ? 1 : 0)
+            .animation(reduceMotion ? .easeOut(duration: 0.15)
+                       : (shown ? FluidSpring.move.delay(0.14) : FluidSpring.snap), value: shown)
     }
-}
-
-/// The parts of the header's music bar. Each is drawn at its header size (the flying copies too, scaled).
-enum HeaderMiniPart: String, CaseIterable {
-    case status, controls
 }
 
 /// The song's thin bar: where the song is, in the status light's colour.
@@ -615,7 +608,7 @@ struct HeaderMiniBar: View {
     }
 }
 
-/// Previous / play-pause / next, small (each still a 30 pt target).
+/// Previous / play-pause / next, small, like the main screen's (play / pause in its filled square).
 struct HeaderMiniControls: View {
     @ObservedObject var spotifyManager: SpotifyManager
     var photoUp = false
@@ -625,12 +618,22 @@ struct HeaderMiniControls: View {
     var body: some View {
         HStack(spacing: 0) {
             button("backward.fill", label: "Previous track") { Task { await spotifyManager.skipToPrevious() } }
-            button(photoUp ? "photo" : (spotifyManager.isPlaying ? "pause.fill" : "play.fill"),
-                   label: photoUp ? "Back to the song" : (spotifyManager.isPlaying ? "Pause" : "Play")) {
+            // Like the main screen's: play / pause in its filled square with the same morphing glyph
+            // (owner, 2026-12-09: "missing the box around the play button").
+            Button {
                 if photoUp { onPhoto(); return }
                 let play = !spotifyManager.isPlaying
                 Task { _ = await spotifyManager.setPlaying(play) }
+            } label: {
+                MorphGlyph(state: photoUp ? .photo : (spotifyManager.isPlaying ? .pause : .play),
+                           color: theme.onPrimary, size: 13)
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.primaryFill))
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(ThemedPressStyle())
+            .accessibilityLabel(photoUp ? "Back to the song" : (spotifyManager.isPlaying ? "Pause" : "Play"))
             button("forward.fill", label: "Next track") { Task { await spotifyManager.skipToNext() } }
         }
     }
@@ -638,9 +641,9 @@ struct HeaderMiniControls: View {
     private func button(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(theme.ink)
-                .frame(width: 30, height: 22)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(theme.control)
+                .frame(width: 32, height: 36)
                 .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())

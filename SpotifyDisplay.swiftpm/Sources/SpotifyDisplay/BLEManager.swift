@@ -461,6 +461,10 @@ final class BLEManager: NSObject, ObservableObject {
     /// should show once the green light finishes"): firmware `LED_GREEN_PULSE_MS` is 1300 ms from the confirm.
     /// The board also holds them while the green is still up, so a late green never overlaps them.
     private static let songTextDelayMs = 1300
+    /// The app's copy waits a little longer than the green light: the box starts the words only once its loop is
+    /// free (after the cover's card save), and DRAWN reaches the phone late (owner, 2026-12-09: the words sometimes
+    /// came on the phone before the box).
+    private static let songTextMirrorDelay = Double(songTextDelayMs) / 1000 + 0.35
 
     // MARK: The app's copy of the words, in step with the box
 
@@ -513,7 +517,7 @@ final class BLEManager: NSObject, ObservableObject {
             songTextLayout = layout
             return
         }
-        let wait = Double(Self.songTextDelayMs) / 1000 - Date().timeIntervalSince(drawn)
+        let wait = Self.songTextMirrorDelay - Date().timeIntervalSince(drawn)
         guard wait > 0.05 else {
             songTextLayout = layout
             return
@@ -654,7 +658,7 @@ final class BLEManager: NSObject, ObservableObject {
         let length = Double(songTextFadeMs) / 1000 + Double(songTextFlashSeconds)
         var windows: [(Date, Date)] = []
         if songTextWhen != .end, previewEndedFor != trackId, let shownAt {
-            let from = shownAt.addingTimeInterval(Double(Self.songTextDelayMs) / 1000)
+            let from = shownAt.addingTimeInterval(Self.songTextMirrorDelay)
             windows.append((from, from.addingTimeInterval(length)))
         }
         if let from = songTextEndStart(trackId: trackId) { windows.append((from, from.addingTimeInterval(length))) }

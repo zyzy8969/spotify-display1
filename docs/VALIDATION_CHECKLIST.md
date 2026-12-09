@@ -421,3 +421,6 @@ Flash by cable once first (`pio run -t upload`): the flash layout changed.
   the box's percentage climbs smoothly. Turn Bluetooth off mid-update: the box keeps its old firmware.
 - Settings header: no gap above or below; skip / pause in the middle; thin bar under the whole row.
 
+- Header controls (2026-12-09): play / pause in its filled square like the main screen. Opening Settings or the
+  Library, the player's words and controls sink and fade, then the small ones drop in at the top; both pages keep
+  the header. Library <-> Settings <-> Live switch directly. Words that stay never show on the phone before the box.
