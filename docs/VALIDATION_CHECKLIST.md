@@ -397,4 +397,14 @@ Flash by cable once first (`pio run -t upload`): the flash layout changed.
   -> main: no jump when the cover lands.
 - GIFs tab: "From a video or GIF" -> pick a GIF saved in Photos: it plays on the box and appears under Saved on your
   box > GIFs. Same for a GIF picked on the Photos tab. A still photo picked on the GIFs tab says so.
+- Aa: the button changes the moment it is tapped. Tap it 5 times fast: the box ends on the button's state, no
+  flicker storm. With Fade = Slow, words come in and go out slowly on the box and on the app.
+- Settings: title, artist and small previous / play / next beside the box; skipping there changes the song.
+- Song details open, skip songs: the preview plays the same transition as the box, words follow.
+- Where tiles show the playing cover. Stays for goes down to 1 s. Top / bottom: Dim slider changes the band on the
+  box (Solid at 100 %).
+- Your own colours: one tap on the rainbow square opens the wheel under the squares; the preview is not dimmed.
+  Brightness slider makes dark colours.
+- Settings -> Now and Settings -> Live (header Live button): the cover glides without a wobble; Live's log is
+  already there when it lands.
 

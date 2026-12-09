@@ -49,6 +49,8 @@ struct SettingsView: View {
                 .navigationDestination(for: BoxRoute.self) { route in
                     destination(route)
                         .environment(\.theme, theme)
+                        // Song details shows the box's real cover and its transitions (owner, 2026-12-09).
+                        .environment(\.coverFlight, coverFlight)
                         .toolbar(.hidden, for: .navigationBar)
                         .zoomDestination(route, in: zoomNS)
                 }
@@ -257,41 +259,74 @@ struct SettingsView: View {
         return "Only this phone can use your box."
     }
 
-    /// Figma: the cover the box is showing, "Connected" (or looking) and how many covers it keeps.
-    /// Tapping it opens Saved on your box.
+    /// Figma: the cover the box is showing, "Connected" (or looking) and how many covers it keeps, with the song
+    /// and small playback controls beside the box (owner, 2026-12-09: "move the music ui right next to where it says
+    /// the box, small and on top middle"), so songs can be skipped while changing settings.
+    /// Tapping the top part opens Saved on your box.
     private var boxCard: some View {
-        Button { path.append(.saved) } label: {
-            HStack(spacing: 16) {
-                cardBox
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: 1)
-                            .fill(bleManager.isConnected ? theme.spotify : theme.display)
-                            .frame(width: 7 * ui, height: 7 * ui)
-                        Text(bleManager.isConnected ? "Connected" : theme.id.text(.lookingForDisplay))
-                            .themeText(.sheetTitle)
+        VStack(spacing: 0) {
+            Button { path.append(.saved) } label: {
+                HStack(spacing: 14) {
+                    cardBox
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 1)
+                                .fill(bleManager.isConnected ? theme.spotify : theme.display)
+                                .frame(width: 6 * ui, height: 6 * ui)
+                            Text(cardStatus)
+                                .themeText(.eyebrow)
+                                .monospacedDigit()
+                                .foregroundStyle(theme.inkFaint)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        Text(cardSongTitle)
+                            .themeText(.row)
                             .foregroundStyle(theme.ink)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                        if let artist = cardSongArtist {
+                            Text(artist)
+                                .themeText(.footnote)
+                                .foregroundStyle(theme.inkSoft)
+                                .lineLimit(1)
+                        }
                     }
-                    Text(cardDetail)
-                        .themeText(.eyebrow)
-                        .monospacedDigit()
-                        .foregroundStyle(theme.inkFaint)
-                        .lineLimit(1)
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, spotifyManager.isAuthenticated ? 6 : 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
-            .contentShape(Rectangle())
+            .buttonStyle(ThemedPressStyle())
+            .zoomSource(BoxRoute.saved, in: zoomNS)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens what is saved on your box")
+            .accessibilityAction(named: "Flip the box") { flipBox() }
+            if spotifyManager.isAuthenticated {
+                PlaybackControls(spotifyManager: spotifyManager, compact: true, photoUp: bleManager.photoHold,
+                                 onPhoto: { flipBox() })
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 8)
+            }
         }
-        .buttonStyle(ThemedPressStyle())
-        .zoomSource(BoxRoute.saved, in: zoomNS)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens what is saved on your box")
-        .accessibilityAction(named: "Flip the box") { flipBox() }
+        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+    }
+
+    private var cardStatus: String {
+        guard bleManager.isConnected else { return theme.id.text(.lookingForDisplay).uppercased() }
+        let detail = cardDetail
+        return detail == "CONNECTED" ? detail : "CONNECTED \u{00B7} " + detail
+    }
+
+    private var cardSongTitle: String {
+        spotifyManager.currentTrack?.name ?? (bleManager.isConnected ? "Nothing playing" : "Keep it close and on")
+    }
+
+    private var cardSongArtist: String? {
+        guard let t = spotifyManager.currentTrack else { return nil }
+        return t.artists.map(\.name).joined(separator: ", ")
     }
 
     private var cardFront: UIImage? {

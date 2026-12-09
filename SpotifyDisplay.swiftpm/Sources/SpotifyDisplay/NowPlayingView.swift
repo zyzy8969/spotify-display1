@@ -274,8 +274,9 @@ struct NowPlayingScreen: View {
                     }
                     .frame(maxWidth: ArtMetrics.maxColumn * k)
                     .padding(.bottom, bottomPad)
+                    // Only fades: a scale here moved the cover's landing spot while the copy flew to it, so the
+                    // copy chased a moving target (owner, 2026-12-09: Settings to main "not smooth").
                     .opacity(settingsOpen ? 0 : playerOpacity)
-                    .scaleEffect(settingsOpen && !reduceMotion ? 0.96 : 1, anchor: .top)
                     .allowsHitTesting(!settingsOpen)
                     .accessibilityHidden(settingsOpen)
                     if settingsOpen {
@@ -403,6 +404,12 @@ struct NowPlayingScreen: View {
         }
         .onChange(of: layoutNerd) { on in
             if !on { liveReady = false; return }
+            if settingsOpen {
+                var cut = Transaction()
+                cut.disablesAnimations = true
+                withTransaction(cut) { liveReady = true }
+                return
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.45)) {
                 if layoutNerd { withAnimation(.easeOut(duration: 0.2)) { liveReady = true } }
             }
@@ -663,7 +670,16 @@ struct NowPlayingScreen: View {
                 settingsOpen: settingsOpen,
                 onToggleNerdMode: {
                     // From Settings, Live takes the lower area (and stays on).
-                    if settingsOpen { nerdMode = true; setSettings(false) } else { nerdMode.toggle() }
+                    // Live is laid out (and its log built) while Settings still covers it, then the cover flies
+                    // to Live's corner once it has been measured (owner, 2026-12-09: Settings to Live glitchy).
+                    if settingsOpen {
+                        var cut = Transaction()
+                        cut.disablesAnimations = true
+                        withTransaction(cut) { nerdMode = true }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { setSettings(false) }
+                    } else {
+                        nerdMode.toggle()
+                    }
                 }
             ),
             problem: bleManager.isConnected && stripFailed,
@@ -997,8 +1013,8 @@ struct NowPlayingScreen: View {
                 .onTapGesture { if songTextAvailable { toggleSongText() } }
                 if songTextAvailable && !nerd {
                     HeaderSquare(symbol: "textformat", label: "Song name on the cover",
-                                 selected: bleManager.songTextOn) { toggleSongText() }
-                        .accessibilityValue(bleManager.songTextOn ? "On" : "Off")
+                                 selected: bleManager.songTextButtonOn) { toggleSongText() }
+                        .accessibilityValue(bleManager.songTextButtonOn ? "On" : "Off")
                         .accessibilityHint("Shows the title and artist over the cover on your box")
                         .transition(.opacity)
                 }
@@ -1374,8 +1390,10 @@ struct NowPlayingScreen: View {
         !bleManager.photoHold && spotifyManager.currentTrack != nil
     }
 
+    /// The button flips at once; the words fade in on the app and the box together, at the Fade speed set in Song
+    /// details. Taps while the last change is still landing queue up like the photo flip (owner, 2026-12-09).
     private func toggleSongText() {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { bleManager.songTextOn.toggle() }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { bleManager.pressSongTextButton() }
     }
 
     private var trackTitle: String {

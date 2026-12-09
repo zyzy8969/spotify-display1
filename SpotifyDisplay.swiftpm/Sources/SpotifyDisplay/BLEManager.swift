@@ -415,10 +415,10 @@ final class BLEManager: NSObject, ObservableObject {
             refreshSongText()
         }
     }
-    /// How long the timed words stay, 2...30 seconds (key `songTextFlashSeconds`, default 5).
+    /// How long the timed words stay, 1...30 seconds (key `songTextFlashSeconds`, default 5; 1 s since 2026-12-09).
     @Published var songTextFlashSeconds: Int = {
         let v = UserDefaults.standard.object(forKey: "songTextFlashSeconds") as? Int ?? 5
-        return min(30, max(2, v))
+        return min(30, max(1, v))
     }() {
         didSet {
             UserDefaults.standard.set(songTextFlashSeconds, forKey: "songTextFlashSeconds")
@@ -480,6 +480,44 @@ final class BLEManager: NSObject, ObservableObject {
         guard let pending = pendingSongTextMirror else { return }
         pendingSongTextMirror = nil
         songTextLayout = pending.layout
+    }
+
+    // MARK: The Aa button
+
+    /// Taps that came while the box was still taking the last change (its writes, then its fade): odd = one more
+    /// switch is owed once it has landed, like the photo flip's queued taps (owner, 2026-12-09: "make the button
+    /// anti spam just like the image flip"). The button shows the state it will end on at once.
+    @Published private(set) var songTextQueuedFlips = 0
+    private var songTextButtonReadyAt = Date.distantPast
+    private var songTextQueueTask: Task<Void, Never>?
+
+    /// What the Aa button shows: the state the words are going to, including queued taps.
+    var songTextButtonOn: Bool { songTextOn != (songTextQueuedFlips == 1) }
+
+    func pressSongTextButton() {
+        if pendingSongTextMirror != nil || Date() < songTextButtonReadyAt {
+            songTextQueuedFlips ^= 1
+            runSongTextQueue()
+            return
+        }
+        songTextOn.toggle()
+        // The box is busy fading for this long; taps meanwhile wait their turn.
+        songTextButtonReadyAt = Date().addingTimeInterval(Double(songTextFadeMs) / 1000 * 0.6)
+    }
+
+    private func runSongTextQueue() {
+        guard songTextQueueTask == nil else { return }
+        songTextQueueTask = Task { @MainActor [weak self] in
+            while let me = self, me.pendingSongTextMirror != nil || Date() < me.songTextButtonReadyAt {
+                try? await Task.sleep(nanoseconds: 40_000_000)
+            }
+            guard let self else { return }
+            self.songTextQueueTask = nil
+            if self.songTextQueuedFlips == 1 {
+                self.songTextQueuedFlips = 0
+                self.pressSongTextButton()
+            }
+        }
     }
 
     // MARK: Live preview on the box while Song details is open
@@ -653,6 +691,15 @@ final class BLEManager: NSObject, ObservableObject {
     }() {
         didSet { UserDefaults.standard.set(songTextPlace.rawValue, forKey: "songTextPlace2"); refreshSongTextSoon() }
     }
+    /// Top / bottom band: how far the art under the band is pulled toward its colour, 30...100 percent (100 = solid,
+    /// the old look; owner 2026-12-09: "for top or bottom you should be able to dim just like whole screen").
+    /// The box already blends every place by `dim` (1.37 `st2Build`), so this is app-side only.
+    @Published var songTextBandDim: Int = {
+        let v = UserDefaults.standard.object(forKey: "songTextBandDim") as? Int ?? 100
+        return min(100, max(30, v))
+    }() {
+        didSet { UserDefaults.standard.set(songTextBandDim, forKey: "songTextBandDim"); refreshSongTextSoon() }
+    }
     /// Whole screen only: how far the art is pulled toward the background colour, 30...85 percent.
     @Published var songTextDim: Int = {
         let v = UserDefaults.standard.object(forKey: "songTextDim") as? Int ?? 55
@@ -701,7 +748,7 @@ final class BLEManager: NSObject, ObservableObject {
     /// Album cover mode instead of the shown cover's (Settings' preview); without any the words are Automatic.
     func songTextStyle(dark: Bool, cover: SongTextCoverColours? = nil, coverKey: Data? = nil) -> SongTextStyle {
         let place = songTextEffectivePlace
-        let dim = place == .screen ? songTextDim : 100  // bands are solid
+        let dim = place == .screen ? songTextDim : songTextBandDim
         let fade = songTextFadeMs
         switch songTextEffectiveColourMode {
         case .custom:

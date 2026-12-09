@@ -103,19 +103,28 @@ struct LEDColourWheelSheet: View {
 struct LEDColourWheelInline: View {
     let hex: UInt32
     var side: CGFloat = 150
+    /// Screen colours: turning the wheel keeps the colour's brightness (its own slider sets it).
+    var keepValue = false
     let onChange: (UInt32) -> Void
 
     @State private var hue: Double = 0
     @State private var saturation: Double = 1
 
-    private var current: UInt32 { AlbumLightColour.hsvToHex(h: hue, s: saturation, v: 1) }
+    private var value: Double {
+        // From black or near-black, turning the wheel gives the bright colour (not a darker black).
+        guard keepValue else { return 1 }
+        let v = Double(max(hex >> 16 & 0xFF, hex >> 8 & 0xFF, hex & 0xFF)) / 255
+        return v < 0.15 ? 1 : v
+    }
+    private var current: UInt32 { AlbumLightColour.hsvToHex(h: hue, s: saturation, v: value) }
 
     var body: some View {
         LEDColourWheel(hue: $hue, saturation: $saturation) { onChange(current) }
             .frame(width: side, height: side)
             .onAppear { sync(hex) }
             .onChange(of: hex) { newHex in
-                if newHex != current { sync(newHex) }
+                let (h, s) = LEDColourWheelSheet.hueSaturation(newHex)
+                if abs(h - hue) > 0.01 || abs(s - saturation) > 0.01 { sync(newHex) }
             }
     }
 

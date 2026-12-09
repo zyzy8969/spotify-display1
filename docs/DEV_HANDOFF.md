@@ -4,6 +4,20 @@ Last updated: 2026-12-06
 
 ## What was committed
 
+- **2026-12-09 (owner's list 2), `feat/sync-songtext-gifs`, app + firmware, no BLE wire change:**
+  - Aa: the button flips at once; taps while the last change is landing queue (odd number = one more switch), like
+    the photo flip (`pressSongTextButton`). Words off now fade at the Fade speed set now (firmware takes `fadeMs`
+    from the total-0 message).
+  - Settings' top card: the song's title / artist and small playback controls beside the box, to skip while
+    customising.
+  - Song details: the preview plays the box's transitions on a song change (`ArtStage` with the box's picture);
+    Where tiles show the cover on the box; Stays for from 1 s; top / bottom bands dim too (30-100 %, 100 = solid,
+    `songTextBandDim`, sent as the existing `dim` byte the board already blends with).
+  - Colour squares: one tap opens the wheel inside the panel (no sheet, nothing dimmed); song colours get a
+    brightness slider.
+  - Transitions: the player only fades under Settings (its scale moved the cover's landing spot mid-flight);
+    Live from Settings is laid out and built under Settings first, then the cover flies to its corner.
+
 - **2026-12-09 (owner's list), `feat/sync-songtext-gifs`, app + firmware, no BLE wire change:**
   - Timed title / artist wait for the green light: the app asks for 1300 ms (was 1000) and the board also holds a
     START while `ledMode == LED_DONE` (`st2TimedTick`).

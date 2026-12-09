@@ -424,6 +424,7 @@ struct SongDetailsPage: View {
     @ObservedObject var bleManager: BLEManager
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.coverFlight) private var coverFlight
     @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
 
     private var newOK: Bool { bleManager.songText2Usable }
@@ -463,7 +464,7 @@ struct SongDetailsPage: View {
     var body: some View {
         BoxPinnedSubpage(title: "Song details", pinned: {
             VStack(spacing: 8) {
-                SongDetailsPreview(bleManager: bleManager)
+                SongDetailsPreview(bleManager: bleManager, boxCover: coverFlight?.front)
                 Text(bleManager.isConnected ? "LIVE ON YOUR BOX" : "PREVIEW")
                     .themeText(.eyebrow)
                     .foregroundStyle(bleManager.isConnected ? theme.spotify : theme.inkFaint)
@@ -479,16 +480,21 @@ struct SongDetailsPage: View {
                 SongAlignPicker(selection: Binding(get: { bleManager.songTextEffectiveAlign },
                                                    set: { bleManager.songTextAlign = $0 }))
             }
-            if bleManager.songTextEffectivePlace == .screen {
-                BoxSection(label: "Dim the cover") {
-                    StatsPanel {
+            // Top and bottom bands dim too (owner, 2026-12-09); 100% is the solid band.
+            BoxSection(label: "Dim the cover") {
+                StatsPanel {
+                    if bleManager.songTextEffectivePlace == .screen {
                         sliderRow(value: Binding(get: { Double(bleManager.songTextDim) },
                                                  set: { bleManager.songTextDim = Int($0.rounded()) }),
                                   range: 30...85, step: 5, label: "Dim the art under the words",
                                   readout: "\(bleManager.songTextDim)%")
+                    } else {
+                        sliderRow(value: Binding(get: { Double(bleManager.songTextBandDim) },
+                                                 set: { bleManager.songTextBandDim = Int($0.rounded()) }),
+                                  range: 30...100, step: 5, label: "Dim the art under the band",
+                                  readout: bleManager.songTextBandDim >= 100 ? "Solid" : "\(bleManager.songTextBandDim)%")
                     }
                 }
-                .transition(.opacity)
             }
             BoxSection(label: "Fade") {
                 BoxSegmented(selection: Binding(get: { bleManager.songTextFadeMs },
@@ -531,7 +537,7 @@ struct SongDetailsPage: View {
                     StatsPanelRule()
                     sliderRow(value: Binding(get: { Double(bleManager.songTextFlashSeconds) },
                                              set: { bleManager.songTextFlashSeconds = Int($0.rounded()) }),
-                              range: 2...30, step: 1, label: "Seconds the title stays",
+                              range: 1...30, step: 1, label: "Seconds the title stays",
                               readout: "\(bleManager.songTextFlashSeconds) s", title: "Stays for")
                 }
             }
@@ -544,30 +550,41 @@ struct SongDetailsPage: View {
     // MARK: Place
 
     private var placeSection: some View {
-        BoxSection(label: "Where") {
+        let cover = thumbCover
+        return BoxSection(label: "Where") {
             HStack(spacing: 8) {
                 SongLookTile(title: "Bottom", selected: bleManager.songTextEffectivePlace == .bottom) {
-                    placeThumb(.bottom)
+                    placeThumb(.bottom, cover: cover)
                 } action: { bleManager.songTextPlace = .bottom }
                 SongLookTile(title: "Top", selected: bleManager.songTextEffectivePlace == .top) {
-                    placeThumb(.top)
+                    placeThumb(.top, cover: cover)
                 } action: { bleManager.songTextPlace = .top }
                 SongLookTile(title: "Whole screen", selected: bleManager.songTextEffectivePlace == .screen,
                              enabled: newOK) {
-                    placeThumb(.screen)
+                    placeThumb(.screen, cover: cover)
                 } action: { bleManager.songTextPlace = .screen }
             }
         }
     }
 
-    /// A little cover with the words' place drawn on it.
-    private func placeThumb(_ place: SongTextPlace) -> some View {
+    /// The cover on the box (the song playing), or a plain gradient with nothing up (owner, 2026-12-09: "instead of
+    /// random stock photos of album put the current song").
+    private var thumbCover: UIImage? {
+        coverFlight?.front ?? bleManager.currentAlbumArt.flatMap { UIImage(data: $0) }
+    }
+
+    /// A little copy of the cover with the words' place drawn on it.
+    private func placeThumb(_ place: SongTextPlace, cover: UIImage?) -> some View {
         let style = bleManager.songTextStyle(dark: boxDark)
         return GeometryReader { g in
             let w = g.size.width
             ZStack(alignment: place == .top ? .top : .bottom) {
-                LinearGradient(colors: [Color(hex: 0x6A4BE0), Color(hex: 0x1B1038)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                if let cover {
+                    Image(uiImage: cover).resizable().scaledToFill().frame(width: w, height: w).clipped()
+                } else {
+                    LinearGradient(colors: [Color(hex: 0x6A4BE0), Color(hex: 0x1B1038)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
                 if place == .screen {
                     Color(hex: style.bg).opacity(Double(style.dim) / 100)
                     VStack(alignment: .leading, spacing: w * 0.05) {
@@ -579,7 +596,7 @@ struct SongDetailsPage: View {
                     .padding(.leading, w * 0.12)
                 } else {
                     ZStack(alignment: .trailing) {
-                        Color(hex: style.bg)
+                        Color(hex: style.bg).opacity(Double(bleManager.songTextBandDim) / 100)
                         VStack(alignment: .trailing, spacing: w * 0.04) {
                             Capsule().frame(width: w * 0.5, height: w * 0.08)
                             Capsule().frame(width: w * 0.3, height: w * 0.05)
@@ -616,11 +633,11 @@ struct SongDetailsPage: View {
                     StatsEyebrow(text: "BACKGROUND")
                         .padding(.top, 8)
                     LightColourPanel(selected: bleManager.songTextBgHex, title: "Background colour",
-                                     extras: Self.songPaletteExtras) { bleManager.songTextBgHex = $0 }
+                                     extras: Self.songPaletteExtras, forScreen: true) { bleManager.songTextBgHex = $0 }
                     StatsEyebrow(text: "TEXT")
                         .padding(.top, 8)
                     LightColourPanel(selected: bleManager.songTextFgHex, title: "Text colour",
-                                     extras: Self.songPaletteExtras) { bleManager.songTextFgHex = $0 }
+                                     extras: Self.songPaletteExtras, forScreen: true) { bleManager.songTextFgHex = $0 }
                 }
                 .transition(.opacity)
             }
@@ -785,6 +802,9 @@ private struct SongAlignPicker: View {
 /// same ease-in-out fade the box uses.
 private struct SongDetailsPreview: View {
     @ObservedObject var bleManager: BLEManager
+    /// The picture the box shows right now (kept until the box starts drawing the next one), so a song skipped
+    /// while this page is open plays the box's transition here too (owner, 2026-12-09).
+    var boxCover: UIImage? = nil
     @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cover: UIImage?
@@ -847,6 +867,16 @@ private struct SongDetailsPreview: View {
 
     @ViewBuilder
     private func coverLayer(side: CGFloat) -> some View {
+        if let shown = boxCover ?? cover {
+            ArtStage(image: shown, side: side, label: "Cover on your box", value: "",
+                     event: bleManager.transitionEvent)
+        } else {
+            plainCover(side: side)
+        }
+    }
+
+    @ViewBuilder
+    private func plainCover(side: CGFloat) -> some View {
         Group {
             if let cover {
                 Image(uiImage: cover).resizable().scaledToFill()

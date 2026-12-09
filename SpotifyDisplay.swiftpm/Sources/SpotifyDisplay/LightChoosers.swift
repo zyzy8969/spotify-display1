@@ -152,14 +152,25 @@ struct LightWheelSquare: View {
     let hex: UInt32
     let title: String
     var fill = false
+    /// Set: one tap opens / closes the wheel inside the panel instead of a sheet (owner, 2026-12-09: "i have to
+    /// hold it ... that menu pops up and it dims the top which provides an inaccurate color").
+    var inlineOpen: Binding<Bool>? = nil
     let set: (UInt32) -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var open = false
 
     private var custom: Bool { !LightPalette.isSwatch(hex) }
+    private var showing: Bool { inlineOpen?.wrappedValue ?? false }
 
     var body: some View {
-        Button { open = true } label: {
+        Button {
+            if let inlineOpen {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { inlineOpen.wrappedValue.toggle() }
+            } else {
+                open = true
+            }
+        } label: {
             ZStack {
                 AngularGradient(colors: stride(from: 0.0, through: 1.0, by: 1.0 / 6)
                                     .map { Color(hue: $0, saturation: 1, brightness: 1) },
@@ -174,13 +185,13 @@ struct LightWheelSquare: View {
             }
             .modifier(SquareSize(fill: fill, side: 40 * ui))
             .clipShape(RoundedRectangle(cornerRadius: 2))
-            .overlay(RoundedRectangle(cornerRadius: 2).stroke(custom ? theme.ink : theme.rule,
-                                                              lineWidth: custom ? 2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 2).stroke(custom || showing ? theme.ink : theme.rule,
+                                                              lineWidth: custom || showing ? 2 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())
         .accessibilityLabel("Any colour")
-        .accessibilityHint("Opens the colour wheel")
+        .accessibilityHint(showing ? "Closes the colour wheel" : "Opens the colour wheel")
         .accessibilityAddTraits(custom ? .isSelected : [])
         .sheet(isPresented: $open) {
             LEDColourWheelSheet(title: title, initialHex: hex, onChange: set)
@@ -208,6 +219,7 @@ struct LightPaletteGrid: View {
     let wheelHex: UInt32
     let wheelTitle: String
     var extras: [UInt32] = []
+    var inlineOpen: Binding<Bool>? = nil
     let set: (UInt32) -> Void
 
     private var cells: [UInt32] { extras + LightPalette.swatches.map { $0.hex }.filter { !extras.contains($0) } }
@@ -228,7 +240,7 @@ struct LightPaletteGrid: View {
                 .accessibilityLabel(name(hex))
                 .accessibilityAddTraits(hex == selected ? .isSelected : [])
             }
-            LightWheelSquare(hex: wheelHex, title: wheelTitle, fill: true, set: set)
+            LightWheelSquare(hex: wheelHex, title: wheelTitle, fill: true, inlineOpen: inlineOpen, set: set)
         }
     }
 }
@@ -238,14 +250,47 @@ struct LightColourPanel: View {
     let selected: UInt32
     var title = "Any colour"
     var extras: [UInt32] = []
+    /// Screen colours (song text): a brightness slider under the wheel, as the box's screen shows dark colours.
+    var forScreen = false
     let set: (UInt32) -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.uiScale) private var ui
+    @State private var wheelOpen = false
 
     var body: some View {
-        LightPaletteGrid(selected: selected, wheelHex: selected, wheelTitle: title, extras: extras, set: set)
+        VStack(spacing: 14) {
+            LightPaletteGrid(selected: selected, wheelHex: selected, wheelTitle: title, extras: extras,
+                             inlineOpen: $wheelOpen, set: set)
+            if wheelOpen {
+                VStack(spacing: 12) {
+                    LEDColourWheelInline(hex: selected, side: 190 * ui, keepValue: forScreen, onChange: set)
+                    if forScreen {
+                        HStack(spacing: 10) {
+                            Image(systemName: "sun.min").foregroundStyle(theme.inkSoft).accessibilityHidden(true)
+                            Slider(value: Binding(get: { Self.brightness(selected) },
+                                                  set: { set(Self.withBrightness(selected, $0)) }), in: 0.05...1)
+                                .tint(theme.sliderTint)
+                                .accessibilityLabel("Brightness")
+                            Image(systemName: "sun.max").foregroundStyle(theme.inkSoft).accessibilityHidden(true)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            }
+        }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+    }
+
+    static func brightness(_ hex: UInt32) -> Double {
+        Double(max(hex >> 16 & 0xFF, hex >> 8 & 0xFF, hex & 0xFF)) / 255
+    }
+
+    static func withBrightness(_ hex: UInt32, _ v: Double) -> UInt32 {
+        let (h, s) = LEDColourWheelSheet.hueSaturation(hex)
+        return AlbumLightColour.hsvToHex(h: h, s: s, v: v)
     }
 }
 

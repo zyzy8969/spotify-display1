@@ -39,6 +39,8 @@ Changes in 1.38 (2026-12-08; owner-approved). Additive, no reply, one new `CAPS:
   | 26-27 | `holdMs` u16 LE: how long they stay, counted from the end of the fade-in |
   | 28-31 | `endInMs` u32 LE: END shows them this long after the message arrived |
 
+- 2026-12-09 (behaviour, no wire change): a total-0 message's `fadeMs` sets how fast the shown words fade out; top /
+  bottom bands may now carry `dim` below 100 (the board always blended by it).
 - 2026-12-09 (behaviour, no wire change): a START also waits until the board's green "done" light has finished
   (`LED_DONE`, 1300 ms); the app now asks for `delayMs` 1300. The app may send a timed message right after the cache
   check instead of before it (a START that arrives after its cover was drawn counts `delayMs` from its arrival).

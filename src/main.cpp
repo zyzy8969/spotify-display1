@@ -4066,6 +4066,9 @@ static void st2Apply() {
     st2HeldValid = false;
     tmValid = false;
     tmHideDue = false;
+    // Fade out at the speed set now (owner, 2026-12-09: a Slow fade applies to Aa off too), not the one the
+    // words came in with.
+    if (h.fadeMs > 0) st2ShownFadeMs = h.fadeMs;
     st2Remove(true);
     return;
   }
