@@ -717,13 +717,19 @@ struct NowPlayingScreen: View {
             onLibrary: { go(.library) },
             // While Settings is open the song's title, bar and controls sit small up here, next to the box and
             // the Live square (owner, 2026-12-09: "at the top top top").
+            // Owner, 2026-12-09: skip / pause in the middle, the status bar under all the icons, no song name.
             center: spotifyManager.isAuthenticated ? AnyView(
-                HeaderMiniPlayer(spotifyManager: spotifyManager, title: miniTitle,
-                                 color: ledGlow.color ?? theme.spotify, photoUp: bleManager.photoHold,
-                                 onPhoto: backToSpotify)
+                HeaderMiniControls(spotifyManager: spotifyManager, photoUp: bleManager.photoHold, onPhoto: backToSpotify)
+                    .miniFrameSource("h.controls")
                     .opacity(settingsOpen && !miniFlying ? 1 : 0)
                     .allowsHitTesting(settingsOpen)
                     .accessibilityHidden(!settingsOpen)
+            ) : nil,
+            underline: spotifyManager.isAuthenticated ? AnyView(
+                HeaderMiniBar(clock: spotifyManager.currentTrack == nil ? nil : spotifyManager.songClock,
+                              color: ledGlow.color ?? theme.spotify)
+                    .miniFrameSource("h.status")
+                    .opacity(settingsOpen && !miniFlying ? 1 : 0)
             ) : nil,
             // Transitions and brightness live in Settings (owner, 2026-12-05).
             onOpen: { panel in if panel == .settings { setSettings(!settingsOpen) } else { onOpen(panel) } }
@@ -1425,10 +1431,6 @@ struct NowPlayingScreen: View {
     /// The song's name can go over the cover: a song (not a photo) is up. Always offered (owner, 2026-12-06: the
     /// button was missing): the app's cover shows the band at once; the box draws it too once its firmware says
     /// `CAPS:songtext`.
-    private var miniTitle: String {
-        spotifyManager.currentTrack?.name ?? (bleManager.isConnected ? "Nothing playing" : "Looking for your box")
-    }
-
     /// The flying copies of the status bar, title and controls (Settings opening or closing): each is drawn at its
     /// header size and scaled to wherever it is between the player and the header, fading in on the way up and out
     /// on the way down while the player's own fade, so the two never show doubled.
@@ -1468,8 +1470,6 @@ struct NowPlayingScreen: View {
         case .status:
             HeaderMiniBar(clock: spotifyManager.currentTrack == nil ? nil : spotifyManager.songClock,
                           color: ledGlow.color ?? theme.spotify)
-        case .title:
-            HeaderMiniTitle(title: miniTitle)
         case .controls:
             HeaderMiniControls(spotifyManager: spotifyManager, photoUp: bleManager.photoHold)
         }
@@ -1904,8 +1904,10 @@ struct StatusHeader: View {
     /// Opens the Library; nil hides its square (signed-out screen).
     var onLibrary: (() -> Void)? = nil
     var showsSettings = true
-    /// Between the logo and the squares (the music bar while Settings is open).
+    /// In the middle of the row (the small controls while Settings is open).
     var center: AnyView? = nil
+    /// Under the whole row (the song's status bar while Settings is open).
+    var underline: AnyView? = nil
     let onOpen: (Panel) -> Void
 
     @Environment(\.theme) private var theme
@@ -1917,11 +1919,9 @@ struct StatusHeader: View {
             BrandMark(light: light, flashes: !displayOn && !problem, isDark: boxDark) {
                 ThemeFade.perform { boxDark.toggle() }
             }
-            ZStack {
-                Color.clear
-                if let center { center }
-            }
-            .frame(maxWidth: .infinity)
+            // A Color.clear here took every point of height it was offered and pushed the whole page down
+            // (owner's screenshot, 2026-12-09): the spacer only grows sideways.
+            Spacer(minLength: 4)
             // 40 pt hit areas around 34 pt squares: 2 pt spacing draws the squares 8 pt apart.
             HStack(spacing: 2) {
                 if let extras, extras.nerdEnabled {
@@ -1943,6 +1943,10 @@ struct StatusHeader: View {
             .opacity(introHidesApp ? 0 : 1)
             .animation(introHidesApp ? nil : .easeOut(duration: 0.3).delay(0.25), value: introHidesApp)
         }
+        // In the middle of the screen, over the row: never moves the logo or the squares, never makes the row taller.
+        .overlay { if let center { center } }
+        // A thin line under the logo and all the squares.
+        .overlay(alignment: .bottom) { if let underline { underline.offset(y: 7) } }
         .padding(.top, 4)
     }
 

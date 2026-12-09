@@ -591,7 +591,7 @@ extension View {
 
 /// The parts of the header's music bar. Each is drawn at its header size (the flying copies too, scaled).
 enum HeaderMiniPart: String, CaseIterable {
-    case status, title, controls
+    case status, controls
 }
 
 /// The song's thin bar: where the song is, in the status light's colour.
@@ -612,20 +612,6 @@ struct HeaderMiniBar: View {
         }
         .frame(height: 2)
         .accessibilityHidden(true)
-    }
-}
-
-/// The song's title, small, on one line.
-struct HeaderMiniTitle: View {
-    let title: String
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(theme.ink)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity)
     }
 }
 
@@ -661,28 +647,3 @@ struct HeaderMiniControls: View {
         .accessibilityLabel(label)
     }
 }
-
-/// The three together, as they sit in the header between the logo and the squares. `report` = say where each
-/// part is (the real one; the flying copies do not).
-struct HeaderMiniPlayer: View {
-    @ObservedObject var spotifyManager: SpotifyManager
-    let title: String
-    let color: Color
-    var photoUp = false
-    var onPhoto: () -> Void = {}
-
-    var body: some View {
-        // Fixed sizes, at most the header's own height, so the header never grows (Now would move).
-        VStack(spacing: 2) {
-            HeaderMiniTitle(title: title).miniFrameSource("h.title")
-            HeaderMiniBar(clock: spotifyManager.currentTrack == nil ? nil : spotifyManager.songClock, color: color)
-                .padding(.horizontal, 6)
-                .miniFrameSource("h.status")
-            HeaderMiniControls(spotifyManager: spotifyManager, photoUp: photoUp, onPhoto: onPhoto)
-                .miniFrameSource("h.controls")
-        }
-        .frame(maxWidth: 150)
-        .frame(height: 42)
-    }
-}
-
