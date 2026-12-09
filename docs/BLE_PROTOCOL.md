@@ -2,7 +2,16 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.39** (pairing lock; firmware update from the app.)
+Version: **1.40** (faster firmware update.)
+
+Changes in 1.40 (2026-12-09; owner-approved: "Yes, make it faster"). Additive.
+- The box characteristic (ffe7) also has **Write Without Response**, and right after `CAPS:fw:<n>` the board says
+  **`CAPS:fwfast`**. With it, the app sends the update's data pieces (0x02) as writes without response, paced by
+  CoreBluetooth's write window, with every 64th piece and the last one as a write with response. Begin (0x01),
+  commit (0x03) and forget stay writes with response. The board checks each piece's offset as before (a gap marks
+  the update bad, the commit then answers `FW:error:incomplete`) and the whole image by MD5.
+- Apps without `CAPS:fwfast`, or whose phone still has the old ffe7 properties cached, use the 1.39 path (every
+  piece with response). The Python tools do not update firmware: nothing to change there.
 
 Changes in 1.39 (2026-12-08; owner-approved). Hardening (same version, no wire change): an unpaired link is dropped after 10 s (was 60); the pairing code is only drawn while the box has no owner; a failed update frees its staging buffer; three crash resets in a row boot the other firmware slot. **Breaking** for clients that do not pair (the Python tools).
 - The board is bonded + MITM + LE Secure Connections, IO "display only". On connect it requests security; a new

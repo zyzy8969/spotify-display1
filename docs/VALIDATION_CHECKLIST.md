@@ -417,4 +417,7 @@ Flash by cable once first (`pio run -t upload`): the flash layout changed.
 - Aa on, skip songs: the cover draws, the green light runs, then the words fade in (box and app together).
 - Aa tap: the words start showing at once (quick start, then they settle).
 - Update the box: its screen says "updating", the square flashes orange and the percentage counts up.
+- Update speed (1.40): with a box already on 1.40 firmware, an update takes well under a minute (was ~1.5-2 min);
+  the box's percentage climbs smoothly. Turn Bluetooth off mid-update: the box keeps its old firmware.
+- Settings header: no gap above or below; skip / pause in the middle; thin bar under the whole row.
 

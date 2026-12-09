@@ -124,6 +124,8 @@ final class BLEManager: NSObject, ObservableObject {
     private var boxChar: CBCharacteristic?
     /// The board's firmware build number (`CAPS:fw:<n>`); nil until it says, or for older firmware.
     @Published private(set) var boardFirmwareBuild: Int?
+    /// BLE_PROTOCOL 1.40: the box takes update pieces as writes without response (`CAPS:fwfast`).
+    private var boardSupportsFastFirmware = false
     /// 0...1 while the board's firmware is being replaced, else nil. Songs wait meanwhile.
     @Published private(set) var firmwareProgress: Double?
     @Published private(set) var firmwareError: String?
@@ -170,15 +172,32 @@ final class BLEManager: NSObject, ObservableObject {
             return
         }
         let step = max(15, min(507, p.maximumWriteValueLength(for: .withoutResponse) - 5))
+        // 1.40: without a reply per piece, as fast as the link takes them (was one round trip each, ~15-20 KB/s;
+        // owner, 2026-12-09). A replied piece every 64 keeps the two in step and notices a drop. Needs the box to
+        // say so and iOS to see the property (a phone that cached the old one uses the replied path).
+        let fast = boardSupportsFastFirmware && c.properties.contains(.writeWithoutResponse)
+        let epoch = transferEpoch
         var offset = 0
+        var piece = 0
         while offset < data.count {
             let n = min(step, data.count - offset)
             var packet = Data([0x02])
             packet.append(Self.littleEndian(offset))
             packet.append(data.subdata(in: offset..<(offset + n)))
-            guard await writeBox(packet, p, c) else {
-                firmwareError = "The update stopped: your box disconnected. Nothing changed, try again."
-                return
+            piece += 1
+            let last = offset + n >= data.count
+            if fast && piece % 64 != 0 && !last {
+                await awaitWriteWindow(peripheral: p, epochAtStart: epoch)
+                guard isConnected, epoch == transferEpoch else {
+                    firmwareError = "The update stopped: your box disconnected. Nothing changed, try again."
+                    return
+                }
+                p.writeValue(packet, for: c, type: .withoutResponse)
+            } else {
+                guard await writeBox(packet, p, c) else {
+                    firmwareError = "The update stopped: your box disconnected. Nothing changed, try again."
+                    return
+                }
             }
             offset += n
             firmwareProgress = Double(offset) / Double(data.count)
@@ -2572,6 +2591,7 @@ final class BLEManager: NSObject, ObservableObject {
         statusLedChar = nil
         boxChar = nil
         boardFirmwareBuild = nil
+        boardSupportsFastFirmware = false
         finishBoxWrite(false)
         boardSupportsStatusLed = false
         boardSupportsLights = false
@@ -2881,6 +2901,7 @@ final class BLEManager: NSObject, ObservableObject {
             if firstTime { applyTransitionPrefs() }
         }
         if text.hasPrefix("CAPS:fw:") { boardFirmwareBuild = Int(text.dropFirst("CAPS:fw:".count)) }
+        if text == "CAPS:fwfast" { boardSupportsFastFirmware = true }
         if text.hasPrefix("FW:") { firmwareReply = text }
         if text == "CAPS:speeds" {
             let firstTime = !boardSupportsSpeeds

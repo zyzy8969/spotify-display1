@@ -2443,10 +2443,12 @@ void setupBLE() {
     pLedChar->setCallbacks(new StatusLedCallbacks());
     Serial.println("  + Status LED characteristic (ffe6)");
 
-    // Box management (Write): firmware update and forget (BLE_PROTOCOL 1.39)
+    // Box management (Write): firmware update and forget (BLE_PROTOCOL 1.39). 1.40: also Write Without Response,
+    // so the update's pieces need no reply each (owner, 2026-12-09: "make the box update faster"); every piece is
+    // still checked for its offset, and the whole image by MD5 before it is written.
     NimBLECharacteristic* pBoxChar = pService->createCharacteristic(
         BOX_CHAR_UUID,
-        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN
     );
     pBoxChar->setCallbacks(new BoxCallbacks());
     Serial.println("  + Box characteristic (ffe7)");
@@ -4779,6 +4781,9 @@ void loop() {
       char fw[24];
       snprintf(fw, sizeof(fw), "CAPS:fw:%lu", (unsigned long)FW_BUILD);
       pMsgChar->setValue(fw);
+      bleNotify(pMsgChar);
+      // BLE_PROTOCOL 1.40: update pieces may come without a reply each.
+      pMsgChar->setValue("CAPS:fwfast");
       bleNotify(pMsgChar);
     }
     // BLE_PROTOCOL 1.14: the board understands the transition-speeds write and appends the speed

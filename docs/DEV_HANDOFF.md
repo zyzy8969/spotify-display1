@@ -4,6 +4,11 @@ Last updated: 2026-12-06
 
 ## What was committed
 
+- **2026-12-09, `feat/sync-songtext-gifs`, BLE 1.40 (owner-approved):** faster box update. ffe7 also takes writes
+  without response, the board says `CAPS:fwfast`, and `updateFirmware` sends pieces without a reply each (every
+  64th and the last with one). The first update onto this firmware still goes at the old speed. Also: the header
+  fix (a Color.clear had pushed the page down), Settings' small controls centred, the status bar under the icons.
+
 - **2026-12-09 (owner's list 3), `feat/sync-songtext-gifs`, app + firmware, no BLE wire change:**
   - Settings: the song's title, a thin song bar and small previous / play / next sit in the header between the
     logo and the squares (`HeaderMiniPlayer`); the card is the box only again. Opening / closing, the status bar,
