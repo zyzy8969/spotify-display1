@@ -2,6 +2,7 @@ import SwiftUI
 import PhotosUI
 import UIKit
 import ImageIO
+import UniformTypeIdentifiers
 
 /// The GIFs tab of the Library page, laid out like the Photos tab (owner, 2026-12-05): "Make one from a video"
 /// with the app's own trimmer (`GifTrimmerView`, up to 15 s) and "Search GIPHY" at the top, then the saved
@@ -113,16 +114,17 @@ struct GifPageContent: View {
 
     private var videoRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PhotosPicker(selection: $pickedVideo, matching: .videos, preferredItemEncoding: .current) {
-                addRow("+  Make one from a video",
+            // Videos and GIFs saved in Photos (owner, 2026-12-08: camera-roll GIFs never reached the box as GIFs).
+            PhotosPicker(selection: $pickedVideo, matching: .any(of: [.videos, .images]), preferredItemEncoding: .current) {
+                addRow("+  From a video or GIF",
                        detail: "Up to \(Int(AnimationPrep.videoMaxSeconds)) s",
                        busy: loadingVideo)
             }
             .buttonStyle(.plain)
             .disabled(loadingVideo || videoProgress != nil)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Make a GIF from a video, up to \(Int(AnimationPrep.videoMaxSeconds)) seconds")
-            .accessibilityHint("Pick a video, choose the part you want, and show it on the display")
+            .accessibilityLabel("Make a GIF from a video or a GIF in your photos, up to \(Int(AnimationPrep.videoMaxSeconds)) seconds")
+            .accessibilityHint("Pick a video and choose the part you want, or pick a GIF, and show it on the display")
             if let videoError, trimming == nil {
                 Text(videoError)
                     .themeText(.footnote)
@@ -379,6 +381,26 @@ struct GifPageContent: View {
         videoTask = Task {
             // A cancelled pick must not stop the spinner of the pick that replaced it.
             defer { if !Task.isCancelled { loadingVideo = false } }
+            // A GIF from the camera roll: shown as it is (no trimmer), and kept on the box like a video GIF.
+            if item.supportedContentTypes.contains(where: { $0.identifier == "com.compuserve.gif" })
+                || !item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                guard let data = try? await item.loadTransferable(type: Data.self), !Task.isCancelled else {
+                    if !Task.isCancelled { videoError = "Could not read that GIF." }
+                    return
+                }
+                guard AnimationPrep.isAnimatedGIF(data) else {
+                    videoError = "That is a still picture. Pick a video or a moving GIF (photos go on the Photos tab)."
+                    return
+                }
+                let made = await Task.detached(priority: .userInitiated) { AnimationPrep.fromOwnGIF(data) }.value
+                guard !Task.isCancelled else { return }
+                guard let made else {
+                    videoError = "Could not read that GIF."
+                    return
+                }
+                send(.video(made))
+                return
+            }
             var movie: PickedMovie?
             var reason: String?
             do {

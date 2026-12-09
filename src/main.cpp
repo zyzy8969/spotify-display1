@@ -4125,7 +4125,9 @@ static void st2TimedTick() {
   }
   if (!tmValid || !st2CoverOn(tmHdr.tag)) return;
   bool due = false;
-  if (tmStartDue && (int32_t)(millis() - tmStartAt) >= 0) { tmStartDue = false; due = true; }
+  // Start-of-song words wait until the green "done" light has finished (owner, 2026-12-08: "the song title
+  // stuff should show once the green light finishes"); the app asks for 1300 ms, the green's length.
+  if (tmStartDue && (int32_t)(millis() - tmStartAt) >= 0 && ledMode != LED_DONE) { tmStartDue = false; due = true; }
   if (tmEndDue && (int32_t)(millis() - tmEndAt) >= 0) { tmEndDue = false; due = true; }
   if (!due) return;
   st2Show(tmHdr, tmMask);

@@ -275,6 +275,22 @@ enum AnimationPrep {
         return build(frames)
     }
 
+    /// The data is a GIF with more than one frame (a camera-roll GIF, not a still photo).
+    static func isAnimatedGIF(_ data: Data) -> Bool {
+        guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let type = CGImageSourceGetType(src) as String? else { return false }
+        return type == "com.compuserve.gif" && CGImageSourceGetCount(src) > 1
+    }
+
+    /// A GIF from the owner's own camera roll (owner, 2026-12-08: "saved gifs from camera roll dont appear on saved
+    /// on your box"): like a GIF made from their video it may be kept on the box's card and listed in Saved on
+    /// your box. GIPHY GIFs never come this way (they are downloaded, never picked from Photos).
+    static func fromOwnGIF(_ data: Data) -> KeychainAnimation? {
+        var animation = fromGIF(data)
+        animation?.keepOnKeychain = true
+        return animation
+    }
+
     /// Decoded frames, sampled down to `maxFrames`. A dropped frame's time goes to the frame kept before
     /// it, so the GIF keeps its length.
     static func gifFrames(_ data: Data, maxFrames: Int = KeychainAnimation.maxFrames) -> [SourceFrame]? {

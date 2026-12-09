@@ -383,8 +383,9 @@ struct SettingsView: View {
         TransitionSpeeds.mode(speedsRaw: speedsRaw, random: randomSpeed)?.title ?? "Custom"
     }
 
-    /// "Start · 5 s", "Both · 8 s" or "Off".
+    /// "Start · 5 s", "Both · 8 s", "Always" (Aa) or "Off".
     private var songDetailsValue: String {
+        if bleManager.songTextOn { return "Always" }
         guard bleManager.songTextFlashOn else { return "Off" }
         return "\(bleManager.songTextWhen.title) \u{00B7} \(bleManager.songTextFlashSeconds) s"
     }

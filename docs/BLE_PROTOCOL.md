@@ -39,6 +39,9 @@ Changes in 1.38 (2026-12-08; owner-approved). Additive, no reply, one new `CAPS:
   | 26-27 | `holdMs` u16 LE: how long they stay, counted from the end of the fade-in |
   | 28-31 | `endInMs` u32 LE: END shows them this long after the message arrived |
 
+- 2026-12-09 (behaviour, no wire change): a START also waits until the board's green "done" light has finished
+  (`LED_DONE`, 1300 ms); the app now asks for `delayMs` 1300. The app may send a timed message right after the cache
+  check instead of before it (a START that arrives after its cover was drawn counts `delayMs` from its arrival).
 - The board keeps the words until another cover is drawn, a total-0 message, or a 1.37 message (words that stay).
   It may arrive before its cover (the usual case) or after. The same tag and mask again (pause, seek, new setting)
   keeps the start already scheduled or done and replaces the end time.

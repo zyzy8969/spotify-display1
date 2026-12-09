@@ -294,7 +294,10 @@ struct NowPlayingScreen: View {
                                                                    animation: shownIsPhoto ? bleManager.playingAnimation : nil,
                                                                    animationLoop: bleManager.animLoopCount,
                                                                    animationLoopSeconds: bleManager.animLoopSeconds))
-                            .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 24)))
+                            // In: rises and fades. Out: only fades, so nothing slides under the cover flying home
+                            // (owner, 2026-12-08: Settings to main "a little glitchy").
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: reduceMotion ? 0 : 24)),
+                                                    removal: .opacity))
                     }
                 }
             }
@@ -529,11 +532,18 @@ struct NowPlayingScreen: View {
                 // Closing: Settings goes as the cover leaves its card.
                 if !open { settingsOpen = false }
             }
-            // Settings closes back to the main screen, not Live (owner, 2026-12-06). Switched while the player
-            // is hidden; Live from the header (which closes Settings) turns it back on.
-            if open && nerdMode { nerdMode = false }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            // Settings closes back to the main screen, not Live (owner, 2026-12-06). Switched once the cover has
+            // landed on the card, with no animation, while the player is hidden: switching it during the flight
+            // re-laid the whole player (and tore down Live's log) under the moving cover, which stuttered
+            // (owner, 2026-12-08: "live mode to settings is glitchy"). Live from the header turns it back on.
+            // The copy is dropped only once the spring has settled (~0.8 s), so the real cover takes over in place.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) {
                 if coverAtCard == open { coverFlying = false }
+                if open && settingsOpen && nerdMode {
+                    var cut = Transaction()
+                    cut.disablesAnimations = true
+                    withTransaction(cut) { nerdMode = false }
+                }
             }
         }
     }
@@ -544,6 +554,13 @@ struct NowPlayingScreen: View {
     /// from the other mode can linger and take space. Springs are interruptible, so toggling again
     /// mid-way just retargets. Reduce Motion: a quick dip to the background and a cut.
     private func applyMode(_ on: Bool) {
+        // Hidden under Settings: nothing to watch, so no animation to stutter.
+        if settingsOpen {
+            var cut = Transaction()
+            cut.disablesAnimations = true
+            withTransaction(cut) { layoutNerd = on }
+            return
+        }
         guard reduceMotion else {
             withAnimation(ModeMotion.spring) { layoutNerd = on }
             return
@@ -663,6 +680,15 @@ struct NowPlayingScreen: View {
         Task {
             guard let data = try? await item.loadTransferable(type: Data.self) else {
                 photoError = "Could not read that photo."
+                return
+            }
+            // A moving GIF picked on the Photos tab plays as a GIF (and is kept on the box), not as a still.
+            if AnimationPrep.isAnimatedGIF(data) {
+                if let made = await Task.detached(priority: .userInitiated, operation: { AnimationPrep.fromOwnGIF(data) }).value {
+                    sendGIF(.video(made))
+                } else {
+                    showGIFError("Could not read that GIF.")
+                }
                 return
             }
             let jpeg = await Task.detached(priority: .userInitiated) {

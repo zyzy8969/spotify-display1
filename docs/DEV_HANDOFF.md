@@ -4,6 +4,24 @@ Last updated: 2026-12-06
 
 ## What was committed
 
+- **2026-12-09 (owner's list), `feat/sync-songtext-gifs`, app + firmware, no BLE wire change:**
+  - Timed title / artist wait for the green light: the app asks for 1300 ms (was 1000) and the board also holds a
+    START while `ledMode == LED_DONE` (`st2TimedTick`).
+  - Faster song changes: timed words are now sent right after the cache check, not before it (they were up to 15
+    replied writes ahead of every check). Words that stay (Aa, or Song details open) still go first, with HOLD.
+  - Aa in step: every write with response goes through `writeAcked`; the app's copy of the words changes only once
+    the box has answered the last packet of the words message (at most 1.5 s), not on the tap.
+  - Song details shows live on the box: while the page is open the words stay up with the settings being edited
+    (`setSongTextPreview`); edits are sent one at a time, once the box answered the last (`refreshSongTextSoon`).
+    Leaving the page takes them away; the start-of-song flash is not repeated for that song (the end one still is).
+  - Song details redesigned: one "When it shows" choice (Off / Start / End / Both / Always; Always = Aa), picture
+    tiles for Where and Colours, icon Align picker, Dim, Fade. The Settings row says "Always" when Aa is on.
+  - Transitions: Live -> Settings no longer switches Live off while the cover flies (done 0.85 s later, unanimated,
+    while the player is hidden); the flying copy stays until the spring settles; Settings leaves by fading only.
+  - GIFs from the camera roll: the GIFs tab picker takes videos and GIFs; a moving GIF picked there or on the Photos
+    tab plays as a GIF, is kept on the box's card and is listed in Saved on your box (`AnimationPrep.fromOwnGIF`).
+  - Device checks: see VALIDATION_CHECKLIST "Song details live, Aa sync, camera-roll GIFs (2026-12-09)".
+
 - **2026-12-06 (owner's list 2), `feat/redesign`, app only:** the big square's glyph is a real morph
   (`MorphGlyph` in CrayonShapes: photo hills -> play halves / pause bars). Problems sit on the song bar's line
   (`songLineNote`: "Not connected to your box" steady; Spotify errors held 4 s) and nothing under the controls

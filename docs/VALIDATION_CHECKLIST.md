@@ -384,3 +384,17 @@ Flash by cable once first (`pio run -t upload`): the flash layout changed.
 - Type a 4-letter word (e.g. "Test"): it stays on one line at the biggest size, never 3 + 1. Two words stack as large as fits.
 - Drag the words past the edge of the preview: they can leave the square (a corner stays reachable). Twist with two fingers: they turn, snapping upright near 0. "Reset" appears and puts them back centred and upright. Show on box sends the turned picture; Recent rows replay it.
 - Library: switch Photos / GIFs / QR / Text; the title and tab bar stay still and only the content crossfades (no second slide-in).
+
+## Song details live, Aa sync, camera-roll GIFs (2026-12-09)
+- Timed words (Start): the title fades in only after the green light has finished, on cache hits and fresh sends.
+- Skip quickly through 10 songs with timed words on: covers arrive at least as fast as before, words still show.
+- Aa on / off: the app's cover and the box fade in and out together (app no longer ahead).
+- Open Settings > Song details: the words appear on the box and stay. Change place, colours (drag the colour wheel),
+  align, dim, fade: the box follows each change without a backlog. Go back: the words go away and do not flash again
+  for this song (End still shows if picked).
+- Song details "When it shows": Always turns Aa on (Now shows it on); Off / Start / End / Both turn it off.
+- Live mode -> Settings: the cover flies smoothly into the card; closing Settings goes back to the main layout. Settings
+  -> main: no jump when the cover lands.
+- GIFs tab: "From a video or GIF" -> pick a GIF saved in Photos: it plays on the box and appears under Saved on your
+  box > GIFs. Same for a GIF picked on the Photos tab. A still photo picked on the GIFs tab says so.
+

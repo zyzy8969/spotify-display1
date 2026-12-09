@@ -389,48 +389,71 @@ struct StatusLightPage: View {
 
 // MARK: - Song details (BLE 1.37)
 
-/// Settings > Song details: a live preview on top, then whether the title and artist show by themselves on each
-/// song (at the start, the end or both) and for how long, then their look: colours (automatic day / night, from the
-/// album cover, or your own), place (band along the bottom or top, or the whole screen with the art dimmed), align,
-/// dim and fade speed. Aa on Now keeps them up all the time. Timed words need `CAPS:songtext3` (BLE 1.38); Custom,
-/// Album cover and Whole screen need `CAPS:songtext2`. Screen colours go as plain sRGB 8-bit (no gamma).
+/// When the title and artist show, as one choice (owner, 2026-12-08: "song details ... more friendlier to use").
+/// `always` is the Aa button on Now; the others are the timed words (Settings' old toggle + When).
+enum SongDetailsShow: Hashable, CaseIterable {
+    case off, start, end, both, always
+
+    var title: String {
+        switch self {
+        case .off: return "Off"
+        case .start: return "Start"
+        case .end: return "End"
+        case .both: return "Both"
+        case .always: return "Always"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .off: return "Only when you press Aa on Now."
+        case .start: return "Fades in once the green light is done, then fades out."
+        case .end: return "Fades in just before the song ends."
+        case .both: return "At the start and again just before the end."
+        case .always: return "Stays up on every song. Same as Aa on Now."
+        }
+    }
+}
+
+/// Settings > Song details: a live preview on top (and the box shows the same words the whole time the page is
+/// open: `BLEManager.setSongTextPreview`), then when they show, then how they look as picture tiles: where they
+/// sit, their colours, alignment, dim and fade. Timed words need `CAPS:songtext3` (BLE 1.38); Custom, Album cover
+/// and Whole screen need `CAPS:songtext2`. Screen colours go as plain sRGB 8-bit (no gamma).
 struct SongDetailsPage: View {
     @Environment(\.uiScale) private var ui
     @ObservedObject var bleManager: BLEManager
     @Environment(\.theme) private var theme
-
-    /// The look options stay folded away (owner, 2026-12-08: "i do want to simplify").
-    @State private var showLook = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
 
     private var newOK: Bool { bleManager.songText2Usable }
 
-    /// "Automatic · Bottom", "Custom · Whole screen".
-    private var lookValue: String {
-        let place = bleManager.songTextEffectivePlace
-        let placeName = place == .screen ? "Whole screen" : (place == .top ? "Top" : "Bottom")
-        let colours: String
-        switch bleManager.songTextEffectiveColourMode {
-        case .auto: colours = "Automatic"
-        case .cover: colours = "Album cover"
-        case .custom: colours = "Custom"
+    private var show: SongDetailsShow {
+        if bleManager.songTextOn { return .always }
+        guard bleManager.songTextFlashOn else { return .off }
+        switch bleManager.songTextWhen {
+        case .start: return .start
+        case .end: return .end
+        case .both: return .both
         }
-        return colours + " \u{00B7} " + placeName
     }
 
-    private var placeOptions: [(SongTextPlace, String)] {
-        var options: [(SongTextPlace, String)] = [(SongTextPlace.bottom, "Bottom band"), (SongTextPlace.top, "Top band")]
-        if newOK { options.append((SongTextPlace.screen, "Whole screen")) }
-        return options
+    private func setShow(_ s: SongDetailsShow) {
+        switch s {
+        case .always:
+            bleManager.songTextOn = true
+        case .off:
+            bleManager.songTextOn = false
+            bleManager.songTextFlashOn = false
+        case .start, .end, .both:
+            bleManager.songTextOn = false
+            bleManager.songTextFlashOn = true
+            bleManager.songTextWhen = s == .start ? .start : (s == .end ? .end : .both)
+        }
     }
 
-    private var colourOptions: [(SongTextColourMode, String)] {
-        [(SongTextColourMode.auto, "Automatic"), (SongTextColourMode.cover, "Album cover"), (SongTextColourMode.custom, "Custom")]
-    }
-
-    private var alignOptions: [(SongTextAlign, String)] {
-        [(SongTextAlign.left, "Left"), (SongTextAlign.middle, "Middle"),
-         (SongTextAlign.right, "Right"), (SongTextAlign.justified, "Justified")]
+    private var showOptions: [SongDetailsShow] {
+        bleManager.songTextTimedUsable ? SongDetailsShow.allCases : [.off, .always]
     }
 
     private var fadeOptions: [(Int, String)] {
@@ -439,141 +462,30 @@ struct SongDetailsPage: View {
 
     var body: some View {
         BoxPinnedSubpage(title: "Song details", pinned: {
-            // What the box and the cover will show, drawn with the settings below, whatever Aa says.
-            SongDetailsPreview(bleManager: bleManager)
-                .padding(.top, 2)
+            VStack(spacing: 8) {
+                SongDetailsPreview(bleManager: bleManager)
+                Text(bleManager.isConnected ? "LIVE ON YOUR BOX" : "PREVIEW")
+                    .themeText(.eyebrow)
+                    .foregroundStyle(bleManager.isConnected ? theme.spotify : theme.inkFaint)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.top, 2)
+            .padding(.bottom, 6)
         }) {
-            BoxSection(label: "Show on each song") {
-                StatsPanel {
-                    Toggle(isOn: Binding(get: { bleManager.songTextFlashOn }, set: { bleManager.songTextFlashOn = $0 })) {
-                        Text("Title and artist")
-                            .themeText(.row)
-                            .foregroundStyle(theme.ink)
-                    }
-                    .toggleStyle(ThemedToggleStyle())
-                    .padding(.leading, 16)
-                    .padding(.trailing, 10)
-                    .frame(minHeight: 54 * ui)
-                    if bleManager.songTextFlashOn {
-                        StatsPanelRule()
-                        HStack(spacing: 12) {
-                            Text("When")
-                                .themeText(.row)
-                                .foregroundStyle(theme.ink)
-                            Spacer(minLength: 8)
-                            BoxSegmented(selection: Binding(get: { bleManager.songTextWhen },
-                                                            set: { bleManager.songTextWhen = $0 }),
-                                         options: SongTextWhen.allCases.map { ($0, $0.title) })
-                                .frame(maxWidth: 210 * ui)
-                        }
-                        .padding(.leading, 16)
-                        .padding(.trailing, 10)
-                        .frame(minHeight: 54 * ui)
-                        StatsPanelRule()
-                        HStack(spacing: 12) {
-                            Text("For")
-                                .themeText(.row)
-                                .foregroundStyle(theme.ink)
-                            Slider(value: Binding(get: { Double(bleManager.songTextFlashSeconds) },
-                                                  set: { bleManager.songTextFlashSeconds = Int($0.rounded()) }),
-                                   in: 2...30, step: 1) {
-                                Text("Seconds the title stays")
-                            }
-                            .tint(theme.sliderTint)
-                            .accessibilityValue("\(bleManager.songTextFlashSeconds) seconds")
-                            Text("\(bleManager.songTextFlashSeconds) s")
-                                .themeText(.rowValue)
-                                .monospacedDigit()
-                                .foregroundStyle(theme.inkSoft)
-                                .frame(minWidth: 44 * ui, alignment: .trailing)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 50 * ui)
-                    }
-                }
-                .disabled(!bleManager.songTextTimedUsable)
-                .opacity(bleManager.songTextTimedUsable ? 1 : 0.45)
-                if bleManager.songTextFlashOn {
-                    songTimeline
-                }
-                if !showFootnote.isEmpty { BoxFootnote(text: showFootnote) }
-            }
-            BoxSection(label: "Personalize") {
-                StatsPanel {
-                    BoxButtonRow(row: BoxRow(title: showLook ? "Done" : "Colours, placement, fade",
-                                             value: showLook ? nil : lookValue)) {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showLook.toggle() }
-                    }
-                }
-            }
-            if showLook {
-            BoxSection(label: "Colours") {
-                BoxSegmented(selection: Binding(get: { bleManager.songTextEffectiveColourMode },
-                                                set: { bleManager.songTextColourMode = $0 }),
-                             options: colourOptions)
-                    .disabled(!newOK)
-                    .opacity(newOK ? 1 : 0.45)
-                if bleManager.songTextEffectiveColourMode == .custom {
-                    BoxSection(label: "Background") {
-                        LightColourPanel(selected: bleManager.songTextBgHex, title: "Background colour",
-                                         extras: Self.songPaletteExtras) { bleManager.songTextBgHex = $0 }
-                    }
-                    BoxSection(label: "Text") {
-                        LightColourPanel(selected: bleManager.songTextFgHex, title: "Text colour",
-                                         extras: Self.songPaletteExtras) { bleManager.songTextFgHex = $0 }
-                    }
-                    .transition(.opacity)
-                }
-                if !newOK {
-                    StatsPanel {
-                        BoxRow(title: "Album cover, Custom", value: "Needs newer box firmware", trailing: .none)
-                    }
-                    .opacity(0.45)
-                    .accessibilityElement(children: .combine)
-                }
-                if !newOK { BoxFootnote(text: "Album cover and Custom colours need newer box firmware.") }
-            }
-            BoxSection(label: "Placement") {
-                BoxSegmented(selection: Binding(get: { bleManager.songTextEffectivePlace },
-                                                set: { bleManager.songTextPlace = $0 }),
-                             options: placeOptions)
-                if !newOK {
-                    StatsPanel {
-                        BoxRow(title: "Whole screen", value: "Needs newer box firmware", trailing: .none)
-                    }
-                    .opacity(0.45)
-                    .accessibilityElement(children: .combine)
-                }
-            }
+            whenSection
+            placeSection
+            colourSection
             BoxSection(label: "Align") {
-                BoxSegmented(selection: Binding(get: { bleManager.songTextEffectiveAlign },
-                                                set: { bleManager.songTextAlign = $0 }),
-                             options: alignOptions)
+                SongAlignPicker(selection: Binding(get: { bleManager.songTextEffectiveAlign },
+                                                   set: { bleManager.songTextAlign = $0 }))
             }
             if bleManager.songTextEffectivePlace == .screen {
-                BoxSection(label: "Dim") {
+                BoxSection(label: "Dim the cover") {
                     StatsPanel {
-                        HStack(spacing: 12) {
-                            Text("Dim")
-                                .themeText(.row)
-                                .foregroundStyle(theme.ink)
-                            Slider(value: Binding(get: { Double(bleManager.songTextDim) },
-                                                  set: { bleManager.songTextDim = Int($0.rounded()) }),
-                                   in: 30...85, step: 5) {
-                                Text("Dim the art under the words")
-                            }
-                            .tint(theme.sliderTint)
-                            .accessibilityValue("\(bleManager.songTextDim) percent")
-                            Text("\(bleManager.songTextDim)%")
-                                .themeText(.rowValue)
-                                .monospacedDigit()
-                                .foregroundStyle(theme.inkSoft)
-                                .frame(minWidth: 44 * ui, alignment: .trailing)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 50 * ui)
+                        sliderRow(value: Binding(get: { Double(bleManager.songTextDim) },
+                                                 set: { bleManager.songTextDim = Int($0.rounded()) }),
+                                  range: 30...85, step: 5, label: "Dim the art under the words",
+                                  readout: "\(bleManager.songTextDim)%")
                     }
                 }
                 .transition(.opacity)
@@ -583,18 +495,170 @@ struct SongDetailsPage: View {
                                                 set: { bleManager.songTextFadeMs = $0 }),
                              options: fadeOptions)
             }
+            if !newOK {
+                BoxFootnote(text: "Whole screen, Album cover and Custom colours need newer box firmware.")
+                    .padding(.top, 12)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: bleManager.songTextColourMode)
-        .animation(.easeOut(duration: 0.2), value: bleManager.songTextPlace)
-        .animation(.easeOut(duration: 0.2), value: bleManager.songTextFlashOn)
-        .animation(.easeOut(duration: 0.2), value: bleManager.songTextWhen)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: bleManager.songTextColourMode)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: bleManager.songTextPlace)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: show)
+        // The box shows the words with these settings while the page is open (owner, 2026-12-08).
+        .onAppear { bleManager.setSongTextPreview(true) }
+        .onDisappear { bleManager.setSongTextPreview(false) }
     }
 
-    private var showFootnote: String {
-        if !bleManager.songTextTimedUsable { return "Needs newer box firmware." }
-        if !bleManager.songTextFlashOn { return "Press Aa on Now to keep the words up." }
-        return ""
+    // MARK: When
+
+    private var whenSection: some View {
+        BoxSection(label: "When it shows", top: 14) {
+            StatsPanel {
+                BoxSegmented(selection: Binding(get: { show }, set: { setShow($0) }),
+                             options: showOptions.map { ($0, $0.title) })
+                    .padding(6)
+                Text(show.detail)
+                    .themeText(.footnote)
+                    .foregroundStyle(theme.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                    .padding(.top, 2)
+                if show == .start || show == .end || show == .both {
+                    StatsPanelRule()
+                    songTimeline
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                    StatsPanelRule()
+                    sliderRow(value: Binding(get: { Double(bleManager.songTextFlashSeconds) },
+                                             set: { bleManager.songTextFlashSeconds = Int($0.rounded()) }),
+                              range: 2...30, step: 1, label: "Seconds the title stays",
+                              readout: "\(bleManager.songTextFlashSeconds) s", title: "Stays for")
+                }
+            }
+            if !bleManager.songTextTimedUsable {
+                BoxFootnote(text: "Start and End need newer box firmware.")
+            }
+        }
+    }
+
+    // MARK: Place
+
+    private var placeSection: some View {
+        BoxSection(label: "Where") {
+            HStack(spacing: 8) {
+                SongLookTile(title: "Bottom", selected: bleManager.songTextEffectivePlace == .bottom) {
+                    placeThumb(.bottom)
+                } action: { bleManager.songTextPlace = .bottom }
+                SongLookTile(title: "Top", selected: bleManager.songTextEffectivePlace == .top) {
+                    placeThumb(.top)
+                } action: { bleManager.songTextPlace = .top }
+                SongLookTile(title: "Whole screen", selected: bleManager.songTextEffectivePlace == .screen,
+                             enabled: newOK) {
+                    placeThumb(.screen)
+                } action: { bleManager.songTextPlace = .screen }
+            }
+        }
+    }
+
+    /// A little cover with the words' place drawn on it.
+    private func placeThumb(_ place: SongTextPlace) -> some View {
+        let style = bleManager.songTextStyle(dark: boxDark)
+        return GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: place == .top ? .top : .bottom) {
+                LinearGradient(colors: [Color(hex: 0x6A4BE0), Color(hex: 0x1B1038)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                if place == .screen {
+                    Color(hex: style.bg).opacity(Double(style.dim) / 100)
+                    VStack(alignment: .leading, spacing: w * 0.05) {
+                        Capsule().frame(width: w * 0.6, height: w * 0.09)
+                        Capsule().frame(width: w * 0.36, height: w * 0.06)
+                    }
+                    .foregroundStyle(Color(hex: style.fg))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .padding(.leading, w * 0.12)
+                } else {
+                    ZStack(alignment: .trailing) {
+                        Color(hex: style.bg)
+                        VStack(alignment: .trailing, spacing: w * 0.04) {
+                            Capsule().frame(width: w * 0.5, height: w * 0.08)
+                            Capsule().frame(width: w * 0.3, height: w * 0.05)
+                        }
+                        .foregroundStyle(Color(hex: style.fg))
+                        .padding(.trailing, w * 0.1)
+                    }
+                    .frame(height: w * 0.32)
+                }
+            }
+        }
+    }
+
+    // MARK: Colours
+
+    private var colourSection: some View {
+        BoxSection(label: "Colours") {
+            HStack(spacing: 8) {
+                SongLookTile(title: "Automatic", selected: bleManager.songTextEffectiveColourMode == .auto) {
+                    swatch(bg: boxDark ? 0x000000 : 0xFFFFFF, fg: boxDark ? 0xFFFFFF : 0x000000)
+                } action: { bleManager.songTextColourMode = .auto }
+                SongLookTile(title: "From cover", selected: bleManager.songTextEffectiveColourMode == .cover,
+                             enabled: newOK) {
+                    let c = bleManager.currentCoverColours ?? SongTextCoverColours(bg: 0x2B1D52, fg: 0xFFFFFF)
+                    swatch(bg: c.bg, fg: c.fg)
+                } action: { bleManager.songTextColourMode = .cover }
+                SongLookTile(title: "Your own", selected: bleManager.songTextEffectiveColourMode == .custom,
+                             enabled: newOK) {
+                    swatch(bg: bleManager.songTextBgHex, fg: bleManager.songTextFgHex)
+                } action: { bleManager.songTextColourMode = .custom }
+            }
+            if bleManager.songTextEffectiveColourMode == .custom {
+                VStack(alignment: .leading, spacing: 8) {
+                    StatsEyebrow(text: "BACKGROUND")
+                        .padding(.top, 8)
+                    LightColourPanel(selected: bleManager.songTextBgHex, title: "Background colour",
+                                     extras: Self.songPaletteExtras) { bleManager.songTextBgHex = $0 }
+                    StatsEyebrow(text: "TEXT")
+                        .padding(.top, 8)
+                    LightColourPanel(selected: bleManager.songTextFgHex, title: "Text colour",
+                                     extras: Self.songPaletteExtras) { bleManager.songTextFgHex = $0 }
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private func swatch(bg: UInt32, fg: UInt32) -> some View {
+        ZStack {
+            Color(hex: bg)
+            Text("Aa")
+                .font(.system(size: 22 * ui, weight: .bold))
+                .foregroundStyle(Color(hex: fg))
+        }
+    }
+
+    // MARK: Pieces
+
+    private func sliderRow(value: Binding<Double>, range: ClosedRange<Double>, step: Double, label: String,
+                           readout: String, title: String? = nil) -> some View {
+        HStack(spacing: 12) {
+            if let title {
+                Text(title)
+                    .themeText(.row)
+                    .foregroundStyle(theme.ink)
+                    .fixedSize()
+            }
+            Slider(value: value, in: range, step: step) { Text(label) }
+                .tint(theme.sliderTint)
+                .accessibilityValue(readout)
+            Text(readout)
+                .themeText(.rowValue)
+                .monospacedDigit()
+                .foregroundStyle(theme.inkSoft)
+                .frame(minWidth: 44 * ui, alignment: .trailing)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 50 * ui)
     }
 
     /// Where in the song the words are up.
@@ -604,15 +668,15 @@ struct SongDetailsPage: View {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(theme.ink)
                     .frame(width: 48)
-                    .opacity(bleManager.songTextWhen == .end ? 0 : 1)
+                    .opacity(show == .end ? 0 : 1)
                 Spacer()
                 RoundedRectangle(cornerRadius: 2)
                     .fill(theme.ink)
                     .frame(width: 48)
-                    .opacity(bleManager.songTextWhen == .start ? 0 : 1)
+                    .opacity(show == .start ? 0 : 1)
             }
             .frame(height: 6)
-            .background(RoundedRectangle(cornerRadius: 2).fill(theme.artSurface))
+            .background(RoundedRectangle(cornerRadius: 2).fill(theme.background))
             HStack {
                 StatsEyebrow(text: "SONG STARTS")
                 Spacer()
@@ -624,6 +688,95 @@ struct SongDetailsPage: View {
 
     /// Black and grey ahead of the shared palette (a band is usually black or white).
     private static let songPaletteExtras: [UInt32] = [0x000000, 0x808080]
+}
+
+/// A choice shown as a picture: a small square drawing over its name, outlined when picked.
+private struct SongLookTile<Thumb: View>: View {
+    @Environment(\.uiScale) private var ui
+    @Environment(\.theme) private var theme
+    let title: String
+    let selected: Bool
+    var enabled = true
+    @ViewBuilder let thumb: () -> Thumb
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            guard enabled else { return }
+            action()
+        } label: {
+            VStack(spacing: 8) {
+                thumb()
+                    .aspectRatio(1, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 2))
+                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(theme.rule, lineWidth: 1))
+                Text(title)
+                    .themeText(.footnote)
+                    .foregroundStyle(selected ? theme.ink : theme.inkSoft)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+            .overlay(RoundedRectangle(cornerRadius: theme.buttonCornerRadius)
+                .stroke(selected ? theme.ink : Color.clear, lineWidth: 2))
+            .opacity(enabled ? 1 : 0.4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ThemedPressStyle())
+        .disabled(!enabled)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityHint(enabled ? "" : "Needs newer box firmware")
+    }
+}
+
+/// Left / middle / right / justified as the usual text-alignment icons.
+private struct SongAlignPicker: View {
+    @Environment(\.uiScale) private var ui
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var selection: SongTextAlign
+    @Namespace private var slot
+
+    private let options: [(SongTextAlign, String, String)] = [
+        (.left, "text.alignleft", "Left"), (.middle, "text.aligncenter", "Middle"),
+        (.right, "text.alignright", "Right"), (.justified, "text.justify", "Poster"),
+    ]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options.indices, id: \.self) { i in
+                let (value, icon, name) = options[i]
+                let on = value == selection
+                Button {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.86)) { selection = value }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: icon).font(.system(size: 16 * ui, weight: .medium))
+                        Text(name).themeText(.footnote)
+                    }
+                    .foregroundStyle(on ? theme.ink : theme.inkFaint)
+                    .frame(maxWidth: .infinity, minHeight: 52 * ui)
+                    .background {
+                        if on {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(theme.background)
+                                .matchedGeometryEffect(id: "slot", in: slot)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(name)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+    }
 }
 
 /// The top of Song details: a square with the current song's cover (a "Midnight City / M83" gradient when nothing

@@ -210,7 +210,7 @@ final class BLEManager: NSObject, ObservableObject {
         guard isConnected, boxChar != nil else { return false }
         return await withCheckedContinuation { continuation in
             boxWriteContinuation = continuation
-            p.writeValue(data, for: c, type: .withResponse)
+            writeAcked(data, for: c, on: p)
         }
     }
 
@@ -231,7 +231,7 @@ final class BLEManager: NSObject, ObservableObject {
     func forgetBox() {
         guard isConnected, let p = peripheral, let c = boxChar else { return }
         boxForgotten = true
-        p.writeValue(Data([0x04]), for: c, type: .withResponse)
+        writeAcked(Data([0x04]), for: c, on: p)
     }
 
     func connectAfterForget() {
@@ -374,7 +374,7 @@ final class BLEManager: NSObject, ObservableObject {
             let dark = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
             var packet = Data([0xF1, 0xE1, 0xC4, 0xCA, dark ? 0x00 : 0x01])
             packet.append(Data(count: 15))
-            p.writeValue(packet, for: c, type: .withResponse)
+            writeAcked(packet, for: c, on: p)
             log("tx      board screens: \(dark ? "night" : "day")", kind: .tx)
         }
         // The words follow the board's day / night too (Automatic colours: black band + white words at night,
@@ -422,7 +422,7 @@ final class BLEManager: NSObject, ObservableObject {
     }() {
         didSet {
             UserDefaults.standard.set(songTextFlashSeconds, forKey: "songTextFlashSeconds")
-            refreshSongText()
+            refreshSongTextSoon()
         }
     }
     /// At the start of the song, at the end, or both (key `songTextWhen`).
@@ -438,7 +438,91 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var boardSupportsSongText3 = false
     /// Settings greys the timed words out for a connected older board.
     var songTextTimedUsable: Bool { boardSupportsSongText3 || !isConnected }
-    private static let songTextDelayMs = 1000
+    /// The timed words wait for the box's green "done" light to finish (owner, 2026-12-08: "the song title stuff
+    /// should show once the green light finishes"): firmware `LED_GREEN_PULSE_MS` is 1300 ms from the confirm.
+    /// The board also holds them while the green is still up, so a late green never overlaps them.
+    private static let songTextDelayMs = 1300
+
+    // MARK: The app's copy of the words, in step with the box
+
+    /// Every write with response goes out in order and is answered in order (`writeAcked`), so the answer to the
+    /// last packet of a words message means the box has all of it. The app's copy of the words changes then, not
+    /// when the button is pressed (owner, 2026-12-08: Aa "shows quicker on the app than on the box").
+    private var ackedWritesIssued = 0
+    private var ackedWritesDone = 0
+    private var pendingSongTextMirror: (target: Int, layout: SongTextLayout?)?
+    private var pendingMirrorTimeout: Task<Void, Never>?
+
+    private func writeAcked(_ data: Data, for c: CBCharacteristic, on p: CBPeripheral) {
+        ackedWritesIssued &+= 1
+        p.writeValue(data, for: c, type: .withResponse)
+    }
+
+    private func ackedWriteFinished() {
+        if ackedWritesDone < ackedWritesIssued { ackedWritesDone &+= 1 }
+        if let pending = pendingSongTextMirror, ackedWritesDone >= pending.target { flushSongTextMirror() }
+    }
+
+    /// Shows `layout` on the app's cover once every write sent so far is answered (at most 1.5 s from now).
+    private func setSongTextMirrorAfterWrites(_ layout: SongTextLayout?) {
+        pendingSongTextMirror = (ackedWritesIssued, layout)
+        pendingMirrorTimeout?.cancel()
+        pendingMirrorTimeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if !Task.isCancelled { self?.flushSongTextMirror() }
+        }
+        if ackedWritesDone >= ackedWritesIssued { flushSongTextMirror() }
+    }
+
+    private func flushSongTextMirror() {
+        pendingMirrorTimeout?.cancel()
+        pendingMirrorTimeout = nil
+        guard let pending = pendingSongTextMirror else { return }
+        pendingSongTextMirror = nil
+        songTextLayout = pending.layout
+    }
+
+    // MARK: Live preview on the box while Song details is open
+
+    /// Song details is open: the box shows the words, drawn with the settings being edited, the whole time
+    /// (owner, 2026-12-08: "when ur editing the song details in settings it should show live on board").
+    @Published private(set) var songTextPreviewing = false
+    /// The preview ended during this song: its start-of-song words are not shown again (only the end ones).
+    private var previewEndedFor: String?
+
+    func setSongTextPreview(_ on: Bool) {
+        guard on != songTextPreviewing else { return }
+        songTextPreviewing = on
+        if !on && !songTextOn {
+            previewEndedFor = lastConfirmedTrackId ?? playingTrackId
+            // A 1.37 box keeps words that stay until told otherwise; a timed message does not take them away.
+            if boardSupportsSongText2, isConnected, let p = peripheral, let c = cacheChar, let sent = lastSongTextKey {
+                let dark = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
+                writeSongText2Off(key: sent, style: songTextStyle(dark: dark), peripheral: p, characteristic: c)
+                lastSongTextKey = nil
+                lastSongTextSig = nil
+            }
+        }
+        songTextAheadUntil = .distantPast
+        refreshSongText()
+    }
+
+    /// Settings changes come in bursts (a colour wheel, a slider): one send at a time, the newest settings, and
+    /// only once the box has answered the last one, so the writes never pile up.
+    private var refreshSoonTask: Task<Void, Never>?
+    private func refreshSongTextSoon() {
+        guard refreshSoonTask == nil else { return }
+        refreshSoonTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            var waited = 0
+            while let me = self, me.ackedWritesDone < me.ackedWritesIssued, waited < 40 {
+                try? await Task.sleep(nanoseconds: 25_000_000)
+                waited += 1
+            }
+            self?.refreshSoonTask = nil
+            self?.refreshSongText()
+        }
+    }
 
     private var skipTimedFor: String?                       // Aa was switched off during this song
     private var songTextAheadUntil = Date.distantPast       // words for the next cover are on their way: leave them be
@@ -462,7 +546,7 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     private func songTextTiming(trackId: String) -> SongTextTiming {
-        SongTextTiming(start: songTextWhen != .end, delayMs: Self.songTextDelayMs, holdMs: songTextFlashSeconds * 1000,
+        SongTextTiming(start: songTextWhen != .end && previewEndedFor != trackId, delayMs: Self.songTextDelayMs, holdMs: songTextFlashSeconds * 1000,
                        endInMs: songTextEndStart(trackId: trackId).map { Int(max(0, $0.timeIntervalSinceNow) * 1000) })
     }
 
@@ -470,7 +554,7 @@ final class BLEManager: NSObject, ObservableObject {
     private func songTextTimingSignature(trackId: String) -> String {
         let clock = songTextWhen == .start ? nil : songClockNote.flatMap { $0.trackId == trackId ? $0.clock : nil }
         let at = clock.map { "\($0.sampledAt.timeIntervalSince1970)/\($0.positionMs)/\($0.playing)" } ?? "-"
-        return "\(songTextWhen.rawValue)|\(songTextFlashSeconds)|\(songTextFadeMs)|\(at)"
+        return "\(songTextWhen.rawValue)|\(songTextFlashSeconds)|\(songTextFadeMs)|\(at)|\(previewEndedFor == trackId)"
     }
 
     private func stopSongTextMirror() {
@@ -486,7 +570,7 @@ final class BLEManager: NSObject, ObservableObject {
         mirrorKey = key
         let length = Double(songTextFadeMs) / 1000 + Double(songTextFlashSeconds)
         var windows: [(Date, Date)] = []
-        if songTextWhen != .end, let shownAt {
+        if songTextWhen != .end, previewEndedFor != trackId, let shownAt {
             let from = shownAt.addingTimeInterval(Double(Self.songTextDelayMs) / 1000)
             windows.append((from, from.addingTimeInterval(length)))
         }
@@ -540,13 +624,13 @@ final class BLEManager: NSObject, ObservableObject {
     /// song's album cover, with white or black words that read on it) or 'custom' (key `songTextColors`).
     @Published var songTextColourMode: SongTextColourMode = SongTextColourMode(
         rawValue: UserDefaults.standard.string(forKey: "songTextColors") ?? "") ?? .auto {
-        didSet { UserDefaults.standard.set(songTextColourMode.rawValue, forKey: "songTextColors"); refreshSongText() }
+        didSet { UserDefaults.standard.set(songTextColourMode.rawValue, forKey: "songTextColors"); refreshSongTextSoon() }
     }
     /// Alignment (key `songTextAlign`): `.auto` until the owner picks one = right for a band, left for the whole
     /// screen. Mask layout is app-side only; nothing about it goes over the air.
     @Published var songTextAlign: SongTextAlign = SongTextAlign(
         rawValue: UserDefaults.standard.string(forKey: "songTextAlign") ?? "") ?? .auto {
-        didSet { UserDefaults.standard.set(songTextAlign.rawValue, forKey: "songTextAlign"); refreshSongText() }
+        didSet { UserDefaults.standard.set(songTextAlign.rawValue, forKey: "songTextAlign"); refreshSongTextSoon() }
     }
     /// How long the words fade in and out, in milliseconds (key `songTextFadeMs`; Slow 1500 / Normal 1000 /
     /// Fast 500, default Normal). Goes out as `fadeMs` in the next words message; the app's copy uses it too.
@@ -554,27 +638,27 @@ final class BLEManager: NSObject, ObservableObject {
         let v = UserDefaults.standard.object(forKey: "songTextFadeMs") as? Int ?? SongTextFade.normal.rawValue
         return SongTextFade(rawValue: v)?.rawValue ?? SongTextFade.normal.rawValue
     }() {
-        didSet { UserDefaults.standard.set(songTextFadeMs, forKey: "songTextFadeMs") }
+        didSet { UserDefaults.standard.set(songTextFadeMs, forKey: "songTextFadeMs"); refreshSongTextSoon() }
     }
     @Published var songTextBgHex: UInt32 = UInt32(truncatingIfNeeded: UserDefaults.standard.object(forKey: "songTextBgHex") as? Int ?? 0x000000) {
-        didSet { UserDefaults.standard.set(Int(songTextBgHex), forKey: "songTextBgHex"); refreshSongText() }
+        didSet { UserDefaults.standard.set(Int(songTextBgHex), forKey: "songTextBgHex"); refreshSongTextSoon() }
     }
     @Published var songTextFgHex: UInt32 = UInt32(truncatingIfNeeded: UserDefaults.standard.object(forKey: "songTextFgHex") as? Int ?? 0xFFFFFF) {
-        didSet { UserDefaults.standard.set(Int(songTextFgHex), forKey: "songTextFgHex"); refreshSongText() }
+        didSet { UserDefaults.standard.set(Int(songTextFgHex), forKey: "songTextFgHex"); refreshSongTextSoon() }
     }
     /// 'bottom', 'top' or 'screen' (key `songTextPlace2`; `songTextPlace` was the 1.36 bottom / top choice).
     @Published var songTextPlace: SongTextPlace = {
         let d = UserDefaults.standard
         return SongTextPlace(rawValue: d.string(forKey: "songTextPlace2") ?? d.string(forKey: "songTextPlace") ?? "") ?? .bottom
     }() {
-        didSet { UserDefaults.standard.set(songTextPlace.rawValue, forKey: "songTextPlace2"); refreshSongText() }
+        didSet { UserDefaults.standard.set(songTextPlace.rawValue, forKey: "songTextPlace2"); refreshSongTextSoon() }
     }
     /// Whole screen only: how far the art is pulled toward the background colour, 30...85 percent.
     @Published var songTextDim: Int = {
         let v = UserDefaults.standard.object(forKey: "songTextDim") as? Int ?? 55
         return min(85, max(30, v))
     }() {
-        didSet { UserDefaults.standard.set(songTextDim, forKey: "songTextDim"); refreshSongText() }
+        didSet { UserDefaults.standard.set(songTextDim, forKey: "songTextDim"); refreshSongTextSoon() }
     }
 
     var songTextLook: SongTextLook {
@@ -703,7 +787,7 @@ final class BLEManager: NSObject, ObservableObject {
             let n = min(480, total - offset)
             let packet = songText2Packet(key: key, offset: offset, total: total, rows: layout.rows, style: style,
                                          hold: hold, mask: layout.mask.subdata(in: offset..<(offset + n)), timing: timing)
-            p.writeValue(packet, for: c, type: .withResponse)
+            writeAcked(packet, for: c, on: p)
             offset += n
         }
     }
@@ -711,12 +795,12 @@ final class BLEManager: NSObject, ObservableObject {
     /// Total 0: the board fades the words away (or drops them if it still holds them for a cover not drawn yet).
     private func writeSongText2Off(key: Data, style: SongTextStyle, peripheral p: CBPeripheral, characteristic c: CBCharacteristic) {
         let packet = songText2Packet(key: key, offset: 0, total: 0, rows: 1, style: style, hold: false, mask: nil)
-        p.writeValue(packet, for: c, type: .withResponse)
+        writeAcked(packet, for: c, on: p)
     }
 
     private func songTextSignature(key: Data, layout: SongTextLayout, style: SongTextStyle) -> String {
         let tag = key.prefix(4).map { String(format: "%02x", $0) }.joined()
-        return "\(tag)|\(style.place.rawValue)|\(style.dim)|\(style.bg)|\(style.fg)|\(layout.rows)|\(layout.mask.hashValue)"
+        return "\(tag)|\(style.place.rawValue)|\(style.dim)|\(style.bg)|\(style.fg)|\(style.fadeMs)|\(layout.rows)|\(layout.mask.hashValue)"
     }
 
     /// BLE 1.37 pre-send: as soon as the cover's cache key is known (before the cache check or the image goes
@@ -732,8 +816,9 @@ final class BLEManager: NSObject, ObservableObject {
     /// colours are not known yet (the words need them).
     func preSendSongText(trackId: String, cacheKey: Data, artDownload: Task<Data, Error>?) async {
         // Aa, or timed words (which a 1.38 box starts by itself once this cover is drawn).
-        let timed = !songTextOn && songTextFlashOn && boardSupportsSongText3 && skipTimedFor != trackId
-        guard boardSupportsSongText2, !photoHold, isConnected, cacheKey.count >= 4, songTextOn || timed else { return }
+        let timed = !songTextOn && !songTextPreviewing && songTextFlashOn && boardSupportsSongText3 && skipTimedFor != trackId
+        guard boardSupportsSongText2, !photoHold, isConnected, cacheKey.count >= 4,
+              songTextOn || songTextPreviewing || timed else { return }
         if songTextEffectiveColourMode == .cover, coverColourByKey[cacheKey] == nil, let artDownload {
             if let art = try? await artDownload.value { noteCoverColours(art: art, key: cacheKey) }
         }
@@ -743,7 +828,7 @@ final class BLEManager: NSObject, ObservableObject {
         let style = songTextStyle(dark: dark, coverKey: cacheKey)
         guard let layout = songTextLayoutFor(names, style: style) else { return }
         // Always sent (no dedupe): the board may have dropped the words when it redrew this same cover.
-        let timing = songTextOn ? nil : songTextTiming(trackId: trackId)
+        let timing = (songTextOn || songTextPreviewing) ? nil : songTextTiming(trackId: trackId)
         writeSongText2(layout, key: cacheKey, style: style, hold: timing == nil, peripheral: p, characteristic: c,
                        timing: timing)
         lastSongTextKey = cacheKey
@@ -762,16 +847,31 @@ final class BLEManager: NSObject, ObservableObject {
         let names = lastConfirmedTrackId.flatMap { songNames[$0] } ?? playingTrackId.flatMap { songNames[$0] }
         let available = !photoHold && names != nil
         let trackId = lastConfirmedTrackId ?? playingTrackId
-        let stay = songTextOn && available
-        let timed = !songTextOn && songTextFlashOn && available && trackId != nil && skipTimedFor != trackId
+        // Song details open: the words stay up on the box while they are edited (`setSongTextPreview`).
+        let stay = (songTextOn || songTextPreviewing) && available
+        let timed = !stay && songTextFlashOn && available && trackId != nil && skipTimedFor != trackId
         let dark = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
         let style = songTextStyle(dark: dark)
         let layout = (stay || timed) ? songTextLayoutFor(names!, style: style) : nil
-        if timed, let layout, let trackId {
+        let mirrorNow = !(timed && layout != nil && trackId != nil)
+        let issuedBefore = ackedWritesIssued
+        if !mirrorNow, let layout, let trackId {
+            pendingSongTextMirror = nil
             scheduleSongTextMirror(trackId: trackId, layout: layout)
         } else {
             stopSongTextMirror()
-            songTextLayout = layout
+        }
+        // The app's copy changes when the box has the words (or at once, when nothing was sent).
+        defer {
+            if mirrorNow {
+                if ackedWritesIssued != issuedBefore {
+                    setSongTextMirrorAfterWrites(layout)
+                } else if let pending = pendingSongTextMirror {
+                    pendingSongTextMirror = (pending.target, layout)
+                } else {
+                    songTextLayout = layout
+                }
+            }
         }
         // The box does not show this cover yet (after a reconnect or a photo / GIF): the words go with the
         // cover's draw (pre-send) and once it is confirmed (`songTextCoverConfirmed`), not before.
@@ -810,7 +910,7 @@ final class BLEManager: NSObject, ObservableObject {
                 var off = Data([0xF2, 0xE1, 0xC4, 0xCA])
                 off.append(key.prefix(4))
                 off.append(contentsOf: [0, 0, 0, 0, style36, place, 0, 0])
-                p.writeValue(off, for: c, type: .withResponse)
+                writeAcked(off, for: c, on: p)
                 lastSongTextKey = nil
                 log("tx      song text off", kind: .tx)
             }
@@ -828,7 +928,7 @@ final class BLEManager: NSObject, ObservableObject {
             packet.append(UInt8(total >> 8))
             packet.append(contentsOf: [style36, place, UInt8(layout.rows), 0])
             packet.append(layout.mask.subdata(in: offset..<(offset + n)))
-            p.writeValue(packet, for: c, type: .withResponse)
+            writeAcked(packet, for: c, on: p)
             offset += n
         }
         lastSongTextKey = key
@@ -1174,14 +1274,15 @@ final class BLEManager: NSObject, ObservableObject {
     /// Cache-only check (same 20-byte packet as Python). On a hit the board draws the cover.
     /// `newSong`: the cover was saved ahead by the queue prefetch and never drawn, so on a hit the board's
     /// LED flashes blue / orange instead of blue (since 2026-11-23). Older boards get the plain check.
-    func checkCacheHit(cacheKey: Data, newSong: Bool = false) async throws -> Bool {
+    func checkCacheHit(cacheKey: Data, newSong: Bool = false, afterSend: (() -> Void)? = nil) async throws -> Bool {
         let magic = newSong && boardSupportsNewSong ? cacheNewSongMagic : cacheMagic
-        return try await sendCacheQuery(magic: magic, cacheKey: cacheKey)
+        return try await sendCacheQuery(magic: magic, cacheKey: cacheKey, afterSend: afterSend)
     }
 
     /// Normal check (`cacheMagic`, draws on a hit) or prefetch probe (`cacheProbeMagic`, never draws).
     /// Both are answered with one byte on the Cache characteristic, so both count as an owed reply.
-    private func sendCacheQuery(magic: UInt32, cacheKey: Data) async throws -> Bool {
+    /// `afterSend` runs right after the query's write is queued (before its reply), for writes that may follow it.
+    private func sendCacheQuery(magic: UInt32, cacheKey: Data, afterSend: (() -> Void)? = nil) async throws -> Bool {
         try ensureGattReady()
         guard let p = peripheral, let c = cacheChar else { throw SpotifyDisplayError.notConnected }
 
@@ -1206,7 +1307,8 @@ final class BLEManager: NSObject, ObservableObject {
                 pending.resume(throwing: SpotifyDisplayError.bleTimeout)
             }
             self.cacheReplyOwed = true
-            p.writeValue(packet, for: c, type: .withResponse)
+            writeAcked(packet, for: c, on: p)
+            afterSend?()
         }
     }
 
@@ -1329,7 +1431,7 @@ final class BLEManager: NSObject, ObservableObject {
         // 1.13: low 64 bits, then the high 64 (bit 127 set) in what 1.12 called padding.
         withUnsafeBytes(of: mask.lo.littleEndian) { packet.append(contentsOf: $0) }
         withUnsafeBytes(of: mask.hi.littleEndian) { packet.append(contentsOf: $0) }
-        p.writeValue(packet, for: c, type: .withResponse)
+        writeAcked(packet, for: c, on: p)
         sentTransitionMask = mask
         let on = TransitionCatalog.all.filter { mask.contains($0.id) }.count
         log("tx      transition mask: \(on) of \(TransitionCatalog.all.count) on", kind: .tx)
@@ -1347,7 +1449,7 @@ final class BLEManager: NSObject, ObservableObject {
         withUnsafeBytes(of: UInt32(clamping: Int(now.timeIntervalSince1970)).littleEndian) { packet.append(contentsOf: $0) }
         withUnsafeBytes(of: Int32(TimeZone.current.secondsFromGMT(for: now)).littleEndian) { packet.append(contentsOf: $0) }
         packet.append(Data(count: 8))
-        p.writeValue(packet, for: c, type: .withResponse)
+        writeAcked(packet, for: c, on: p)
         log("tx      clock \(Int(now.timeIntervalSince1970)), UTC offset \(TimeZone.current.secondsFromGMT(for: now) / 60) min", kind: .tx)
     }
 
@@ -1358,7 +1460,7 @@ final class BLEManager: NSObject, ObservableObject {
         let speeds = TransitionSpeeds.current
         let random = TransitionSpeeds.randomOn
         let slots = boardSupports128 ? TransitionSpeeds.slots128 : TransitionSpeeds.slots
-        p.writeValue(TransitionSpeeds.packet(speeds: speeds, random: random, slots: slots), for: c, type: .withResponse)
+        writeAcked(TransitionSpeeds.packet(speeds: speeds, random: random, slots: slots), for: c, on: p)
         log("tx      transition speeds: \(speeds.count) custom, random \(random ? "on 0.4-1.3x" : "off"), \(slots) slots", kind: .tx)
     }
 
@@ -1391,7 +1493,7 @@ final class BLEManager: NSObject, ObservableObject {
         withUnsafeBytes(of: nextTransitionMagic.littleEndian) { packet.append(contentsOf: $0) }
         packet.append(chosen)
         packet.append(Data(count: 15))
-        p.writeValue(packet, for: c, type: .withResponse)
+        writeAcked(packet, for: c, on: p)
         let name = TransitionCatalog.info(id: Int(chosen))?.name ?? "#\(chosen)"
         log("tx      next draw: \(name)", kind: .tx)
     }
@@ -1635,14 +1737,26 @@ final class BLEManager: NSObject, ObservableObject {
         setLivePhase("cache check + downloading…")
         let cacheHit: Bool
         let cacheKey = cacheKeySource.md5Digest
-        // BLE 1.37: the words go ahead with HOLD, so they arrive with the cover (before the cache check's write).
+        // BLE 1.37: words that stay (Aa, or Song details open) go ahead with HOLD, so they arrive with the cover
+        // (before the cache check's write). Timed words (1.38) only start 1.3 s after the cover, so they go right
+        // after the cache check instead: up to 15 packets with response no longer hold up every song change
+        // (owner, 2026-12-08: "get caches and new songs ... to send even faster").
         // (Awaits the download only in Album cover mode when the cover's colours are not known yet.)
-        await preSendSongText(trackId: trackId, cacheKey: cacheKey, artDownload: download)
-        do {
-            try ensureTransferEpoch(epochAtStart)
-        } catch {
-            download.cancel()
-            throw error
+        let wordsAhead = songTextOn || songTextPreviewing
+        if wordsAhead {
+            await preSendSongText(trackId: trackId, cacheKey: cacheKey, artDownload: download)
+            do {
+                try ensureTransferEpoch(epochAtStart)
+            } catch {
+                download.cancel()
+                throw error
+            }
+        }
+        let wordsAfterCheck: (() -> Void)? = wordsAhead ? nil : { [weak self] in
+            Task { @MainActor in
+                guard let self, self.transferEpoch == epochAtStart else { return }
+                await self.preSendSongText(trackId: trackId, cacheKey: cacheKey, artDownload: download)
+            }
         }
         // Pop-up words: never played = "cache" + "new" on a hit, played before = "cache"; a miss (fresh
         // send) is "new" (set further down).
@@ -1661,7 +1775,7 @@ final class BLEManager: NSObject, ObservableObject {
         noteDrawRequest(.cacheCheck(frameTask))
         let hitDrawGen = drawRequestGen
         do {
-            cacheHit = try await checkCacheHit(cacheKey: cacheKey, newSong: savedAhead)
+            cacheHit = try await checkCacheHit(cacheKey: cacheKey, newSong: savedAhead, afterSend: wordsAfterCheck)
         } catch {
             awaitingCacheRenderConfirm = false
             cacheRenderConfirmed = false
@@ -1958,7 +2072,7 @@ final class BLEManager: NSObject, ObservableObject {
             }
         }
         imageWriteAcksPending = 1
-        p.writeValue(header, for: img, type: .withResponse)
+        writeAcked(header, for: img, on: p)
 
         try ensureTransferEpoch(epochAtStart)
 
@@ -2020,7 +2134,7 @@ final class BLEManager: NSObject, ObservableObject {
                 var n = 0
                 while offset < total, n < (burst > 0 ? 1 : 8) {
                     let end = min(offset + writeChunkSize, total)
-                    p.writeValue(payload.subdata(in: offset..<end), for: img, type: .withResponse)
+                    writeAcked(payload.subdata(in: offset..<end), for: img, on: p)
                     offset = end
                     n += 1
                 }
@@ -2037,6 +2151,7 @@ final class BLEManager: NSObject, ObservableObject {
             let end = min(offset + writeChunkSize, total)
             let chunk = payload.subdata(in: offset..<end)
             let wtype: CBCharacteristicWriteType = useWithoutResponse ? .withoutResponse : .withResponse
+            if wtype == .withResponse { ackedWritesIssued &+= 1 }
             p.writeValue(chunk, for: img, type: wtype)
             offset = end
             if !storeOnly { transferProgress = Double(offset) / Double(total) }
@@ -2353,7 +2468,7 @@ final class BLEManager: NSObject, ObservableObject {
                 self.statsContinuation = nil
                 c.resume(throwing: SpotifyDisplayError.bleTimeout)
             }
-            p.writeValue(packet, for: c, type: .withResponse)
+            writeAcked(packet, for: c, on: p)
         }
         sdCacheEntryCount = count
     }
@@ -3056,6 +3171,8 @@ extension BLEManager: CBCentralManagerDelegate {
             self.readyEpochCommittedForConnection = false
             self.sdCacheEntryCount = nil
             self.sdCacheCountLoading = false
+            self.ackedWritesDone = self.ackedWritesIssued
+            self.flushSongTextMirror()
             self.resetGattState()
             self.notePairingError(error)
             self.statusMessage = "Disconnected — retrying…"
@@ -3116,6 +3233,7 @@ extension BLEManager: CBPeripheralDelegate {
         }
         let uuid = characteristic.uuid
         Task { @MainActor in
+            self.ackedWriteFinished()
             switch uuid {
             case self.statusUUID:
                 if data.count == 1, data[0] == 0x01 { self.signalReady() }
@@ -3168,6 +3286,7 @@ extension BLEManager: CBPeripheralDelegate {
                                 error: Error?) {
         let uuid = characteristic.uuid
         Task { @MainActor in
+            self.ackedWriteFinished()
             if uuid == self.boxUUID { self.finishBoxWrite(error == nil) }
             self.notePairingError(error)
             guard let img = self.imageChar, img.uuid == uuid else { return }
@@ -3229,7 +3348,7 @@ extension BLEManager {
     private func writeByte(_ value: UInt8, to characteristic: CBCharacteristic?) {
         guard let p = peripheral, let c = characteristic else { return }
         var b = value
-        p.writeValue(Data(bytes: &b, count: 1), for: c, type: .withResponse)
+        writeAcked(Data(bytes: &b, count: 1), for: c, on: p)
     }
 
     func setBrightness(_ value: UInt8) {
@@ -3390,7 +3509,7 @@ extension BLEManager {
             // 1.35: the app is on screen (the board sends ANIM_LOOP only then)
             bytes.append(onScreen)
         }
-        p.writeValue(Data(bytes), for: c, type: .withResponse)
+        writeAcked(Data(bytes), for: c, on: p)
     }
 
     func clearDisplayCache() async throws {
@@ -3411,7 +3530,7 @@ extension BLEManager {
                 self.clearContinuation = nil
                 pending.resume(throwing: SpotifyDisplayError.bleTimeout)
             }
-            p.writeValue(packet, for: c, type: .withResponse)
+            writeAcked(packet, for: c, on: p)
         }
         try await refreshSDCacheCount()
     }
