@@ -407,4 +407,8 @@ Flash by cable once first (`pio run -t upload`): the flash layout changed.
   Brightness slider makes dark colours.
 - Settings -> Now and Settings -> Live (header Live button): the cover glides without a wobble; Live's log is
   already there when it lands.
+- Swipe back: in Settings (first page) and in the Library, drag from the left edge: the page follows the finger and
+  Now shows through; let go past half or flick: it closes (Settings: the cover flies home); short drag: springs back.
+  Inside a Settings sub-page the edge swipe goes back one page only. Vertical scrolling is not affected. Reduce
+  Motion: a swipe just closes it.
 

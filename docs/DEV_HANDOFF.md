@@ -4,6 +4,14 @@ Last updated: 2026-12-06
 
 ## What was committed
 
+- **2026-12-09 (fluid motion), `feat/sync-songtext-gifs`, app only:** Emil Kowalski's `apple-design` skill installed
+  (`.agents/skills/apple-design`, linked for Claude as `apple-fluid-motion` because the HIG reviewer already uses
+  the name `apple-design`). Applied: `FluidSpring` (critically damped springs in Apple's response / damping terms,
+  Apple's momentum projection, rubber band, velocity handoff) and `EdgeSwipeBack` in ThemeComponents. Settings (on
+  its first page only) and the Library now close with a swipe from the left edge: the page follows the finger, Now
+  fades in under it, a flick closes it, a short drag springs back at the finger's speed. Song details / Aa / colour
+  wheel / align picker use the springs instead of fixed-time fades.
+
 - **2026-12-09 (owner's list 2), `feat/sync-songtext-gifs`, app + firmware, no BLE wire change:**
   - Aa: the button flips at once; taps while the last change is landing queue (odd number = one more switch), like
     the photo flip (`pressSongTextButton`). Words off now fade at the Fade speed set now (firmware takes `fadeMs`

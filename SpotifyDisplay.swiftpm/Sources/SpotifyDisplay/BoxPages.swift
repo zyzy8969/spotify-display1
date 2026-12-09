@@ -506,9 +506,9 @@ struct SongDetailsPage: View {
                     .padding(.top, 12)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: bleManager.songTextColourMode)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: bleManager.songTextPlace)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: show)
+        .animation(reduceMotion ? nil : FluidSpring.move, value: bleManager.songTextColourMode)
+        .animation(reduceMotion ? nil : FluidSpring.move, value: bleManager.songTextPlace)
+        .animation(reduceMotion ? nil : FluidSpring.move, value: show)
         // The box shows the words with these settings while the page is open (owner, 2026-12-08).
         .onAppear { bleManager.setSongTextPreview(true) }
         .onDisappear { bleManager.setSongTextPreview(false) }
@@ -769,7 +769,7 @@ private struct SongAlignPicker: View {
                 let (value, icon, name) = options[i]
                 let on = value == selection
                 Button {
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.86)) { selection = value }
+                    withAnimation(reduceMotion ? nil : FluidSpring.snap) { selection = value }
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: icon).font(.system(size: 16 * ui, weight: .medium))

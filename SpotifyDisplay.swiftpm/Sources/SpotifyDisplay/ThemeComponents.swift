@@ -517,3 +517,136 @@ extension View {
         }
     }
 }
+
+// MARK: - Fluid motion (apple-design skill, owner 2026-12-09)
+
+/// The app's springs, in Apple's two numbers (response, damping ratio). Critically damped (1.0) for anything that
+/// just moves; a little bounce (0.8) only after a gesture threw something.
+enum FluidSpring {
+    /// Moving or resizing a piece of UI.
+    static let move = Animation.spring(response: 0.4, dampingFraction: 1)
+    /// A small control answering a tap (toggles, tiles, pickers).
+    static let snap = Animation.spring(response: 0.3, dampingFraction: 1)
+
+    /// Apple's momentum projection ("Designing Fluid Interfaces"): how much further a flick at `velocity` points per
+    /// second travels before it comes to rest.
+    static func project(_ velocity: CGFloat, decelerationRate: CGFloat = 0.998) -> CGFloat {
+        (velocity / 1000) * decelerationRate / (1 - decelerationRate)
+    }
+
+    /// Soft boundary: the further past the edge, the less it follows.
+    static func rubberband(_ overshoot: CGFloat, dimension: CGFloat, constant: CGFloat = 0.55) -> CGFloat {
+        (overshoot * dimension * constant) / (dimension + constant * abs(overshoot))
+    }
+
+    /// A critically damped spring that starts at the finger's speed: `velocity` points per second, `distance` points
+    /// still to go (SwiftUI wants it relative to the distance).
+    static func handoff(velocity: CGFloat, distance: CGFloat, response: Double = 0.35) -> Animation {
+        let stiffness = pow(2 * Double.pi / response, 2)
+        let relative = abs(distance) > 1 ? Double(velocity / distance) : 0
+        return .interpolatingSpring(mass: 1, stiffness: stiffness, damping: 2 * stiffness.squareRoot(),
+                                    initialVelocity: relative)
+    }
+}
+
+/// Swipe from the left edge to go back, for pages that open over Now without a navigation stack (Settings, the
+/// Library). The page follows the finger 1:1 from where it was grabbed (rubber-banding to the left), the release
+/// is projected with Apple's momentum function, and it goes back if the projection passes half the width, else it
+/// springs home at the finger's speed. `progress` (0...1) lets what is underneath fade in with the drag.
+/// `slidesOut`: finish sliding off before `onBack` (Library); otherwise `onBack` runs at once from where the page
+/// is (Settings, whose own close fades it while the cover flies home). Reduce Motion: no tracking, a short swipe
+/// just goes back.
+struct EdgeSwipeBack: ViewModifier {
+    @Binding var progress: CGFloat
+    var enabled = true
+    var slidesOut = true
+    let onBack: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dx: CGFloat = 0
+    @State private var width: CGFloat = 390
+    /// nil until the first moves say whether this is a sideways drag from the edge (true) or not (false).
+    @State private var tracking: Bool?
+    @State private var lastX: CGFloat = 0
+    @State private var lastT: Date?
+    @State private var velocity: CGFloat = 0
+
+    private static let edge: CGFloat = 32
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: dx)
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { width = max(1, g.size.width) }
+                    .onChange(of: g.size.width) { width = max(1, $0) }
+            })
+            .simultaneousGesture(drag, including: enabled ? .all : .subviews)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .onChanged { v in
+                if tracking == nil {
+                    // Decide once, from the first move past the threshold: from the edge and mostly sideways.
+                    tracking = v.startLocation.x < Self.edge && abs(v.translation.width) > abs(v.translation.height)
+                }
+                guard tracking == true else { return }
+                let x = v.translation.width
+                if let lastT {
+                    let dt = v.time.timeIntervalSince(lastT)
+                    if dt > 0.004 { velocity = velocity * 0.3 + (x - lastX) / CGFloat(dt) * 0.7 }
+                }
+                lastX = x
+                lastT = v.time
+                guard !reduceMotion else { return }
+                var cut = Transaction()
+                cut.disablesAnimations = true
+                withTransaction(cut) {
+                    dx = x >= 0 ? x : FluidSpring.rubberband(x, dimension: width)
+                    progress = min(1, max(0, dx / width))
+                }
+            }
+            .onEnded { v in
+                let wasTracking = tracking == true
+                let speed = velocity
+                tracking = nil
+                lastT = nil
+                velocity = 0
+                guard wasTracking else { return }
+                if reduceMotion {
+                    if v.translation.width > 60 { onBack() }
+                    return
+                }
+                let landing = dx + FluidSpring.project(speed)
+                if landing > width * 0.5 && speed > -200 {
+                    if slidesOut {
+                        withAnimation(FluidSpring.handoff(velocity: speed, distance: width - dx)) {
+                            dx = width
+                            progress = 1
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            var cut = Transaction()
+                            cut.disablesAnimations = true
+                            withTransaction(cut) { onBack() }
+                        }
+                    } else {
+                        onBack()
+                    }
+                } else {
+                    withAnimation(FluidSpring.handoff(velocity: speed, distance: -dx)) {
+                        dx = 0
+                        progress = 0
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    /// See `EdgeSwipeBack`.
+    func edgeSwipeBack(progress: Binding<CGFloat>, enabled: Bool = true, slidesOut: Bool = true,
+                       onBack: @escaping () -> Void) -> some View {
+        modifier(EdgeSwipeBack(progress: progress, enabled: enabled, slidesOut: slidesOut, onBack: onBack))
+    }
+}

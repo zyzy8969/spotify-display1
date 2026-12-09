@@ -46,6 +46,8 @@ struct SettingsView: View {
         NavigationStack(path: $path) {
             mainPage
                 .toolbar(.hidden, for: .navigationBar)
+                // On its first page (nothing pushed), so swiping from the edge may close Settings itself.
+                .preference(key: SettingsAtRootKey.self, value: path.isEmpty)
                 .navigationDestination(for: BoxRoute.self) { route in
                     destination(route)
                         .environment(\.theme, theme)
@@ -551,4 +553,10 @@ struct ThemedToggleBody: View {
         .frame(width: 50 * ui, height: 30 * ui)
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
     }
+}
+
+/// Settings is showing its first page (no sub-page pushed): Now's edge swipe may close it then, and only then.
+struct SettingsAtRootKey: PreferenceKey {
+    static var defaultValue = true
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value && nextValue() }
 }

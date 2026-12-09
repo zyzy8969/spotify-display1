@@ -214,18 +214,24 @@ struct NowPlayingScreen: View {
     @Environment(\.introHidesApp) private var introHidesApp
     /// Board day / night, for the song-name band (black band at night, white by day).
     @AppStorage(ThemeID.darkStorageKey) private var boxDark = true
+    /// How far the Library / Settings has been swiped away from the left edge (0...1): Now shows through.
+    @State private var libraryBack: CGFloat = 0
+    @State private var settingsBack: CGFloat = 0
+    @State private var settingsAtRoot = true
 
     var body: some View {
         // No bottom bar (Figma, owner 2026-12-05): Library and Settings open from the header's squares
         // and slide in over Now; their "‹ Now" goes back.
         ZStack {
             nowPage
-                .opacity(tab == .now ? 1 : 0)
+                .opacity(tab == .now ? 1 : libraryBack)
                 .allowsHitTesting(tab == .now)
                 .accessibilityHidden(tab != .now)
             if tab == .library {
                 libraryPage
                     .background(theme.background.ignoresSafeArea())
+                    // Swipe from the left edge to go back, following the finger (owner, 2026-12-09).
+                    .edgeSwipeBack(progress: $libraryBack) { go(.now) }
                     .transition(pageTransition)
             }
         }
@@ -240,7 +246,8 @@ struct NowPlayingScreen: View {
     }
 
     private func go(_ page: AppTab) {
-        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.9)) {
+        if page != .now { libraryBack = 0 }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : FluidSpring.move) {
             tab = page
         }
     }
@@ -276,13 +283,18 @@ struct NowPlayingScreen: View {
                     .padding(.bottom, bottomPad)
                     // Only fades: a scale here moved the cover's landing spot while the copy flew to it, so the
                     // copy chased a moving target (owner, 2026-12-09: Settings to main "not smooth").
-                    .opacity(settingsOpen ? 0 : playerOpacity)
+                    .opacity(settingsOpen ? settingsBack * playerOpacity : playerOpacity)
                     .allowsHitTesting(!settingsOpen)
                     .accessibilityHidden(settingsOpen)
                     if settingsOpen {
                         // Its "‹ Now" closes it, the same as the gear.
                         SettingsView(spotifyManager: spotifyManager, bleManager: bleManager)
                             .environment(\.tabPage, { setSettings(false) })
+                            // Swipe from the left edge closes it; the cover flies home from wherever the card is.
+                            .onPreferenceChange(SettingsAtRootKey.self) { settingsAtRoot = $0 }
+                            .edgeSwipeBack(progress: $settingsBack, enabled: settingsAtRoot, slidesOut: false) {
+                                setSettings(false)
+                            }
                             .environment(\.coverFlight, CoverFlight(namespace: coverNS, atCard: coverAtCard, flying: coverFlying,
                                                                    // The card keeps the old picture until the box starts
                                                                    // drawing the new one (owner, 2026-12-06: it showed the
@@ -523,6 +535,7 @@ struct NowPlayingScreen: View {
 
     private func setSettings(_ open: Bool) {
         guard open != settingsOpen else { return }
+        if open { settingsBack = 0 }
         let flies = !reduceMotion && shownImage != nil
         // The copy starts where the cover is now; both places are laid out, so it can.
         coverAtCard = !open
@@ -1393,7 +1406,7 @@ struct NowPlayingScreen: View {
     /// The button flips at once; the words fade in on the app and the box together, at the Fade speed set in Song
     /// details. Taps while the last change is still landing queue up like the photo flip (owner, 2026-12-09).
     private func toggleSongText() {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { bleManager.pressSongTextButton() }
+        withAnimation(reduceMotion ? nil : FluidSpring.snap) { bleManager.pressSongTextButton() }
     }
 
     private var trackTitle: String {

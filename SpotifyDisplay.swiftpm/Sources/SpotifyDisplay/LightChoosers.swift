@@ -166,7 +166,7 @@ struct LightWheelSquare: View {
     var body: some View {
         Button {
             if let inlineOpen {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { inlineOpen.wrappedValue.toggle() }
+                withAnimation(reduceMotion ? nil : FluidSpring.move) { inlineOpen.wrappedValue.toggle() }
             } else {
                 open = true
             }
