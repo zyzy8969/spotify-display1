@@ -4085,6 +4085,12 @@ static void st2Remove(bool fade) {
 
 static void st2Show(const St2Hdr& h, const uint8_t* mask) {
   if (songTextShown) songTextRestore();  // a 1.36 band is up: take it away first
+  // BLE_PROTOCOL 1.41: the words start now; the app fades its copy in on this, not on a guess (owner, 2026-12-09:
+  // the words sometimes came on the phone first; "no margin"). Sent before the fade, which blocks loop().
+  if (deviceConnected && pMsgChar) {
+    pMsgChar->setValue("WORDS");
+    bleNotify(pMsgChar);
+  }
   const int rows = h.rows, y0 = st2PlaceY0(h.place, rows);
   uint16_t* nb = st2Buf[st2Cur ^ 1];
   st2Build(h, mask, nb, y0);
@@ -4773,6 +4779,9 @@ void loop() {
         bleNotify(pMsgChar);
         // BLE_PROTOCOL 1.38: timed words (start / end of the song).
         pMsgChar->setValue("CAPS:songtext3");
+        bleNotify(pMsgChar);
+        // BLE_PROTOCOL 1.41: "WORDS" goes out as the words start to appear.
+        pMsgChar->setValue("CAPS:words");
         bleNotify(pMsgChar);
       }
     }

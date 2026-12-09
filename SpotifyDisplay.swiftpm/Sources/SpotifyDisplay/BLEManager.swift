@@ -461,10 +461,34 @@ final class BLEManager: NSObject, ObservableObject {
     /// should show once the green light finishes"): firmware `LED_GREEN_PULSE_MS` is 1300 ms from the confirm.
     /// The board also holds them while the green is still up, so a late green never overlaps them.
     private static let songTextDelayMs = 1300
-    /// The app's copy waits a little longer than the green light: the box starts the words only once its loop is
-    /// free (after the cover's card save), and DRAWN reaches the phone late (owner, 2026-12-09: the words sometimes
-    /// came on the phone before the box).
-    private static let songTextMirrorDelay = Double(songTextDelayMs) / 1000 + 0.35
+    /// A box without `CAPS:words`: the app's copy comes when the green light is done, by the clock (no margin;
+    /// owner, 2026-12-09).
+    private static let songTextMirrorDelay = Double(songTextDelayMs) / 1000
+    /// Board said `CAPS:words` (BLE_PROTOCOL 1.41): it sends "WORDS" as its words start to appear, and the app's
+    /// copy comes on that (owner, 2026-12-09: the words sometimes came on the phone before the box; "no margin").
+    private var boardSaysWords = false
+    private var lastWordsAt = Date.distantPast
+    private var wordsWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    /// Returns when the box says "WORDS" (or said it after `since`), or at `deadline` if it never does.
+    private func waitForBoxWords(since: Date, until deadline: Date) async {
+        guard lastWordsAt < since else { return }
+        let id = UUID()
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            wordsWaiters[id] = c
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, deadline.timeIntervalSinceNow) * 1_000_000_000))
+                self?.wordsWaiters.removeValue(forKey: id)?.resume()
+            }
+        }
+    }
+
+    private func boxSaidWords() {
+        lastWordsAt = Date()
+        let waiting = wordsWaiters
+        wordsWaiters = [:]
+        waiting.values.forEach { $0.resume() }
+    }
 
     // MARK: The app's copy of the words, in step with the box
 
@@ -513,6 +537,20 @@ final class BLEManager: NSObject, ObservableObject {
     private func showSongTextMirror(_ layout: SongTextLayout?) {
         mirrorAfterGreen?.cancel()
         mirrorAfterGreen = nil
+        if boardSaysWords, isConnected, let layout, layout.mask != songTextLayout?.mask {
+            // In at the box's own start (its "WORDS"), at most 1.5 s past the green light if it never comes.
+            let green = drawnAt.map { Double(Self.songTextDelayMs) / 1000 - Date().timeIntervalSince($0) } ?? 0
+            if green > 0.05 { songTextLayout = nil }  // a new cover: no words on it until the box's come
+            let since = Date().addingTimeInterval(-0.3)
+            let deadline = Date().addingTimeInterval(max(0, green) + 1.5)
+            mirrorAfterGreen = Task { @MainActor [weak self] in
+                await self?.waitForBoxWords(since: since, until: deadline)
+                guard !Task.isCancelled, let self else { return }
+                self.songTextLayout = layout
+                self.mirrorAfterGreen = nil
+            }
+            return
+        }
         guard let layout, layout.mask != songTextLayout?.mask, let drawn = drawnAt else {
             songTextLayout = layout
             return
@@ -664,12 +702,27 @@ final class BLEManager: NSObject, ObservableObject {
         if let from = songTextEndStart(trackId: trackId) { windows.append((from, from.addingTimeInterval(length))) }
         let now = Date()
         if !windows.contains(where: { $0.0 <= now && now < $0.1 }) { songTextLayout = nil }
+        let followBox = boardSaysWords
         mirrorTask = Task { @MainActor [weak self] in
             for (from, to) in windows.sorted(by: { $0.0 < $1.0 }) where to > Date() {
-                try? await Task.sleep(nanoseconds: UInt64(max(0, from.timeIntervalSinceNow) * 1_000_000_000))
-                if Task.isCancelled { return }
+                var hideAt = to
+                if followBox {
+                    // Listen from a little before the expected start; in when the box says "WORDS" (1.41).
+                    let listenFrom = from.addingTimeInterval(-2)
+                    try? await Task.sleep(nanoseconds: UInt64(max(0, listenFrom.timeIntervalSinceNow) * 1_000_000_000))
+                    if Task.isCancelled { return }
+                    await self?.waitForBoxWords(since: listenFrom, until: from.addingTimeInterval(1.5))
+                    if Task.isCancelled { return }
+                    let said = self?.lastWordsAt ?? .distantPast
+                    let started = said >= listenFrom ? said : Date()
+                    hideAt = started.addingTimeInterval(length)
+                    if hideAt <= Date() { continue }
+                } else {
+                    try? await Task.sleep(nanoseconds: UInt64(max(0, from.timeIntervalSinceNow) * 1_000_000_000))
+                    if Task.isCancelled { return }
+                }
                 self?.songTextLayout = layout
-                try? await Task.sleep(nanoseconds: UInt64(max(0, to.timeIntervalSinceNow) * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: UInt64(max(0, hideAt.timeIntervalSinceNow) * 1_000_000_000))
                 if Task.isCancelled { return }
                 self?.songTextLayout = nil
             }
@@ -2615,6 +2668,9 @@ final class BLEManager: NSObject, ObservableObject {
         // words again (owner, 2026-12-06: they did not come back).
         songTextResendOnConfirm = true
         boardSupportsSongText3 = false
+        boardSaysWords = false
+        boxSaidWords()  // frees anyone still waiting
+        lastWordsAt = .distantPast
         stopSongTextMirror()
         skipTimedFor = nil; coverShown = nil; songTextAheadUntil = .distantPast
         boardSupports128 = false
@@ -2924,6 +2980,8 @@ final class BLEManager: NSObject, ObservableObject {
             // Once the box's abilities are known the words go (again) for the cover it shows (a flash counts too).
             if firstTime { refreshSongText() }
         }
+        if text == "CAPS:words" { boardSaysWords = true }
+        if text == "WORDS" { boxSaidWords() }
         if text == "CAPS:songtext3" {
             let firstTime = !boardSupportsSongText3
             boardSupportsSongText3 = true

@@ -2,7 +2,14 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.40** (faster firmware update.)
+Version: **1.41** (the box says when the song words start.)
+
+Changes in 1.41 (2026-12-09; owner-approved: "no margin"). Additive.
+- With `CAPS:songtext3` the board also says **`CAPS:words`**. Every time it starts to show song words (Aa words, timed
+  words, a change of words already up) it notifies **`WORDS`** on ffe4, just before the fade-in. The app fades its own
+  copy in on that instead of guessing from DRAWN + 1300 ms, so the phone never shows them first; it falls back to
+  1.5 s past the green light if no `WORDS` comes. Timed words' hold counts from that moment on both sides.
+- Apps that ignore `WORDS` are unaffected. Boards without `CAPS:words`: the app uses DRAWN + 1300 ms, no margin.
 
 Changes in 1.40 (2026-12-09; owner-approved: "Yes, make it faster"). Additive.
 - The box characteristic (ffe7) also has **Write Without Response**, and right after `CAPS:fw:<n>` the board says

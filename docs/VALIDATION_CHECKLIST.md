@@ -424,3 +424,6 @@ Flash by cable once first (`pio run -t upload`): the flash layout changed.
 - Header controls (2026-12-09): play / pause in its filled square like the main screen. Opening Settings or the
   Library, the player's words and controls sink and fade, then the small ones drop in at the top; both pages keep
   the header. Library <-> Settings <-> Live switch directly. Words that stay never show on the phone before the box.
+- Words timing (1.41): skip a few songs with Aa on and with timed words; the words fade in on the phone and the box
+  at the same moment, never on the phone first. Aa on / off mid-song: both change together.
+
