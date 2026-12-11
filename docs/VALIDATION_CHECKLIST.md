@@ -3,6 +3,11 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## Release gate (branch feat/release-gate, 2026-12-11)
+
+Run the 10 device checks at the end of `docs/RELEASE_AUDIT.md` (pairing, `cachebench`, rapid skips, GIF skip,
+double update start, power loss mid-update, no card, card pulled mid-save, brown-out, sign-in survives).
+
 ## Transitions at the panel's ceiling (branch feat/transitions-ceiling, 2026-12-11)
 
 Wipe left/right, circular, diagonal (both) and four-corner now draw whole row runs instead of single pixels; CI
