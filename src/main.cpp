@@ -409,8 +409,7 @@ static uint8_t* st2RxMask = nullptr;    // PSRAM, ST2_MAX_BYTES: pieces land her
 static uint8_t* st2HeldMask = nullptr;  // PSRAM, ST2_MAX_BYTES: the one HOLD slot
 static St2Hdr st2HeldHdr;
 static bool st2HeldValid = false;
-static bool st2AfterGreen = false;        // held words for the cover on screen: show when the green light ends
-static unsigned long st2AfterGreenAt = 0;
+static bool st2AfterGreen = false;        // held words for the cover on screen: show as its green light starts
 static uint16_t* st2Buf[2] = {nullptr, nullptr};  // PSRAM 240x240: composed words layer (current / next)
 static uint16_t* st2Frame = nullptr;              // PSRAM 240x240: fade frame
 static uint16_t* st2Full = nullptr;               // PSRAM 240x240: cover + held words (drawn by the cover's transition)
@@ -4361,7 +4360,9 @@ static void st2Morph(const St2Layer& from, const St2Layer& to, uint16_t fadeMs, 
     if (t >= 256) break;
     // Pace: wait for this frame's slot (never past the end of the fade), yielding to other tasks.
     const uint32_t next = t0 + (uint32_t)frames * slot;
-    while ((int32_t)(millis() - next) < 0 && millis() - t0 < fadeMs) delay(1);
+    // The status LED keeps animating through the fade (2026-12-11: the words now fade in while the green light runs).
+    while ((int32_t)(millis() - next) < 0 && millis() - t0 < fadeMs) { ledUpdate(); delay(1); }
+    ledUpdate();
     yield();
   }
 }
@@ -4465,13 +4466,7 @@ static void st2Apply() {
   }
   tmValid = false;  // words that stay replace timed ones
   tmHideDue = false;
-  if (st2CoverOn(h.tag) && ledMode == LED_DONE) {  // the cover's green light is on: the words come after it
-    st2HeldHdr = h;
-    memcpy(st2HeldMask, st2RxMask, h.total);
-    st2HeldValid = true;
-    st2AfterGreen = true;
-    st2AfterGreenAt = millis();
-  } else if (st2CoverOn(h.tag)) {
+  if (st2CoverOn(h.tag)) {  // the cover is on screen (its green light running or done): the words fade in now
     st2HeldValid = false;
     st2AfterGreen = false;
     st2Show(h, st2RxMask);
@@ -4498,8 +4493,7 @@ static void st2CoverJustDrawn() {
   }
   if (!st2HeldValid) return;
   if (st2CoverOn(st2HeldHdr.tag)) {
-    st2AfterGreen = true;  // shown by st2TimedTick once the green light is done
-    st2AfterGreenAt = millis();
+    st2AfterGreen = true;  // shown by st2TimedTick as the green light starts
   } else {
     st2HeldValid = false;
     Serial.println("Song text 1.37: held words dropped (other cover)");
@@ -4508,8 +4502,10 @@ static void st2CoverJustDrawn() {
 
 // 1.38: shows and removes the timed words (loop only).
 static void st2TimedTick() {
-  // Words that stay (Aa) for a cover just drawn: in once the green light has finished (at most 2 s after).
-  if (st2AfterGreen && (ledMode != LED_DONE || millis() - st2AfterGreenAt > 2000)) {
+  // Words that stay (Aa) for a cover just drawn start fading in as the green light starts (owner, 2026-12-11: "once
+  // green light starts thats when it should start fading the song details in"; was: after the green had finished).
+  // The cover is drawn and green set in the same pass, so they start together.
+  if (st2AfterGreen) {
     st2AfterGreen = false;
     if (st2HeldValid && st2CoverOn(st2HeldHdr.tag)) {
       st2HeldValid = false;
@@ -4522,9 +4518,9 @@ static void st2TimedTick() {
   }
   if (!tmValid || !st2CoverOn(tmHdr.tag)) return;
   bool due = false;
-  // Start-of-song words wait until the green "done" light has finished (owner, 2026-12-08: "the song title
-  // stuff should show once the green light finishes"); the app asks for 1300 ms, the green's length.
-  if (tmStartDue && (int32_t)(millis() - tmStartAt) >= 0 && ledMode != LED_DONE) { tmStartDue = false; due = true; }
+  // Start-of-song words start with the green light (owner, 2026-12-11; until then they waited for it to finish).
+  // The app's delay is 0 since then; an older app's 1300 ms still works, it only starts later.
+  if (tmStartDue && (int32_t)(millis() - tmStartAt) >= 0) { tmStartDue = false; due = true; }
   if (tmEndDue && (int32_t)(millis() - tmEndAt) >= 0) { tmEndDue = false; due = true; }
   if (!due) return;
   st2Show(tmHdr, tmMask);

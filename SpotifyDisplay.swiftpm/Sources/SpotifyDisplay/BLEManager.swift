@@ -525,10 +525,10 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var boardSupportsSongText3 = false
     /// Settings greys the timed words out for a connected older board.
     var songTextTimedUsable: Bool { boardSupportsSongText3 || !isConnected }
-    /// The timed words wait for the box's green "done" light to finish (owner, 2026-12-08: "the song title stuff
-    /// should show once the green light finishes"): firmware `LED_GREEN_PULSE_MS` is 1300 ms from the confirm.
-    /// The board also holds them while the green is still up, so a late green never overlaps them.
-    static let songTextDelayMs = 1300
+    /// How long after the cover is drawn the words start fading in. 0 since 2026-12-11 (owner: "once green light starts
+    /// thats when it should start fading the song details in"): the box's green light starts as the cover is drawn.
+    /// Was 1300 ms (the green's length: words after the green). Boxes before that firmware still wait for the green.
+    static let songTextDelayMs = 0
     /// A box without `CAPS:words`: the app's copy comes when the green light is done, by the clock (no margin;
     /// owner, 2026-12-09).
     private static let songTextMirrorDelay = Double(songTextDelayMs) / 1000

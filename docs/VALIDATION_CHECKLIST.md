@@ -3,6 +3,13 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## Song details start with the green light (2026-12-11)
+
+- [ ] Aa on, play a new song: the words start fading in the moment the green light comes on (not after it), and the
+      green light keeps animating smoothly while they fade.
+- [ ] Same on a cached song (hit), and with "words at the start" (timed) instead of Aa.
+- [ ] The phone's copy of the words appears at the same moment as the box's.
+
 ## Release gate (branch feat/release-gate, 2026-12-11)
 
 Run the 10 device checks at the end of `docs/RELEASE_AUDIT.md` (pairing, `cachebench`, rapid skips, GIF skip,
