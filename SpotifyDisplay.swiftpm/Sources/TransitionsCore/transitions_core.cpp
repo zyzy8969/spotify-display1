@@ -1212,17 +1212,22 @@ static uint8_t* getQuickMap(int id) {
   if (quickMaps[id]) return quickMaps[id];
   uint8_t* m = (uint8_t*)ps_malloc(CW * CH);
   if (!m) return nullptr;
-  float mn = 1e9f, mx = -1e9f;  // two passes: range, then quantize to 0..250
+  // Each threshold is worked out once (2026-12-11; it was twice, and Heart Iris's is a 16-step search per pixel,
+  // paid in the first frame after boot), kept in a temporary float map, then quantized to 0..250 with the range.
+  float* vals = (float*)malloc(sizeof(float) * CW * CH);
+  float mn = 1e9f, mx = -1e9f;
   for (int y = 0; y < CH; y++)
     for (int x = 0; x < CW; x++) {
       float v = quickThreshold(id, x, y);
+      if (vals) vals[y * CW + x] = v;
       if (v < mn) mn = v;
       if (v > mx) mx = v;
     }
   float span = (mx - mn) > 0 ? (mx - mn) : 1;
   for (int y = 0; y < CH; y++)
     for (int x = 0; x < CW; x++)
-      m[y * CW + x] = (uint8_t)((quickThreshold(id, x, y) - mn) / span * 250.0f);
+      m[y * CW + x] = (uint8_t)(((vals ? vals[y * CW + x] : quickThreshold(id, x, y)) - mn) / span * 250.0f);
+  free(vals);
   quickMaps[id] = m;
   return m;
 }
