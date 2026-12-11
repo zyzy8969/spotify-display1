@@ -13,6 +13,11 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+# Release audit 2026-12-11: the token can only read; Actions are pinned to commit SHAs (a moved tag can't run new
+# code with the GIPHY secret in scope); PlatformIO is pinned.
+permissions:
+  contents: read
+
 jobs:
   # Every transition, every pause, three seeds, three speeds: the core at TX_BASE and at this commit must draw
   # exactly the same panel at every step (tools/txbench). Also prints the host-CPU table used to find slow ones.
@@ -21,7 +26,7 @@ jobs:
     env:
       TX_BASE: 00d32a3e9aad228121118b5400e16b64902085c7  # last commit before the 2026-12-11 optimisation
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Build the base core and this one
@@ -44,7 +49,7 @@ jobs:
         run: |
           python3 tools/txbench/compare.py base.txt head.txt | tee table.txt
           { echo '```'; cat table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: transition-bench
@@ -58,13 +63,13 @@ jobs:
     needs: firmware
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0  # the firmware's build number is the commit time of its last change
 
       # The box firmware (built once, in the firmware job) goes inside the app, which offers it as
       # "Update your box" (BLE_PROTOCOL 1.39).
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: box-firmware
           path: fw
@@ -106,7 +111,7 @@ jobs:
           cp fw/firmware.bin fw/firmware.version Payload/SpotifyDisplay.app/
           zip -qry SpotifyDisplay-unsigned.ipa Payload
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: SpotifyDisplay-unsigned-ipa
           path: SpotifyDisplay-unsigned.ipa
@@ -126,14 +131,14 @@ jobs:
   firmware:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       - name: Install PlatformIO
-        run: pip install platformio
+        run: pip install platformio==6.2.0
       - name: Compile firmware
         run: pio run -e esp32-s3-devkitc-1
       - name: Keep the firmware for the app build
@@ -141,7 +146,7 @@ jobs:
           mkdir fw
           cp .pio/build/esp32-s3-devkitc-1/firmware.bin fw/
           git log -1 --format=%ct -- src tools/fw_version.py SpotifyDisplay.swiftpm/Sources/TransitionsCore > fw/firmware.version
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: box-firmware
           path: fw
