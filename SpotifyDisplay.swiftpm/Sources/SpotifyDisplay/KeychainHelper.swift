@@ -4,17 +4,26 @@ import Security
 enum KeychainHelper {
     private static let service = "com.spotifydisplay.tokens"
 
-    static func save(_ value: String, account: String) {
+    /// Updates the item in place, or adds it (release audit 2026-12-11: it used to delete first and ignore the add's
+    /// result, so a failed add, e.g. while the phone is locked, lost the sign-in). False = not stored.
+    @discardableResult
+    static func save(_ value: String, account: String) -> Bool {
         let data = Data(value.utf8)
-        delete(account: account)
-        let query: [String: Any] = [
+        let match: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: account
+        ]
+        let changes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ]
-        SecItemAdd(query as CFDictionary, nil)
+        let updated = SecItemUpdate(match as CFDictionary, changes as CFDictionary)
+        if updated == errSecSuccess { return true }
+        guard updated == errSecItemNotFound else { return false }
+        var add = match
+        add.merge(changes) { $1 }
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
     static func load(account: String) -> String? {

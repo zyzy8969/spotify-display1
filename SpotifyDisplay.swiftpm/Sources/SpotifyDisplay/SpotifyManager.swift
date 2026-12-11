@@ -159,6 +159,8 @@ final class SpotifyManager: ObservableObject {
 
         let verifier = Self.codeVerifier()
         let challenge = Self.codeChallenge(for: verifier)
+        // OAuth `state` (release audit 2026-12-11): a redirect this sign-in did not start is refused.
+        let state = Self.codeVerifier()
 
         var comp = URLComponents(string: "https://accounts.spotify.com/authorize")!
         comp.queryItems = [
@@ -168,7 +170,8 @@ final class SpotifyManager: ObservableObject {
             // user-read-playback-state: needed by GET /me/player/queue for cover prefetch.
             URLQueryItem(name: "scope", value: "user-read-currently-playing user-read-playback-state user-modify-playback-state"),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
-            URLQueryItem(name: "code_challenge", value: challenge)
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "state", value: state)
         ]
 
         guard let authURL = comp.url else {
@@ -193,6 +196,10 @@ final class SpotifyManager: ObservableObject {
                             let url,
                             let pieces = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
                         else {
+                            cont.resume(throwing: SpotifyDisplayError.authFailed)
+                            return
+                        }
+                        guard pieces.first(where: { $0.name == "state" })?.value == state else {
                             cont.resume(throwing: SpotifyDisplayError.authFailed)
                             return
                         }
@@ -1226,7 +1233,9 @@ final class SpotifyManager: ObservableObject {
             accessExpiry = Date().addingTimeInterval(TimeInterval(sec - 60))
         }
         if let rt = tr.refresh_token {
-            KeychainHelper.save(rt, account: kRefresh)
+            if !KeychainHelper.save(rt, account: kRefresh) {
+                lastError = "Couldn't keep your Spotify sign-in on this phone. You may have to sign in again."
+            }
         }
     }
 
@@ -1280,7 +1289,9 @@ final class SpotifyManager: ObservableObject {
             accessExpiry = Date().addingTimeInterval(TimeInterval(sec - 60))
         }
         if let rt = tr.refresh_token {
-            KeychainHelper.save(rt, account: kRefresh)
+            if !KeychainHelper.save(rt, account: kRefresh) {
+                lastError = "Couldn't keep your Spotify sign-in on this phone. You may have to sign in again."
+            }
         }
     }
 

@@ -69,6 +69,11 @@ for name in swift_files:
 # Brand fonts (Resources/Fonts/*.ttf), copied into the app bundle; FontRegistry loads them.
 FONT_DIR = os.path.join(SRC_DIR, "Resources", "Fonts")
 font_files = sorted(f for f in os.listdir(FONT_DIR) if f.endswith(".ttf")) if os.path.isdir(FONT_DIR) else []
+# Bundle path of each copied resource: fonts, plus Apple's privacy manifest (required for App Store uploads).
+res_path = {name: f"Resources/Fonts/{name}" for name in font_files}
+if os.path.isfile(os.path.join(SRC_DIR, "Resources", "PrivacyInfo.xcprivacy")):
+    font_files.append("PrivacyInfo.xcprivacy")
+    res_path["PrivacyInfo.xcprivacy"] = "Resources/PrivacyInfo.xcprivacy"
 for name in font_files:
     file_refs[name] = uid("ref.font." + name)
     build_files[name] = uid("build.font." + name)
@@ -112,7 +117,7 @@ p(f"\t\t{TEST_PRODUCT_REF} /* SpotifyDisplayTests.xctest */ = {{isa = PBXFileRef
 for name in test_files:
     p(f"\t\t{file_refs[name]} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {name}; sourceTree = \"<group>\"; }};")
 for name in font_files:
-    p(f"\t\t{file_refs[name]} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = file; path = \"Resources/Fonts/{name}\"; sourceTree = \"<group>\"; }};")
+    p(f"\t\t{file_refs[name]} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = file; path = \"{res_path[name]}\"; sourceTree = \"<group>\"; }};")
 p("/* End PBXFileReference section */")
 p("")
 
