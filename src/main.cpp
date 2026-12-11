@@ -1745,7 +1745,15 @@ static bool fwStretchDrawing = false;
 static uint32_t fwStepStartUs = 0;
 static void ledUpdate();  // status LED, defined below; also stepped during transitions
 static void ledApplyDrawStart();  // cache hit: light the LED together with TRANSITION_START (below)
+// Serial `bench` (2026-12-11): the slowest drawing step (work between two pauses) of the transition being timed.
+static bool txBenchOn = false;
+static uint32_t txBenchWorstUs = 0, txBenchWaitUs = 0;
 static void fwWaitUs(void*, uint32_t us) {
+  if (txBenchOn) {
+    const uint32_t work = micros() - fwStepStartUs;
+    if (work > txBenchWorstUs) txBenchWorstUs = work;
+    txBenchWaitUs += us;
+  }
   ledUpdate();  // loop() is blocked while a transition draws: animate the LED between its frames
   if (fwStretchDrawing && fwSpeed < 1.0f) {
     const uint32_t work = micros() - fwStepStartUs;
@@ -2758,6 +2766,67 @@ void setup() {
 
   Serial.println("SETUP COMPLETE - BLE MODE ACTIVE.");
   Serial.flush();
+}
+
+// Type `bench` in the serial monitor (921600): every transition is drawn once on the panel at speed 1 with a fixed
+// seed, from the cover on screen to its colour negative, and timed. One line each:
+//   TXB <index> <name> total=<ms> worstStep=<ms> waits=<ms> work=<ms>
+// `work` = total - waits = drawing and maths. A frame-composed step can't go below ~23 ms (one 115,200-byte
+// frame at 40 MHz). Ignores the app meanwhile; the cover is put back at the end.
+static void txBenchRun() {
+  uint16_t* target = (uint16_t*)ps_malloc(IMAGE_SIZE);
+  uint16_t* oldF = (uint16_t*)ps_malloc(IMAGE_SIZE);
+  if (!target || !oldF || !composeBuffer) {
+    Serial.println("TXB: not enough PSRAM");
+    free(target);
+    free(oldF);
+    return;
+  }
+  for (int i = 0; i < DISPLAY_WIDTH * DISPLAY_HEIGHT; i++) target[i] = (uint16_t)~imageBuffer[i];
+  memcpy(oldF, imageBuffer, IMAGE_SIZE);
+  tx_set_speed(1.0f);
+  fwSpeed = 1.0f;
+  fwStretchDrawing = false;
+  Serial.println("TXB start: index name total worstStep waits work (ms)");
+  uint32_t sum = 0;
+  for (int t = 0; t < TRANSITION_COUNT; t++) {
+    if (isRetiredTransition((TransitionType)t)) continue;
+    gfx->draw16bitRGBBitmap(0, 0, oldF, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+    txBenchWorstUs = 0;
+    txBenchWaitUs = 0;
+    txBenchOn = true;
+    const uint32_t t0 = micros();
+    fwStepStartUs = t0;
+    const int drawn = tx_run(&FW_PANEL, t, oldF, target, composeBuffer, 0xC0FFEEu);
+    const uint32_t total = micros() - t0;
+    txBenchOn = false;
+    sum += total;
+    Serial.printf("TXB %d %s total=%lu worstStep=%lu waits=%lu work=%lu%s\n", t, tx_name(t),
+                  (unsigned long)(total / 1000), (unsigned long)(txBenchWorstUs / 1000),
+                  (unsigned long)(txBenchWaitUs / 1000), (unsigned long)((total - txBenchWaitUs) / 1000),
+                  drawn != t ? " (drew another)" : "");
+    ledUpdate();
+  }
+  Serial.printf("TXB done: %lu ms for all\n", (unsigned long)(sum / 1000));
+  gfx->draw16bitRGBBitmap(0, 0, imageBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+  if (prevBuffer) memcpy(prevBuffer, imageBuffer, IMAGE_SIZE);  // the next transition starts from the cover again
+  free(target);
+  free(oldF);
+}
+
+static void serialCommandStep() {
+  static char line[16];
+  static uint8_t n = 0;
+  while (Serial.available()) {
+    const char c = (char)Serial.read();
+    if (c == '\n' || c == '\r') {
+      line[n] = 0;
+      if (n && strcmp(line, "bench") == 0) txBenchRun();
+      n = 0;
+    } else if (n < sizeof(line) - 1) {
+      line[n++] = c;
+    }
+  }
 }
 
 void flushSerialInput() {
@@ -4632,6 +4701,7 @@ static void boxManageStep() {
 }
 
 void loop() {
+  serialCommandStep();  // `bench`: time every transition on the panel (2026-12-11)
   ledPoll();
   boxManageStep();
   waitingScreenFlashStep();  // searching: the screen's blue squares flash with the LED
