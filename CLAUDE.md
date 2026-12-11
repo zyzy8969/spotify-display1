@@ -74,6 +74,14 @@ pio device monitor -b 921600
 pio device list
 ```
 
+Type `bench` in the serial monitor to draw and time every transition on the panel (`TXB <index> <name> total=…
+worstStep=… waits=… work=…`, 2026-12-11).
+
+Transition core golden check (CI job `transitions`, no device): `tools/txbench/harness.cpp` draws every index × 3
+seeds × 3 speeds into memory and hashes the panel at every pause; CI builds it against the core at `TX_BASE` and at
+HEAD and `tools/txbench/compare.py` fails on any difference. A core change must keep every step's pixels, or move
+`TX_BASE` on purpose with the owner's OK. Needs `g++` (none on the owner's PC: CI only).
+
 `platformio.ini` hardcodes `upload_port`/`monitor_port` as `COM6` (upload at 921600 baud); change it if the board
 enumerates elsewhere. There is no firmware test suite (`test/` holds only a README).
 
@@ -231,7 +239,7 @@ Changes here need on-device stress testing (rapid skip, disconnect mid-transfer)
 ## Project tracking
 
 `PROJECT_STATUS.md` is the most recent state snapshot and wins over `TODO_SWIFT.md` (the longer
-roadmap and bug backlog) where they disagree. `docs/DEV_HANDOFF.md` records what was last
+roadmap and bug backlog) where they disagree. `docs/BUG_REGRESSIONS.md` lists every fix commit and what pins it (a test or the device checklist). `docs/DEV_HANDOFF.md` records what was last
 committed and what still needs device verification.
 
 The iOS UI follows the user's Design canvas mockup. Two user-selectable themes remain (Serif was

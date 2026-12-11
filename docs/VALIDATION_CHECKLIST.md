@@ -3,6 +3,16 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## Transitions at the panel's ceiling (branch feat/transitions-ceiling, 2026-12-11)
+
+Wipe left/right, circular, diagonal (both) and four-corner now draw whole row runs instead of single pixels; CI
+proved every step draws the same pixels as before. The rest of the core is unchanged unless noted in the commit.
+- [ ] Serial monitor, type `bench`: every transition draws once and prints a `TXB` line; send me the whole list
+      (worstStep near 23 ms = a full frame at 40 MHz, the ceiling). The cover comes back at the end.
+- [ ] Those 6 look the same as before and finish quicker (they were the slowest "simple" ones).
+- [ ] App: a garbled or unknown transition number never crashes the app (fuzz tested in CI; nothing to do on device
+      unless something odd shows up).
+
 ## Faster covers + updates, app named "the box" (BLE 1.43, branch feat/fast-pipeline, 2026-12-10)
 
 - [ ] Home screen name is "the box"; the Bluetooth permission text says "the box".
