@@ -813,6 +813,11 @@ final class BLEManager: NSObject, ObservableObject {
         rawValue: UserDefaults.standard.string(forKey: "songTextAlign") ?? "") ?? .auto {
         didSet { UserDefaults.standard.set(songTextAlign.rawValue, forKey: "songTextAlign"); refreshSongTextSoon() }
     }
+    /// Typeface of the words (key `songTextFont`; app-side only, like the alignment).
+    @Published var songTextFont: SongTextFont = SongTextFont(
+        rawValue: UserDefaults.standard.string(forKey: "songTextFont") ?? "") ?? .standard {
+        didSet { UserDefaults.standard.set(songTextFont.rawValue, forKey: "songTextFont"); refreshSongTextSoon() }
+    }
     /// How long the words fade in and out, in milliseconds (key `songTextFadeMs`; Slow 1500 / Normal 1000 /
     /// Fast 500, default Normal). Goes out as `fadeMs` in the next words message; the app's copy uses it too.
     @Published var songTextFadeMs: Int = {
@@ -914,9 +919,10 @@ final class BLEManager: NSObject, ObservableObject {
     private func songTextLayoutFor(_ names: (title: String, artist: String), style: SongTextStyle) -> SongTextLayout? {
         let screen = style.place == .screen
         let align = songTextAlign.resolved(screen: screen)
-        let key = "\(names.title)\u{1F}\(names.artist)\u{1F}\(screen)\u{1F}\(align.rawValue)"
+        let key = "\(names.title)\u{1F}\(names.artist)\u{1F}\(screen)\u{1F}\(align.rawValue)\u{1F}\(songTextFont.rawValue)"
         if let hit = songTextLayoutCache[key] { return hit }
-        guard let made = SongTextRenderer.make(title: names.title, artist: names.artist, screen: screen, align: align)
+        guard let made = SongTextRenderer.make(title: names.title, artist: names.artist, screen: screen, align: align,
+                                              font: songTextFont)
         else { return nil }
         if songTextLayoutCache.count > 24 { songTextLayoutCache.removeAll() }
         songTextLayoutCache[key] = made

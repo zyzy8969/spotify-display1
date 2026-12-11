@@ -59,6 +59,49 @@ enum SongTextAlign: String, CaseIterable {
     }
 }
 
+/// The typeface of the words (key `songTextFont`, owner 2026-12-11: "we should be able to choose what font for
+/// song details"). Only fonts every iPhone has. The words reach the box as a drawn mask, so this is app-side only:
+/// nothing about it goes over the air and any board shows it.
+enum SongTextFont: String, CaseIterable {
+    case standard, rounded, serif, mono, narrow, chalk, marker, typewriter
+
+    var title: String {
+        switch self {
+        case .standard: return "Default"
+        case .rounded: return "Rounded"
+        case .serif: return "Serif"
+        case .mono: return "Mono"
+        case .narrow: return "Narrow"
+        case .chalk: return "Chalk"
+        case .marker: return "Marker"
+        case .typewriter: return "Typewriter"
+        }
+    }
+
+    /// `bold`: the title's weight; otherwise the artist's (semibold where the family has it).
+    func font(_ size: CGFloat, bold: Bool) -> UIFont {
+        let weight: UIFont.Weight = bold ? .bold : .semibold
+        let system = UIFont.systemFont(ofSize: size, weight: weight)
+        func design(_ d: UIFontDescriptor.SystemDesign) -> UIFont {
+            system.fontDescriptor.withDesign(d).map { UIFont(descriptor: $0, size: size) } ?? system
+        }
+        /// A named face: `heavy` for the title, `light` for the artist (the same name when the family has one weight).
+        func named(_ heavy: String, _ light: String) -> UIFont {
+            UIFont(name: bold ? heavy : light, size: size) ?? system
+        }
+        switch self {
+        case .standard: return system
+        case .rounded: return design(.rounded)
+        case .serif: return design(.serif)
+        case .mono: return design(.monospaced)
+        case .narrow: return UIFont.systemFont(ofSize: size, weight: weight, width: .condensed)
+        case .chalk: return named("ChalkboardSE-Bold", "ChalkboardSE-Regular")
+        case .marker: return named("MarkerFelt-Wide", "MarkerFelt-Wide")
+        case .typewriter: return named("AmericanTypewriter-Bold", "AmericanTypewriter-Semibold")
+        }
+    }
+}
+
 /// Where the words' colours come from. Stored under `songTextColors` ("custom" and "auto" were the first two).
 enum SongTextColourMode: String, CaseIterable {
     case auto, cover, custom
@@ -189,7 +232,9 @@ enum SongTextRenderer {
 
     /// `screen`: the whole-screen layout (BLE 1.37), otherwise the band along an edge. `align` as picked
     /// (`.auto` = right for a band, left for the whole screen).
-    static func make(title: String, artist: String, screen: Bool = false, align: SongTextAlign = .auto) -> SongTextLayout? {
+    static func make(title: String, artist: String, screen: Bool = false, align: SongTextAlign = .auto,
+                     font: SongTextFont = .standard) -> SongTextLayout? {
+        face = font
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty || !artist.isEmpty else { return nil }
@@ -215,8 +260,11 @@ enum SongTextRenderer {
         return attempt(title: title, artist: artist, size: minSize, strict: false, screen: screen, align: how)
     }
 
+    /// The typeface of the layout being made (set by `make`; layouts are made on the main thread only).
+    private static var face: SongTextFont = .standard
+
     private static func fonts(_ size: CGFloat) -> (UIFont, UIFont) {
-        (UIFont.systemFont(ofSize: size, weight: .bold), UIFont.systemFont(ofSize: max(13, (size * 0.72).rounded()), weight: .semibold))
+        (face.font(size, bold: true), face.font(max(13, (size * 0.72).rounded()), bold: false))
     }
 
     private static func attempt(title: String, artist: String, size: CGFloat, strict: Bool, screen: Bool,
@@ -315,7 +363,7 @@ enum SongTextRenderer {
                     if lines.isEmpty { continue }
                     var h: CGFloat = 0
                     for l in lines {
-                        let f = UIFont.systemFont(ofSize: l.size, weight: l.bold ? .bold : .semibold)
+                        let f = face.font(l.size, bold: l.bold)
                         h += f.lineHeight
                     }
                     h += gap
@@ -339,7 +387,7 @@ enum SongTextRenderer {
         var firstArtist = true
         for l in lines {
             let size = max(6, l.size * bestScale)
-            let f = UIFont.systemFont(ofSize: size, weight: l.bold ? .bold : .semibold)
+            let f = face.font(size, bold: l.bold)
             if !l.bold && firstArtist { total += gap; firstArtist = false }
             sized.append((l, size, f))
             total += f.lineHeight
@@ -381,7 +429,7 @@ enum SongTextRenderer {
         let m = words.count
         guard m > 0 else { return [[]] }
         let ref: CGFloat = 20
-        let font = UIFont.systemFont(ofSize: ref, weight: bold ? .bold : .semibold)
+        let font = face.font(ref, bold: bold)
         // w[j][i]: natural width of words j..<i at the reference size.
         var w = [[CGFloat]](repeating: [CGFloat](repeating: 0, count: m + 1), count: m + 1)
         for j in 0..<m {

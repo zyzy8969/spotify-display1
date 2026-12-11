@@ -480,6 +480,10 @@ struct SongDetailsPage: View {
                 SongAlignPicker(selection: Binding(get: { bleManager.songTextEffectiveAlign },
                                                    set: { bleManager.songTextAlign = $0 }))
             }
+            BoxSection(label: "Font") {
+                SongFontPicker(selection: Binding(get: { bleManager.songTextFont },
+                                                  set: { bleManager.songTextFont = $0 }))
+            }
             // Top and bottom bands dim too (owner, 2026-12-09); 100% is the solid band.
             BoxSection(label: "Dim the cover") {
                 StatsPanel {
@@ -796,6 +800,52 @@ private struct SongAlignPicker: View {
     }
 }
 
+/// One chip per typeface, each showing "Aa" in that face; scrolls sideways (eight do not fit across a phone).
+private struct SongFontPicker: View {
+    @Environment(\.uiScale) private var ui
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var selection: SongTextFont
+    @Namespace private var slot
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(SongTextFont.allCases, id: \.self) { value in
+                        let on = value == selection
+                        Button {
+                            withAnimation(reduceMotion ? nil : FluidSpring.snap) { selection = value }
+                        } label: {
+                            VStack(spacing: 3) {
+                                Text("Aa").font(Font(value.font(20 * ui, bold: true) as CTFont))
+                                Text(value.title).themeText(.footnote)
+                            }
+                            .foregroundStyle(on ? theme.ink : theme.inkFaint)
+                            .frame(minWidth: 72 * ui, minHeight: 52 * ui)
+                            .background {
+                                if on {
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .fill(theme.background)
+                                        .matchedGeometryEffect(id: "slot", in: slot)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(value)
+                        .accessibilityLabel("\(value.title) font")
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+                .padding(3)
+            }
+            .onAppear { proxy.scrollTo(selection, anchor: .center) }
+        }
+        .background(RoundedRectangle(cornerRadius: theme.buttonCornerRadius).fill(theme.artSurface))
+    }
+}
+
 /// The top of Song details: a square with the current song's cover (a "Midnight City / M83" gradient when nothing
 /// is playing) and the words drawn by the same `SongTextMirror` the player uses, from the settings being edited.
 /// Always shown while the page is open, even with Aa off; it follows every change and every song change with the
@@ -823,7 +873,7 @@ private struct SongDetailsPreview: View {
 
     /// Everything the layout depends on, so it is laid out again only when one of them changes.
     private var layoutKey: String {
-        "\(names.title)|\(names.artist)|\(style.place.rawValue)|\(bleManager.songTextEffectiveAlign.rawValue)"
+        "\(names.title)|\(names.artist)|\(style.place.rawValue)|\(bleManager.songTextEffectiveAlign.rawValue)|\(bleManager.songTextFont.rawValue)"
     }
 
     private var fade: Animation? {
@@ -852,7 +902,8 @@ private struct SongDetailsPreview: View {
         .animation(fade, value: coverID)
         .task(id: layoutKey) {
             layout = SongTextRenderer.make(title: names.title, artist: names.artist,
-                                           screen: style.place == .screen, align: bleManager.songTextEffectiveAlign)
+                                           screen: style.place == .screen, align: bleManager.songTextEffectiveAlign,
+                                           font: bleManager.songTextFont)
         }
         .task(id: bleManager.currentAlbumArt) {
             let art = bleManager.currentAlbumArt
