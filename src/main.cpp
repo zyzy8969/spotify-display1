@@ -615,6 +615,13 @@ static char ownerId[18] = {0};          // the owner's identity address, "" = no
 static uint8_t* fwBuf = nullptr;        // PSRAM: the whole new firmware, written to flash only once complete
 volatile uint32_t fwSize = 0, fwGot = 0;
 static uint8_t fwMd5[16];
+// Release audit 2026-12-11: a second begin used to change fwSize (and fwGot) from the Bluetooth task while fwBuf still
+// had the old size, so the next pieces could be copied past its end, and loop() could free fwBuf under a copy.
+// Now the begin only records a request (fwReq*), and fwBuf / fwSize / fwGot change together, only under fwMux, which
+// fwPiece also holds while it copies.
+static portMUX_TYPE fwMux = portMUX_INITIALIZER_UNLOCKED;
+volatile uint32_t fwReqSize = 0;
+static uint8_t fwReqMd5[16];
 static bool animSacrificed = false;      // the GIF memory was given up to fit an update: restart after a failure
 static uint8_t bootCrashes = 0;          // crash resets in a row (NVS "boot"), 3 = go back to the other firmware slot
 volatile bool fwBeginPending = false, fwCommitPending = false, fwBad = false;
@@ -626,9 +633,25 @@ static bool fwFlashing = false;          // Update.begin succeeded for this atte
 
 // One update piece, from ffe7 (op 0x02) or an L2CAP record 0x03 (1.43). NimBLE host task: copy only.
 static void fwPiece(uint32_t offset, const uint8_t* bytes, uint32_t n) {
-    if (!fwBuf || offset != fwGot || offset + n > fwSize) { fwBad = true; return; }
-    memcpy(fwBuf + offset, bytes, n);
-    fwGot = offset + n;
+    portENTER_CRITICAL(&fwMux);
+    if (!fwBuf || offset != fwGot || n > fwSize || offset > fwSize - n) {
+        fwBad = true;
+    } else {
+        memcpy(fwBuf + offset, bytes, n);  // at most one L2CAP record / one write (4 KB): microseconds
+        fwGot = offset + n;
+    }
+    portEXIT_CRITICAL(&fwMux);
+}
+
+// loop() only: take fwBuf away (pieces arriving now are refused) and free it.
+static void fwDropBuffer() {
+    portENTER_CRITICAL(&fwMux);
+    uint8_t* b = fwBuf;
+    fwBuf = nullptr;
+    fwSize = 0;
+    fwGot = 0;
+    portEXIT_CRITICAL(&fwMux);
+    free(b);
 }
 
 // Server callbacks - handle connection/disconnection events
@@ -1314,6 +1337,18 @@ static void imageWrite(const std::string& value, uint8_t kind) {
 
             // Subsequent writes are image data chunks
             size_t chunkSize = value.length();
+            // Audit 2026-12-11: loop() can reset the transfer while this task is here (a cache check during a GIF
+            // upload), so read the shared state once and check the copy against the buffer it really lands in.
+            const uint32_t expNow = expectedSize, gotNow = receivedBytes;
+            const bool animNow = rxAnim, packedNow = rxCompressed;
+            uint8_t* const dstNow = animNow ? animPacked : (packedNow ? rxPacked : (uint8_t*)rxBuffer);
+            const size_t capNow = animNow ? animPackedCap : (size_t)IMAGE_SIZE;
+            if (!dstNow || expNow == 0 || chunkSize > capNow || gotNow > capNow - chunkSize) {
+                notifyImageTransferRejected("ERROR: Buffer overflow");
+                imageState = WAITING_FOR_SIZE;
+                receivedBytes = 0;
+                return;
+            }
 
             if (receivedBytes + chunkSize > expectedSize) {
                 Serial.println("ERROR: Buffer overflow");
@@ -1331,13 +1366,12 @@ static void imageWrite(const std::string& value, uint8_t kind) {
               rxFirstChunkMs = millis();
               rxTransferSeq++;
             }
-            uint8_t* dst = rxAnim ? animPacked : (rxCompressed ? rxPacked : (uint8_t*)rxBuffer);
-            memcpy(dst + receivedBytes, value.data(), chunkSize);
-            receivedBytes += chunkSize;
+            memcpy(dstNow + gotNow, value.data(), chunkSize);
+            receivedBytes = gotNow + chunkSize;
 
             // Log progress (every 10KB or final)
             if (receivedBytes % 10240 == 0 || receivedBytes == expectedSize) {
-                uint8_t progress = (receivedBytes * 100) / expectedSize;
+                uint8_t progress = expectedSize ? (uint8_t)((uint64_t)receivedBytes * 100 / expectedSize) : 0;
                 Serial.printf("BLE Progress: %d%%\n", progress);
             }
 
@@ -1400,6 +1434,11 @@ volatile bool l2capBroken = false;  // a malformed record: framing is lost, so i
 volatile uint32_t l2capSdus = 0;
 
 class L2capCallbacks : public NimBLEL2CAPChannelCallbacks {
+    // Audit 2026-12-11: the library accepts any channel by default, so a stranger nearby could take the only slot
+    // (COC_MAX_NUM 1) and reset the record parser. Only a link that finished pairing with the owner may open it.
+    bool shouldAcceptConnection(NimBLEL2CAPChannel* channel) override {
+        return deviceConnected && linkAuthed && channel && channel->getConnHandle() == peerConnHandle;
+    }
     void onConnect(NimBLEL2CAPChannel* channel, uint16_t negotiatedMTU) override {
         l2RecHdrHave = 0;
         l2Rec.clear();
@@ -1410,7 +1449,7 @@ class L2capCallbacks : public NimBLEL2CAPChannelCallbacks {
     }
     void onRead(NimBLEL2CAPChannel* channel, std::vector<uint8_t>& data) override {
         l2capSdus++;
-        if (l2capBroken || !linkAuthed) return;
+        if (l2capBroken || !linkAuthed || !channel || channel->getConnHandle() != peerConnHandle) return;
         size_t i = 0;
         while (i < data.size()) {
             if (l2RecHdrHave < 3) {
@@ -1614,11 +1653,9 @@ class BoxCallbacks: public NimBLECharacteristicCallbacks {
         if (!len) return;
         if (v[0] == BOX_OP_FW_BEGIN && len == 21) {
             if (fwBeginPending || fwCommitPending) return;  // loop() has not taken the last one yet
-            fwSize = (uint32_t)v[1] | ((uint32_t)v[2] << 8) | ((uint32_t)v[3] << 16) | ((uint32_t)v[4] << 24);
-            memcpy(fwMd5, v + 5, 16);
-            fwGot = 0;
-            fwBad = false;
-            fwBeginPending = true;
+            fwReqSize = (uint32_t)v[1] | ((uint32_t)v[2] << 8) | ((uint32_t)v[3] << 16) | ((uint32_t)v[4] << 24);
+            memcpy(fwReqMd5, v + 5, 16);
+            fwBeginPending = true;  // loop() sets up the buffer; pieces are refused until it has
         } else if (v[0] == BOX_OP_FW_DATA && len > 5) {
             const uint32_t offset = (uint32_t)v[1] | ((uint32_t)v[2] << 8) | ((uint32_t)v[3] << 16) | ((uint32_t)v[4] << 24);
             fwPiece(offset, v + 5, (uint32_t)(len - 5));
@@ -2394,6 +2431,9 @@ void setupBLE() {
     NimBLEDevice::setMTU(517);  // 512 payload + 5 header bytes
     // BLE_PROTOCOL 1.39: bonded, encrypted, with a code this screen shows (LE Secure Connections).
     NimBLEDevice::setSecurityAuth(true, true, true);
+    // Audit 2026-12-11: refuse legacy pairing. Its 6-digit key can be brute-forced from a sniffed pairing, and an
+    // attacker in the middle could strip the Secure Connections bit. Every iPhone since iOS 8 pairs with SC.
+    ble_hs_cfg.sm_sc_only = 1;
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
     NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
     NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
@@ -2649,11 +2689,13 @@ void setup() {
 
   if (!sdInitialized) {
     showTroubleshooting();
-    Serial.println("FATAL: SD card initialization failed!");
-    Serial.println("Caching is REQUIRED for this project");
+    Serial.println("SD card initialization failed: running without the cache");
     Serial.flush();
+    // Audit 2026-12-11: this used to halt for good, so Bluetooth never started and not even an app update could
+    // reach the box. Now it says so for a few seconds and runs without a cache: every cover is a miss and is sent
+    // whole, saves fail quietly (SD calls on an unmounted card return errors), and a card needs a restart.
     showNoCardScreen();
-    while(1) delay(1000); // Halt - SD card required
+    delay(4000);
   }
 
   // Create cache directory if it doesn't exist
@@ -3079,16 +3121,26 @@ bool isCached(uint8_t* cacheKey) {
   return SD.exists(getCacheShardFileName(cacheKey));
 }
 
-uint32_t computeCRC32(const uint8_t* data, size_t len) {
-  uint32_t crc = 0xFFFFFFFFu;
-  for (size_t i = 0; i < len; i++) {
-    crc ^= data[i];
-    for (int b = 0; b < 8; b++) {
-      uint32_t mask = -(crc & 1u);
-      crc = (crc >> 1) ^ (0xEDB88320u & mask);
-    }
+// CRC-32 (reflected, poly 0xEDB88320), one table step per byte (2026-12-11; was 8 bit steps per byte, ~19 ms for a
+// cover). Same values as before, so every file already on a card still checks.
+static uint32_t crcTable[256];
+static bool crcTableReady = false;
+static void crcTableInit() {
+  for (uint32_t i = 0; i < 256; i++) {
+    uint32_t c = i;
+    for (int b = 0; b < 8; b++) c = (c >> 1) ^ (0xEDB88320u & -(c & 1u));
+    crcTable[i] = c;
   }
-  return ~crc;
+  crcTableReady = true;
+}
+static uint32_t crc32Update(uint32_t crc, const uint8_t* data, size_t len) {
+  if (!crcTableReady) crcTableInit();
+  for (size_t i = 0; i < len; i++) crc = (crc >> 8) ^ crcTable[(crc ^ data[i]) & 0xFF];
+  return crc;
+}
+
+uint32_t computeCRC32(const uint8_t* data, size_t len) {
+  return ~crc32Update(0xFFFFFFFFu, data, len);
 }
 
 // Load image from SD card cache
@@ -3101,52 +3153,45 @@ bool loadFromCache(uint8_t* cacheKey) {
 
   if (!file) {
     Serial.println("ERROR: Cache file not found");
+    cacheIndexRemove(cacheKey);  // audit 2026-12-11: or every later probe says "hit", fails, and costs a transfer
     return false;
   }
 
-  size_t fileSize = file.size();
-  const size_t expectedWithCRC = IMAGE_SIZE + 4;
-  if (fileSize != IMAGE_SIZE && fileSize != expectedWithCRC) {
+  // Audit 2026-12-11: a cover is read into scratch (composeBuffer, free between draws) with its CRC worked out as
+  // each piece lands, and only a cover that checks reaches imageBuffer. Before, a short read or a bad sector left
+  // garbage in imageBuffer, which the words band and the next transition read as "the picture on screen".
+  // Files without the CRC trailer are refused: this firmware writes none into /cache/XY.
+  const size_t fileSize = file.size();
+  if (fileSize != IMAGE_SIZE + 4) {
     Serial.printf("ERROR: Cache size mismatch %d\n", (int)fileSize);
     file.close();
     removeCacheFileAndIndex(filename, cacheKey);
     return false;
   }
-
-  // Read directly into image buffer
-  size_t bytesRead = file.read((uint8_t*)imageBuffer, IMAGE_SIZE);
-  if (bytesRead != IMAGE_SIZE) {
-    Serial.printf("ERROR: Cache read failed %d\n", bytesRead);
-    file.close();
+  uint8_t* const dst = composeBuffer ? (uint8_t*)composeBuffer : (uint8_t*)imageBuffer;
+  const size_t CACHE_READ_PIECE = 16384;  // big reads (multi-block SD transfers), CRC while the cache is warm
+  uint32_t crc = 0xFFFFFFFFu;
+  size_t got = 0;
+  while (got < IMAGE_SIZE) {
+    const size_t want = min(CACHE_READ_PIECE, (size_t)IMAGE_SIZE - got);
+    const size_t n = file.read(dst + got, want);
+    if (n != want) break;
+    crc = crc32Update(crc, dst + got, n);
+    got += n;
+  }
+  uint8_t crcBytes[4];
+  const bool readOk = got == IMAGE_SIZE && file.read(crcBytes, 4) == 4;
+  file.close();
+  const uint32_t expectedCrc = readOk ? ((uint32_t)crcBytes[0] | ((uint32_t)crcBytes[1] << 8) |
+                                         ((uint32_t)crcBytes[2] << 16) | ((uint32_t)crcBytes[3] << 24)) : 0;
+  if (!readOk || ~crc != expectedCrc) {
+    Serial.printf("ERROR: Cache %s (%u of %u bytes)\n", readOk ? "CRC mismatch" : "read failed",
+                  (unsigned)got, (unsigned)IMAGE_SIZE);
+    cacheCRCErrors++;
     removeCacheFileAndIndex(filename, cacheKey);
     return false;
   }
-
-  if (fileSize == expectedWithCRC) {
-    uint8_t crcBytes[4];
-    size_t crcRead = file.read(crcBytes, 4);
-    if (crcRead != 4) {
-      Serial.println("ERROR: Cache CRC read failed");
-      file.close();
-      cacheCRCErrors++;
-      removeCacheFileAndIndex(filename, cacheKey);
-      return false;
-    }
-    uint32_t expectedCrc = (uint32_t)crcBytes[0]
-                         | ((uint32_t)crcBytes[1] << 8)
-                         | ((uint32_t)crcBytes[2] << 16)
-                         | ((uint32_t)crcBytes[3] << 24);
-    uint32_t actualCrc = computeCRC32((uint8_t*)imageBuffer, IMAGE_SIZE);
-    if (actualCrc != expectedCrc) {
-      Serial.printf("ERROR: Cache CRC mismatch expected=0x%08lX actual=0x%08lX\n",
-                    (unsigned long)expectedCrc, (unsigned long)actualCrc);
-      file.close();
-      cacheCRCErrors++;
-      removeCacheFileAndIndex(filename, cacheKey);
-      return false;
-    }
-  }
-  file.close();
+  if (dst != (uint8_t*)imageBuffer) memcpy(imageBuffer, dst, IMAGE_SIZE);
   if (!cacheIndexContains(cacheKey)) cacheIndexInsert(cacheKey);
 
   unsigned long loadTime = millis() - startTime;
@@ -4393,13 +4438,6 @@ static String gifCachePath(const uint8_t* key) {
   return String(name);
 }
 
-static uint32_t crc32Update(uint32_t crc, const uint8_t* data, size_t len) {
-  for (size_t i = 0; i < len; i++) {
-    crc ^= data[i];
-    for (int b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1u));
-  }
-  return crc;
-}
 
 // The GIF being written to SD, a chunk at a time (animSaveStep), so the GIF on screen keeps its pace.
 // File: the 16-byte "ANIM" header, the body exactly as it came over BLE, CRC32 of the body (u32 LE).
@@ -4613,9 +4651,7 @@ static void boxManageStep() {
   if (!deviceConnected && fwBuf && !fwCommitPending) {  // the phone went away mid-send
     if (fwFlashing) Update.abort();  // the spare slot is half written; the boot slot never changed
     fwFlashing = false;
-    free(fwBuf);
-    fwBuf = nullptr;
-    fwGot = 0;
+    fwDropBuffer();
     if (animSacrificed) ESP.restart();
   }
   // Three crash resets in a row and the box goes back to the other firmware slot; stable for 30 s clears the count.
@@ -4635,25 +4671,35 @@ static void boxManageStep() {
     if (fwFlashing) Update.abort();  // a new start replaces an unfinished one
     fwFlashing = false;
     fwFlashed = 0;
-    free(fwBuf);
-    fwBuf = nullptr;
-    if (fwSize > 0 && fwSize <= FW_MAX_BYTES) {
-      fwBuf = (uint8_t*)ps_malloc(fwSize);
-      if (!fwBuf && animPacked) {  // the GIF store is the one big block: give it up (restart after a failure)
+    fwDropBuffer();
+    const uint32_t reqSize = fwReqSize;
+    memcpy(fwMd5, fwReqMd5, 16);
+    uint8_t* nb = nullptr;
+    // Audit 2026-12-11: never take the GIF store while a GIF is arriving into it (the Bluetooth task copies there).
+    const bool gifArriving = imageState != WAITING_FOR_SIZE && rxAnim;
+    if (reqSize > 0 && reqSize <= FW_MAX_BYTES) {
+      nb = (uint8_t*)ps_malloc(reqSize);
+      if (!nb && animPacked && !gifArriving) {  // the GIF store is the one big block: give it up (restart after a failure)
         animActive = false;
         animPackedGen++;
         free(animPacked);
         animPacked = nullptr;
         animPackedCap = 0;
         animSacrificed = true;
-        fwBuf = (uint8_t*)ps_malloc(fwSize);
+        nb = (uint8_t*)ps_malloc(reqSize);
       }
     }
-    if (fwBuf && !Update.begin(fwSize)) {  // 1.43: the spare slot is opened now, written as pieces arrive
-      free(fwBuf);
-      fwBuf = nullptr;
+    if (nb && !Update.begin(reqSize)) {  // 1.43: the spare slot is opened now, written as pieces arrive
+      free(nb);
+      nb = nullptr;
       boxNotify("FW:error:space");
-    } else if (fwBuf) {
+    } else if (nb) {
+      portENTER_CRITICAL(&fwMux);  // publish buffer and size together: pieces are taken from here on
+      fwBuf = nb;
+      fwSize = reqSize;
+      fwGot = 0;
+      fwBad = false;
+      portEXIT_CRITICAL(&fwMux);
       fwFlashing = true;
       char hex[33];
       for (int i = 0; i < 16; i++) snprintf(hex + i * 2, 3, "%02x", fwMd5[i]);
@@ -4690,8 +4736,7 @@ static void boxManageStep() {
     fwFlashed = 0;
     Serial.println(err ? err : "Update: written, restarting");
     boxNotify(err ? err : "FW:ok");
-    free(fwBuf);  // 3 MB of PSRAM: never keep it after an attempt
-    fwBuf = nullptr;
+    fwDropBuffer();  // 3 MB of PSRAM: never keep it after an attempt
     if (!err || animSacrificed) {
       delay(800);  // let the notify out
       ESP.restart();
