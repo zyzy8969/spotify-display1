@@ -2,7 +2,24 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.43** (faster box updates; the ACK no longer waits for the SD save.)
+Version: **1.44** (signed box updates; Secure Connections pairing only.)
+
+Changes in 1.44 (2026-12-11; release audit, owner: "Yes, option a").
+- **Signed firmware updates.** The board says **`CAPS:fwsig`** (after `CAPS:fwl2cap`) and from then on installs only
+  signed updates. The begin on the box characteristic (op `0x01`) grows from 21 to **89 bytes**:
+  `[0x01][size u32 LE][MD5 16][build u32 LE][r 32][s 32]`. `build` is the update's build number (`FW_BUILD`, commit
+  time of the last firmware change) and `r || s` an ECDSA P-256 signature over SHA-256 of the 44-byte manifest
+  `"SDFW" + build u32 LE + size u32 LE + SHA-256(image)`, made with the owner's private key (`tools/fw_sign.py`; CI
+  secret `FW_SIGNING_KEY`). The public key is built into the firmware (`src/fw_pubkey.h`).
+- The board refuses at the begin: a 21-byte (unsigned) begin → `FW:error:unsigned`; `build` lower than its own →
+  `FW:error:old` (same build is allowed: a reinstall). Nothing is allocated or erased then.
+- The board hashes the image as it writes it to the spare slot and checks the signature at the commit, **before** the
+  boot slot changes; a mismatch → `FW:error:signature`, the update is aborted and the old firmware keeps running.
+- The app bundles `firmware.sig` (68 bytes: build u32 LE + r + s) next to `firmware.bin` / `firmware.version`. An app
+  with no signature (CI without the key) says it cannot update a box that sent `CAPS:fwsig`. Boxes before 1.44 still
+  get the 21-byte begin.
+- **Pairing is LE Secure Connections only** (`ble_hs_cfg.sm_sc_only`): legacy pairing is refused. No message change.
+- The L2CAP channel accepts only the paired owner's connection. No message change.
 
 Changes in 1.43 (2026-12-10; owner: "do everything", "do the big changes … also").
 - **ACK before the SD save.** A fresh cover's `SUCCESS` (image characteristic `0x01` + Message `SUCCESS`) now goes as
@@ -781,6 +798,8 @@ message they do not recognise.
 | `TIMES:new air=…,wait=…,dec=…,dith=…,draw=…,bytes=…` | Fresh frame drawn, before `SUCCESS` (1.42; `save` until 1.43) | iOS: Live transfer details. Telemetry only |
 | `TRANSITION_START:<index>:<seed>:<expectedMs>:<oldBlack>[:<speedPct>]` | Right before every drawn transition starts (cache hit, fresh frame, `0xFD` photo; not `0xFE`) (1.13; `speedPct` since 1.14) | iOS: start the live mirror of the board's transition with the shared core, at that speed |
 | `CAPS:fwl2cap` | Stats request, after `CAPS:fwfast` (1.43) | iOS: update pieces go over L2CAP (record `0x03`) |
+| `CAPS:fwsig` | Stats request, after `CAPS:fwl2cap` (1.44) | iOS: send the 89-byte signed begin; unsigned updates are refused |
+| `FW:error:unsigned` / `FW:error:old` / `FW:error:signature` | Update begin refused / signature check failed at commit (1.44) | iOS: says why; nothing changed on the box |
 | `CAPS:speeds` | Stats request, next to `CAPS:transitions` (1.14) | iOS: may send the transition-speeds write this connection |
 | `CAPS:t128` | Stats request, after `CAPS:speeds` (1.15) | iOS: transitions 52-116 exist; send speeds for all 117 indices |
 | `CAPS:next` | Stats request, after `CAPS:t128` (1.16) | iOS: may send the one-shot next-draw transition (swap flip) |

@@ -9,7 +9,7 @@ until the device checks at the end pass.
 |---|---|---|
 | 1 | Bluetooth pairing and access | PASS after fixes, 2 BLOCKERS (owner recovery, pairing attempts) |
 | 2 | Firmware: Bluetooth input handling | PASS after fixes; BLOCKER: no host fuzzer for the firmware parsers yet |
-| 3 | Firmware update | **BLOCKER**: not signed, no anti-downgrade |
+| 3 | Firmware update | Signed + anti-downgrade (BLE 1.44); BLOCKER until the `FW_SIGNING_KEY` secret is set |
 | 4 | SD cache robustness | PASS after fixes (device checks pending) |
 | 5 | Cache speed | Built; numbers pending from the box (`cachebench`) |
 | 6 | App sign-in and secrets on the phone | PASS after fixes |
@@ -49,7 +49,12 @@ until the device checks at the end pass.
 ## 3. Firmware update
 - PASS: a power cut mid-update keeps the old firmware: pieces go to the spare slot, and the boot slot changes only
   in `Update.end()`. Three crash resets in a row go back to the other slot.
-- BLOCKER (owner): **the update is not signed.** The MD5 comes in the same message as the image, so it only proves
+- BUILT (owner chose option a, 2026-12-11, BLE_PROTOCOL 1.44): updates must carry an ECDSA P-256 signature from the
+  owner's key over the image's SHA-256, build number and size; the box hashes the image while writing it and checks
+  the signature before the boot slot changes, and refuses a lower build number. `tools/fw_sign.py` signs (CI step,
+  secret `FW_SIGNING_KEY`) and `tools/test_fw_sign.py` checks it in CI (good signatures pass; a changed image, build
+  or signature fails). Still open: the secret must be set, and USB flashing stays possible (that needs option b).
+- Was: **the update is not signed.** The MD5 comes in the same message as the image, so it only proves
   the bytes arrived. A compromised phone, or a fake app on the owner's phone, can flash anything, including older
   versions. Two options:
   a) Signed image check, no eFuses: CI signs `firmware.bin` (Ed25519, private key as a repo secret), the app sends
@@ -135,3 +140,5 @@ until the device checks at the end pass.
 8. Pull the SD card while a cover is being saved, put it back, restart: the box boots, damaged files are refused.
 9. Run the battery low (or a bench supply down to the brown-out level): it resets cleanly, no corrupt cache.
 10. App: sign out and sign in again; force-quit and reopen: still signed in.
+11. Signed updates (needs the `FW_SIGNING_KEY` secret set and a new app build): flash this branch by USB first, then
+    update from the app: it installs. An app build without the signature says it can't update. Downgrades refused.

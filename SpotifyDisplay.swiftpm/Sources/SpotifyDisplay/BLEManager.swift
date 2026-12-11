@@ -128,6 +128,8 @@ final class BLEManager: NSObject, ObservableObject {
     private var boardSupportsFastFirmware = false
     /// BLE_PROTOCOL 1.43: update pieces may go over the L2CAP channel (`CAPS:fwl2cap`), record 0x03.
     private var boardSupportsFirmwareL2CAP = false
+    /// BLE_PROTOCOL 1.44: the box installs only signed updates (`CAPS:fwsig`); the begin carries build + signature.
+    private var boardRequiresSignedFirmware = false
     /// 0...1 while the board's firmware is being replaced, else nil. Songs wait meanwhile.
     @Published private(set) var firmwareProgress: Double?
     @Published private(set) var firmwareError: String?
@@ -138,15 +140,24 @@ final class BLEManager: NSObject, ObservableObject {
     private var firmwareReply: String?
     private var boxWriteContinuation: CheckedContinuation<Bool, Never>?
 
-    /// The firmware CI puts inside the app (`firmware.bin` and its build number); absent in other builds.
-    private static let bundledFirmware: (build: Int, data: Data)? = {
+    /// The firmware CI puts inside the app (`firmware.bin`, its build number, and since 1.44 `firmware.sig`: build u32 LE
+    /// + ECDSA r || s, made by tools/fw_sign.py); absent in other builds. `signature` is nil if CI had no signing key.
+    private static let bundledFirmware: (build: Int, data: Data, signature: Data?)? = {
         guard let bin = Bundle.main.url(forResource: "firmware", withExtension: "bin"),
               let version = Bundle.main.url(forResource: "firmware", withExtension: "version"),
               let text = try? String(contentsOf: version, encoding: .utf8),
               let build = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
               let data = try? Data(contentsOf: bin), !data.isEmpty else { return nil }
-        return (build, data)
+        let sig = Bundle.main.url(forResource: "firmware", withExtension: "sig").flatMap { try? Data(contentsOf: $0) }
+        return (build, data, sig.flatMap { firmwareSignatureValid($0, build: build) ? $0 : nil })
     }()
+
+    /// A `firmware.sig` is 68 bytes and names the same build as `firmware.version`.
+    static func firmwareSignatureValid(_ sig: Data, build: Int) -> Bool {
+        guard sig.count == 68 else { return false }
+        let b = sig.prefix(4).enumerated().reduce(0) { $0 | (Int($1.element) << (8 * $1.offset)) }
+        return b == build
+    }
 
     var firmwareUpdateAvailable: Bool {
         guard let mine = Self.bundledFirmware, let theirs = boardFirmwareBuild else { return false }
@@ -168,9 +179,22 @@ final class BLEManager: NSObject, ObservableObject {
             releaseTransferBackgroundTime()
         }
         let data = firmware.data
-        let begin = Self.firmwareBeginPacket(for: data)
-        guard await writeBox(begin, p, c), await waitForFirmwareReply(seconds: 10) == "FW:ready" else {
-            firmwareError = "Your box could not start the update. Try again."
+        if boardRequiresSignedFirmware && firmware.signature == nil {
+            firmwareError = "This copy of the app has no signed update for your box, so it can't install it."
+            return
+        }
+        let begin = Self.firmwareBeginPacket(for: data, signature: boardRequiresSignedFirmware ? firmware.signature : nil)
+        let started = await writeBox(begin, p, c)
+        let first = started ? await waitForFirmwareReply(seconds: 10) : nil
+        guard first == "FW:ready" else {
+            switch first {
+            case "FW:error:unsigned", "FW:error:signature":
+                firmwareError = "Your box only installs signed updates, and this one isn't. Nothing changed."
+            case "FW:error:old":
+                firmwareError = "Your box already runs newer software than this app carries. Nothing changed."
+            default:
+                firmwareError = "Your box could not start the update. Try again."
+            }
             return
         }
         let step = max(15, min(507, p.maximumWriteValueLength(for: .withoutResponse) - 5))
@@ -217,7 +241,9 @@ final class BLEManager: NSObject, ObservableObject {
         // "FW:ok" can be lost as the box restarts; its build number after reconnecting tells either way.
         let reply = await waitForFirmwareReply(seconds: 30)
         if let reply, reply.hasPrefix("FW:error") {
-            firmwareError = "Your box rejected the update (\(reply.dropFirst("FW:error:".count))). It still runs the old software."
+            firmwareError = reply == "FW:error:signature"
+                ? "Your box refused the update: its signature didn't match. It still runs the old software."
+                : "Your box rejected the update (\(reply.dropFirst("FW:error:".count))). It still runs the old software."
         } else {
             boardFirmwareBuild = nil
         }
@@ -254,10 +280,12 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     /// [0x01][size u32 LE][MD5 16 bytes]: exactly 21 bytes, or the box ignores it (BLE_PROTOCOL 1.39).
-    static func firmwareBeginPacket(for data: Data) -> Data {
+    /// With `signature` (68 bytes from firmware.sig, BLE_PROTOCOL 1.44): 89 bytes, + build u32 LE + r || s.
+    static func firmwareBeginPacket(for data: Data, signature: Data? = nil) -> Data {
         var packet = Data([0x01])
         packet.append(littleEndian(data.count))
         packet.append(contentsOf: Insecure.MD5.hash(data: data))
+        if let signature, signature.count == 68 { packet.append(signature) }
         return packet
     }
 
@@ -2703,6 +2731,7 @@ final class BLEManager: NSObject, ObservableObject {
         boardFirmwareBuild = nil
         boardSupportsFastFirmware = false
         boardSupportsFirmwareL2CAP = false
+        boardRequiresSignedFirmware = false
         finishBoxWrite(false)
         boardSupportsStatusLed = false
         boardSupportsLights = false
@@ -3039,6 +3068,7 @@ final class BLEManager: NSObject, ObservableObject {
         if text.hasPrefix("CAPS:fw:") { boardFirmwareBuild = Int(text.dropFirst("CAPS:fw:".count)) }
         if text == "CAPS:fwfast" { boardSupportsFastFirmware = true }
         if text == "CAPS:fwl2cap" { boardSupportsFirmwareL2CAP = true }
+        if text == "CAPS:fwsig" { boardRequiresSignedFirmware = true }
         if text.hasPrefix("FW:") { firmwareReply = text }
         if text == "CAPS:speeds" {
             let firstTime = !boardSupportsSpeeds

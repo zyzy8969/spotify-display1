@@ -17,6 +17,9 @@
 #include <Preferences.h>
 #include <Update.h>  // BLE_PROTOCOL 1.39: firmware from the app
 #include <esp_ota_ops.h>
+#include "mbedtls/ecdsa.h"   // BLE_PROTOCOL 1.44: signed updates
+#include "mbedtls/sha256.h"
+#include "fw_pubkey.h"       // the owner's public key (tools/fw_sign.py)
 #include <esp_system.h>
 // Inflate (raw DEFLATE) lives in the S3 ROM: no library, no flash cost. BLE_PROTOCOL 1.11.
 #include "esp32s3/rom/miniz.h"
@@ -622,6 +625,42 @@ static uint8_t fwMd5[16];
 static portMUX_TYPE fwMux = portMUX_INITIALIZER_UNLOCKED;
 volatile uint32_t fwReqSize = 0;
 static uint8_t fwReqMd5[16];
+// BLE_PROTOCOL 1.44 (release audit 2026-12-11): an update must be signed with the owner's key (tools/fw_sign.py)
+// and not older than this firmware. The begin carries the build number and the signature; the box hashes the image
+// as it writes it to flash and checks the signature before the boot slot changes. Unsigned begins are refused.
+volatile bool fwReqSigned = false;
+volatile uint32_t fwReqBuild = 0;
+static uint8_t fwReqSig[64];
+static uint32_t fwBuild = 0;
+static uint8_t fwSig[64];
+static mbedtls_sha256_context fwSha;
+static bool fwShaOn = false;
+
+// True if `sig` (r || s) signs the manifest "SDFW" + build + size + SHA-256(image) with FW_SIGN_PUBKEY.
+static bool fwSignatureOk(uint32_t build, uint32_t size, const uint8_t imageSha[32], const uint8_t sig[64]) {
+  uint8_t m[44];
+  memcpy(m, "SDFW", 4);
+  for (int i = 0; i < 4; i++) { m[4 + i] = (uint8_t)(build >> (8 * i)); m[8 + i] = (uint8_t)(size >> (8 * i)); }
+  memcpy(m + 12, imageSha, 32);
+  uint8_t h[32];
+  mbedtls_sha256(m, sizeof(m), h, 0);
+  mbedtls_ecp_group grp;
+  mbedtls_ecp_point q;
+  mbedtls_mpi r, s;
+  mbedtls_ecp_group_init(&grp);
+  mbedtls_ecp_point_init(&q);
+  mbedtls_mpi_init(&r);
+  mbedtls_mpi_init(&s);
+  bool ok = mbedtls_ecp_group_load(&grp, MBEDTLS_ECP_DP_SECP256R1) == 0 &&
+            mbedtls_ecp_point_read_binary(&grp, &q, FW_SIGN_PUBKEY, sizeof(FW_SIGN_PUBKEY)) == 0 &&
+            mbedtls_mpi_read_binary(&r, sig, 32) == 0 && mbedtls_mpi_read_binary(&s, sig + 32, 32) == 0 &&
+            mbedtls_ecdsa_verify(&grp, h, sizeof(h), &q, &r, &s) == 0;
+  mbedtls_mpi_free(&r);
+  mbedtls_mpi_free(&s);
+  mbedtls_ecp_point_free(&q);
+  mbedtls_ecp_group_free(&grp);
+  return ok;
+}
 static bool animSacrificed = false;      // the GIF memory was given up to fit an update: restart after a failure
 static uint8_t bootCrashes = 0;          // crash resets in a row (NVS "boot"), 3 = go back to the other firmware slot
 volatile bool fwBeginPending = false, fwCommitPending = false, fwBad = false;
@@ -1651,10 +1690,16 @@ class BoxCallbacks: public NimBLECharacteristicCallbacks {
         const uint8_t* v = (const uint8_t*)value.data();
         const size_t len = value.length();
         if (!len) return;
-        if (v[0] == BOX_OP_FW_BEGIN && len == 21) {
+        // 21 bytes = unsigned (1.39, refused since 1.44); 89 = + build u32 LE + signature r || s (1.44).
+        if (v[0] == BOX_OP_FW_BEGIN && (len == 21 || len == 89)) {
             if (fwBeginPending || fwCommitPending) return;  // loop() has not taken the last one yet
             fwReqSize = (uint32_t)v[1] | ((uint32_t)v[2] << 8) | ((uint32_t)v[3] << 16) | ((uint32_t)v[4] << 24);
             memcpy(fwReqMd5, v + 5, 16);
+            fwReqSigned = len == 89;
+            if (fwReqSigned) {
+                fwReqBuild = (uint32_t)v[21] | ((uint32_t)v[22] << 8) | ((uint32_t)v[23] << 16) | ((uint32_t)v[24] << 24);
+                memcpy(fwReqSig, v + 25, 64);
+            }
             fwBeginPending = true;  // loop() sets up the buffer; pieces are refused until it has
         } else if (v[0] == BOX_OP_FW_DATA && len > 5) {
             const uint32_t offset = (uint32_t)v[1] | ((uint32_t)v[2] << 8) | ((uint32_t)v[3] << 16) | ((uint32_t)v[4] << 24);
@@ -4812,12 +4857,21 @@ static void boxManageStep() {
     fwFlashing = false;
     fwFlashed = 0;
     fwDropBuffer();
+    if (fwShaOn) { mbedtls_sha256_free(&fwSha); fwShaOn = false; }
     const uint32_t reqSize = fwReqSize;
     memcpy(fwMd5, fwReqMd5, 16);
+    fwBuild = fwReqBuild;
+    memcpy(fwSig, fwReqSig, 64);
+    // 1.44: unsigned and older updates are refused before anything is allocated or erased.
+    const char* refuse = !fwReqSigned ? "FW:error:unsigned"
+                       : (fwBuild < (uint32_t)FW_BUILD ? "FW:error:old" : nullptr);
     uint8_t* nb = nullptr;
     // Audit 2026-12-11: never take the GIF store while a GIF is arriving into it (the Bluetooth task copies there).
     const bool gifArriving = imageState != WAITING_FOR_SIZE && rxAnim;
-    if (reqSize > 0 && reqSize <= FW_MAX_BYTES) {
+    if (refuse) {
+      boxNotify(refuse);
+      Serial.println(refuse);
+    } else if (reqSize > 0 && reqSize <= FW_MAX_BYTES) {
       nb = (uint8_t*)ps_malloc(reqSize);
       if (!nb && animPacked && !gifArriving) {  // the GIF store is the one big block: give it up (restart after a failure)
         animActive = false;
@@ -4829,7 +4883,9 @@ static void boxManageStep() {
         nb = (uint8_t*)ps_malloc(reqSize);
       }
     }
-    if (nb && !Update.begin(reqSize)) {  // 1.43: the spare slot is opened now, written as pieces arrive
+    if (refuse) {
+      // nothing started
+    } else if (nb && !Update.begin(reqSize)) {  // 1.43: the spare slot is opened now, written as pieces arrive
       free(nb);
       nb = nullptr;
       boxNotify("FW:error:space");
@@ -4840,6 +4896,9 @@ static void boxManageStep() {
       fwGot = 0;
       fwBad = false;
       portEXIT_CRITICAL(&fwMux);
+      mbedtls_sha256_init(&fwSha);
+      mbedtls_sha256_starts(&fwSha, 0);
+      fwShaOn = true;
       fwFlashing = true;
       char hex[33];
       for (int i = 0; i < 16; i++) snprintf(hex + i * 2, 3, "%02x", fwMd5[i]);
@@ -4855,6 +4914,7 @@ static void boxManageStep() {
   if (fwFlashing && fwBuf && !fwBad && !fwCommitPending) {
     for (int k = 0; k < FW_FLASH_PER_PASS && fwGot - fwFlashed >= FW_FLASH_STEP; k++) {
       if (Update.write(fwBuf + fwFlashed, FW_FLASH_STEP) != FW_FLASH_STEP) { fwBad = true; break; }
+      if (fwShaOn) mbedtls_sha256_update(&fwSha, fwBuf + fwFlashed, FW_FLASH_STEP);
       fwFlashed += FW_FLASH_STEP;
     }
   }
@@ -4869,9 +4929,22 @@ static void boxManageStep() {
       err = "FW:error:incomplete";
     } else {
       const uint32_t rest = fwSize - fwFlashed;
-      if (Update.write(fwBuf + fwFlashed, rest) != rest || !Update.end(true)) err = "FW:error:verify";
+      if (Update.write(fwBuf + fwFlashed, rest) != rest) {
+        err = "FW:error:verify";
+      } else {
+        // 1.44: the signature is checked over exactly the bytes written, before end() switches the boot slot.
+        uint8_t digest[32];
+        bool shaOk = fwShaOn;
+        if (shaOk) {
+          mbedtls_sha256_update(&fwSha, fwBuf + fwFlashed, rest);
+          mbedtls_sha256_finish(&fwSha, digest);
+        }
+        if (!shaOk || !fwSignatureOk(fwBuild, fwSize, digest, fwSig)) err = "FW:error:signature";
+        else if (!Update.end(true)) err = "FW:error:verify";
+      }
     }
     if (err && fwFlashing) Update.abort();
+    if (fwShaOn) { mbedtls_sha256_free(&fwSha); fwShaOn = false; }
     fwFlashing = false;
     fwFlashed = 0;
     Serial.println(err ? err : "Update: written, restarting");
@@ -5096,6 +5169,9 @@ void loop() {
       bleNotify(pMsgChar);
       // BLE_PROTOCOL 1.43: update pieces may come over the L2CAP channel (record 0x03); flash is written as they arrive.
       pMsgChar->setValue("CAPS:fwl2cap");
+      bleNotify(pMsgChar);
+      // BLE_PROTOCOL 1.44: updates must be signed (89-byte begin); unsigned and older ones are refused.
+      pMsgChar->setValue("CAPS:fwsig");
       bleNotify(pMsgChar);
     }
     // BLE_PROTOCOL 1.14: the board understands the transition-speeds write and appends the speed

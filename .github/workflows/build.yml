@@ -109,6 +109,7 @@ jobs:
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/SpotifyDisplay.app Payload/
           cp fw/firmware.bin fw/firmware.version Payload/SpotifyDisplay.app/
+          if [ -f fw/firmware.sig ]; then cp fw/firmware.sig Payload/SpotifyDisplay.app/; fi
           zip -qry SpotifyDisplay-unsigned.ipa Payload
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -146,6 +147,26 @@ jobs:
           mkdir fw
           cp .pio/build/esp32-s3-devkitc-1/firmware.bin fw/
           git log -1 --format=%ct -- src tools/fw_version.py SpotifyDisplay.swiftpm/Sources/TransitionsCore > fw/firmware.version
+      # BLE_PROTOCOL 1.44: boxes install only updates signed with the owner's key (tools/fw_sign.py). The private key
+      # is the repository secret FW_SIGNING_KEY (PEM), written to a temp file on the runner only. Without it (forks)
+      # the app carries no signature and says it can't update a box. Every signature is checked against the public
+      # key in the repo before it is kept.
+      - name: Test the signing tool (throwaway key)
+        run: python3 tools/test_fw_sign.py
+      - name: Sign the firmware
+        env:
+          FW_SIGNING_KEY: ${{ secrets.FW_SIGNING_KEY }}
+        run: |
+          if [ -z "$FW_SIGNING_KEY" ]; then
+            echo "::warning::No FW_SIGNING_KEY secret: this build's app can't update boxes"
+            exit 0
+          fi
+          umask 077
+          KEY="$RUNNER_TEMP/fw_key.pem"
+          printf '%s\n' "$FW_SIGNING_KEY" > "$KEY"
+          python3 tools/fw_sign.py sign fw/firmware.bin "$(cat fw/firmware.version)" "$KEY" fw/firmware.sig
+          rm -f "$KEY"
+          python3 tools/fw_sign.py verify fw/firmware.bin fw/firmware.sig
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: box-firmware

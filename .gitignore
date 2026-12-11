@@ -68,3 +68,6 @@ SpotifyDisplay.swiftpm/.build/
 # Downloaded CI builds (get them from GitHub Actions instead)
 build-ipa/
 *.ipa
+
+# The firmware signing public key is meant to be in the repo (tools/fw_sign.py); the private key never is.
+!tools/fw_pubkey.pem
