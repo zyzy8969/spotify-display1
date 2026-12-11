@@ -130,7 +130,7 @@ work into a callback — it overflows the stack and crashes the board.
 
 `loop()` is the single owner of ordered state transitions, in this sequence: pending stats →
 pending clear-cache → pending cache check (which first *resets* a partial `RECEIVING_DATA`
-frame) → transfer-complete (copy rx → image, transition draw, SD save, then ACK) →
+frame) → transfer-complete (copy rx → image, transition draw, ACK, then SD save) →
 connect/disconnect UI. Exception: a cache
 check waits one iteration while `imageTransferComplete` is pending, so a finished frame is drawn and
 saved (under `transferCacheKey`, snapshotted at its header) before a hit can load over
