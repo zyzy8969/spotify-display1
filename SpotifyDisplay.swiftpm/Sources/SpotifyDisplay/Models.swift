@@ -91,6 +91,16 @@ struct TransferLogEntry: Identifiable, Codable, Equatable {
     /// small JPEG of the picture (GIPHY GIFs are never in Saved on your box). Nil on older entries.
     var thumbID: String? = nil
     var thumbJPEG: Data? = nil
+    /// The board's own step times for this picture, in ms (BLE_PROTOCOL 1.42 `TIMES:`), keyed as the board
+    /// sends them: new covers `air wait dec dith draw save bytes`, card hits `look load draw`. Nil before 1.42.
+    var boardTimes: [String: Int]? = nil
+
+    /// Board steps in the order they happen, with names for the Live detail.
+    static let boardStepNames: [(key: String, name: String)] = [
+        ("look", "Box: card lookup"), ("load", "Box: read card"),
+        ("air", "Box: receiving"), ("wait", "Box: picks it up"), ("dec", "Box: decode"),
+        ("dith", "Box: dither"), ("draw", "Box: transition"), ("save", "Box: save to card"),
+    ]
 
     /// BLE speed, KB/s, over `airMs` only. Nil without bytes or air time.
     var kbPerSecond: Double? {

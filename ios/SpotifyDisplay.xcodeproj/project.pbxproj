@@ -52,6 +52,7 @@
 		539A241DDCFDB2830C51FF0A /* Transitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C60C06A49C4DF9F9BE988F9 /* Transitions.swift */; };
 		D775238592418DE30667E4B7 /* AlbumLightColourTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7F2B80A0F190AC3D410FE5 /* AlbumLightColourTests.swift */; };
 		15A46EFDD2D38F78A540CC46 /* AnimationPrepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF52393DC2A50BE1776716 /* AnimationPrepTests.swift */; };
+		498FCCE5B3150F2E9D50AE1C /* BoardTimesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F05A793AEDB058B6DDD1CE /* BoardTimesTests.swift */; };
 		CC623460218DCF8C3AC6DD61 /* CacheKeyAndPackingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3316FD7E49253B4407E5F5 /* CacheKeyAndPackingTests.swift */; };
 		594D828F976396D5439CD479 /* FirmwareUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11CE9A11D027E9CF6E0CBD8 /* FirmwareUpdateTests.swift */; };
 		4EE700CE31B4D87BF1217A1A /* StartupPictureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 591DC452D18C4DCCEBE0E0B2 /* StartupPictureTests.swift */; };
@@ -115,6 +116,7 @@
 		E56DB69B76FF847EDC763944 /* SpotifyDisplayTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotifyDisplayTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA7F2B80A0F190AC3D410FE5 /* AlbumLightColourTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumLightColourTests.swift; sourceTree = "<group>"; };
 		E2DF52393DC2A50BE1776716 /* AnimationPrepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimationPrepTests.swift; sourceTree = "<group>"; };
+		B9F05A793AEDB058B6DDD1CE /* BoardTimesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardTimesTests.swift; sourceTree = "<group>"; };
 		1B3316FD7E49253B4407E5F5 /* CacheKeyAndPackingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CacheKeyAndPackingTests.swift; sourceTree = "<group>"; };
 		F11CE9A11D027E9CF6E0CBD8 /* FirmwareUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirmwareUpdateTests.swift; sourceTree = "<group>"; };
 		591DC452D18C4DCCEBE0E0B2 /* StartupPictureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupPictureTests.swift; sourceTree = "<group>"; };
@@ -175,7 +177,7 @@
 		};
 		9A84E1F5D23A430E6831A338 /* SpotifyDisplayTests */ = {
 			isa = PBXGroup;
-			children = (AA7F2B80A0F190AC3D410FE5 /* AlbumLightColourTests.swift */, E2DF52393DC2A50BE1776716 /* AnimationPrepTests.swift */, 1B3316FD7E49253B4407E5F5 /* CacheKeyAndPackingTests.swift */, F11CE9A11D027E9CF6E0CBD8 /* FirmwareUpdateTests.swift */, 591DC452D18C4DCCEBE0E0B2 /* StartupPictureTests.swift */);
+			children = (AA7F2B80A0F190AC3D410FE5 /* AlbumLightColourTests.swift */, E2DF52393DC2A50BE1776716 /* AnimationPrepTests.swift */, B9F05A793AEDB058B6DDD1CE /* BoardTimesTests.swift */, 1B3316FD7E49253B4407E5F5 /* CacheKeyAndPackingTests.swift */, F11CE9A11D027E9CF6E0CBD8 /* FirmwareUpdateTests.swift */, 591DC452D18C4DCCEBE0E0B2 /* StartupPictureTests.swift */);
 			path = SpotifyDisplayTests;
 			sourceTree = "<group>";
 		};
@@ -339,6 +341,7 @@
 			files = (
 				D775238592418DE30667E4B7 /* AlbumLightColourTests.swift in Sources */,
 				15A46EFDD2D38F78A540CC46 /* AnimationPrepTests.swift in Sources */,
+				498FCCE5B3150F2E9D50AE1C /* BoardTimesTests.swift in Sources */,
 				CC623460218DCF8C3AC6DD61 /* CacheKeyAndPackingTests.swift in Sources */,
 				594D828F976396D5439CD479 /* FirmwareUpdateTests.swift in Sources */,
 				4EE700CE31B4D87BF1217A1A /* StartupPictureTests.swift in Sources */,

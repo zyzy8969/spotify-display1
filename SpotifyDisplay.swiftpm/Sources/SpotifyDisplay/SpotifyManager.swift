@@ -348,8 +348,10 @@ final class SpotifyManager: ObservableObject {
                 if let ble = monitoredBle, !skipPollRunning {
                     skipPollRunning = true
                     defer { skipPollRunning = false }
-                    for _ in 0 ..< 8 {
-                        try? await Task.sleep(nanoseconds: 250_000_000)
+                    // Every 150 ms for 1.8 s (was 250 ms for 2 s): the new song is seen up to 100 ms sooner,
+                    // ~50 ms on average, after a skip tapped in this app.
+                    for _ in 0 ..< 12 {
+                        try? await Task.sleep(nanoseconds: 150_000_000)
                         await pollOnce(bleManager: ble)
                         if currentTrack?.id != before { break }
                     }

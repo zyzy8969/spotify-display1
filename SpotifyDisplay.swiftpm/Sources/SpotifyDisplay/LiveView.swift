@@ -642,6 +642,11 @@ struct DenseTransferRow: View {
             if let ms = entry.airMs { rows.append(("On air", StatsFormat.seconds(ms))) }
             if let ms = entry.uploadMs { rows.append(("Send + draw", StatsFormat.seconds(ms))) }
         }
+        if let times = entry.boardTimes {
+            for step in TransferLogEntry.boardStepNames {
+                if let ms = times[step.key] { rows.append((step.name, "\(ms) ms")) }
+            }
+        }
         if let bytes = entry.bytes, bytes > 0 {
             rows.append(("Size", "\(bytes.formatted()) bytes (\(Int((Double(bytes) / 1024).rounded())) KB)"))
         }

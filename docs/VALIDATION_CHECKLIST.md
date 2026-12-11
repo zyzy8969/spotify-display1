@@ -3,6 +3,18 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## Speed baseline: board step times (BLE 1.42, branch feat/fast-pipeline, 2026-12-10)
+
+The speed work starts from numbers, so this build only measures (plus in-app skips are noticed ~50 ms sooner).
+- [ ] New cover, app open: Live log shows `rx TIMES:new air=…,wait=…,dec=…,dith=…,draw=…,save=…,bytes=…` before
+      `SUCCESS`; tapping that transfer in Live shows "Box: receiving … Box: save to card" rows.
+- [ ] Cover from the card: `rx TIMES:hit look=…,load=…,draw=…` after `CACHE_HIT_MS`; the transfer shows the 3 rows.
+- [ ] Nothing else changed: covers, transitions, words, lights, GIFs, photos as before.
+- [ ] Skip tapped in the app: the new cover still arrives once (no double send, no old cover after it).
+- [ ] **Baseline:** 5 of each, then send me the Live transfer details (or a screenshot of each):
+  1. new cover, app open; 2. new cover, phone locked; 3. cover from the card (skip within the queue);
+  4. a 240 px GIF (from a video, 10 s+; the serial line `Animation … frame 0 ready in …` too if the cable is on).
+
 ## Board clock from the phone (BLE 1.32, branch feat/l2cap, 2026-12-04)
 
 - [ ] After connecting: Live log `tx      clock …`, serial `Clock: set from the phone, <today's date and local

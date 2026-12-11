@@ -1544,6 +1544,12 @@ final class BLEManager: NSObject, ObservableObject {
         }
         lastTransferBytes = nil
         lastTransferAirMs = nil
+        // 1.42: the board's step times arrive just before its reply, so the latest belong to this entry
+        // (only when the kind matches: a hit's times never land on a fresh send's row, or the other way).
+        if let times = lastBoardTimes, times.hit == entry.cacheHit, entry.boardTimes == nil {
+            entry.boardTimes = times.values
+        }
+        lastBoardTimes = nil
         entry.background = UIApplication.shared.applicationState != .active
         lifetime.record(entry)
         lifetime.save()
@@ -2924,7 +2930,29 @@ final class BLEManager: NSObject, ObservableObject {
         }
     }
 
+    /// The latest `TIMES:` (BLE_PROTOCOL 1.42), until the next log entry takes it.
+    private var lastBoardTimes: (hit: Bool, values: [String: Int])?
+
+    /// "TIMES:new air=412,wait=3,…" / "TIMES:hit look=0,load=96,draw=610" → kind + values.
+    nonisolated static func parseBoardTimes(_ text: String) -> (hit: Bool, values: [String: Int])? {
+        guard text.hasPrefix("TIMES:") else { return nil }
+        let rest = text.dropFirst("TIMES:".count)
+        let parts = rest.split(separator: " ", maxSplits: 1)
+        guard parts.count == 2, parts[0] == "new" || parts[0] == "hit" else { return nil }
+        var values: [String: Int] = [:]
+        for pair in parts[1].split(separator: ",") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            if kv.count == 2, let v = Int(kv[1]) { values[String(kv[0])] = v }
+        }
+        return values.isEmpty ? nil : (parts[0] == "hit", values)
+    }
+
     private func handleMessage(_ text: String) {
+        if let times = Self.parseBoardTimes(text) {
+            lastBoardTimes = times
+            log("rx      \(text)", kind: .rx)
+            return
+        }
         if text == "HB" {
             onHeartbeat?()
             if l2capSending { wakeTransferLoop() }

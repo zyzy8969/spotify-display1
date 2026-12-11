@@ -463,6 +463,8 @@ void testFileOperations();
 void showTroubleshooting();
 bool isCached(uint8_t* cacheKey);
 bool loadFromCache(uint8_t* cacheKey);
+// 1.42: step times for the app's Live log (`TIMES:` notify). Set by the image callback, read in loop().
+static volatile unsigned long rxLastAirMs = 0, rxLastDoneAt = 0;
 bool saveToCache(uint8_t* cacheKey, const uint16_t* src = nullptr);  // src defaults to imageBuffer
 String getCacheFileNameVersioned(const uint8_t* cacheKey, uint8_t version);
 bool parseCacheFilenameToKey(const String& path, uint8_t* outKey, uint8_t* outVersion);
@@ -1331,6 +1333,8 @@ static void imageWrite(const std::string& value, uint8_t kind) {
                 const unsigned long airMs = millis() - rxFirstChunkMs;
                 Serial.printf("BLE: Image transfer complete, %u bytes in %lu ms (%lu KB/s)\n", (unsigned)receivedBytes,
                               airMs, airMs ? (unsigned long)receivedBytes * 1000UL / 1024UL / airMs : 0UL);
+                rxLastAirMs = airMs;            // 1.42 TIMES: on-air time and when the last byte landed
+                rxLastDoneAt = millis();
                 completedImageBytes = receivedBytes;
                 completedCompressed = rxCompressed;
                 completedFormat = rxFormat;
@@ -4929,7 +4933,10 @@ void loop() {
       ledSetMode(LED_OFF);
       ledAtDrawStart = newSong ? LED_BOTH : LED_CACHE;
       // Load and display cached image
-      if (loadFromCache(currentCacheKey)) {
+      const unsigned long loadStart = millis();
+      const bool loaded = loadFromCache(currentCacheKey);
+      const unsigned long tLoad = millis() - loadStart;
+      if (loaded) {
         // Hide startup screen when displaying image
         showingStartupScreen = false;
 
@@ -4959,6 +4966,12 @@ void loop() {
         String hitTiming = "CACHE_HIT_MS:" + String((unsigned long)totalTime);
         pMsgChar->setValue(hitTiming.c_str());
         bleNotify(pMsgChar);
+        {
+          char t[80];  // 1.42: the hit's board steps for the app's Live log
+          snprintf(t, sizeof t, "TIMES:hit look=%lu,load=%lu,draw=%lu", cacheCheckMs, tLoad, displayTime);
+          pMsgChar->setValue(t);
+          bleNotify(pMsgChar);
+        }
 
         // Send transition name FIRST (before cache response)
         // This ensures Python receives it before printing the cache hit message
@@ -5119,6 +5132,8 @@ void loop() {
   // a skip never reaches the screen. The new song appears only here, whole, with a transition.
   if (imageTransferComplete) {
     imageTransferComplete = false;
+    const unsigned long tWait = millis() - rxLastDoneAt;  // 1.42 TIMES: last byte -> loop() picks it up
+    unsigned long tDecode = 0, tDither = 0;
 
     Serial.println("Processing image transfer completion...");
 
@@ -5164,6 +5179,8 @@ void loop() {
       completedFormat = 0;
       unsigned long decodeMs = 0, ditherMs = 0;
       frameOk = decodeJpegFrame(rxPacked, completedImageBytes, (uint8_t*)rxBuffer, &decodeMs, &ditherMs);
+      tDecode = decodeMs;
+      tDither = ditherMs;
       jpegFailed = !frameOk;
       Serial.printf("BLE: JPEG %u bytes, decode %lums + dither %lums (%s)\n", (unsigned)completedImageBytes,
                     decodeMs, ditherMs, frameOk ? "ok" : "FAILED");
@@ -5173,6 +5190,7 @@ void loop() {
       unsigned long inflateStart = millis();
       size_t outBytes = 0;
       frameOk = inflateFrame(rxPacked, completedImageBytes, (uint8_t*)rxBuffer, &outBytes);
+      tDecode = millis() - inflateStart;
       Serial.printf("BLE: Inflated %u -> %u bytes in %lums (%s)\n", (unsigned)completedImageBytes,
                     (unsigned)outBytes, millis() - inflateStart, frameOk ? "ok" : "FAILED");
     }
@@ -5246,6 +5264,15 @@ void loop() {
     delay(5);
 
     Serial.printf("⚡ Processing: %s draw %lums, save %lums\n", transitionName.c_str(), displayTime, saveTime);
+    {
+      // 1.42: every board step of this cover, for the app's Live log (before SUCCESS, so it is logged first).
+      char t[112];
+      snprintf(t, sizeof t, "TIMES:new air=%lu,wait=%lu,dec=%lu,dith=%lu,draw=%lu,save=%lu,bytes=%u",
+               (unsigned long)rxLastAirMs, tWait, tDecode, tDither, displayTime, saveTime,
+               (unsigned)completedImageBytes);
+      pMsgChar->setValue(t);
+      bleNotify(pMsgChar);
+    }
     Serial.println("Image processing complete!");
 
     // Client may send the next image only after this point (imageBuffer exclusive use ends here).

@@ -2,7 +2,17 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.41** (the box says when the song words start.)
+Version: **1.42** (the box reports its step times.)
+
+Changes in 1.42 (2026-12-10; owner: "Run it", the speed plan that starts with a timed baseline). Additive, telemetry only.
+- After every drawn fresh frame (cover or `0xFD` photo; not `0xFE` store-only, not GIFs) the board notifies
+  **`TIMES:new air=<ms>,wait=<ms>,dec=<ms>,dith=<ms>,draw=<ms>,save=<ms>,bytes=<n>`** on ffe4, after `TRANSITION:` and
+  before `SUCCESS`: on-air time (first to last chunk), last byte to `loop()` picking it up, JPEG decode (or inflate),
+  dither, transition, SD save, bytes received.
+- After every cache-hit draw: **`TIMES:hit look=<ms>,load=<ms>,draw=<ms>`** (index lookup, SD read, transition), right
+  after `CACHE_HIT_MS:`.
+- No capability flag: clients already ignore messages they do not know. The app shows the values in Live > a transfer's
+  details, so one phone log gives the whole skip-to-picture timeline without the serial cable.
 
 Changes in 1.41 (2026-12-09; owner-approved: "no margin"). Additive.
 - With `CAPS:songtext3` the board also says **`CAPS:words`**. Every time it starts to show song words (Aa words, timed
@@ -754,6 +764,8 @@ message they do not recognise.
 | `L2CAP:error` | A malformed record arrived on the channel (1.30) | iOS: closes the channel, images over GATT for this connection |
 | `HB` | Every ~450 ms while connected (1 s before 1.28) | iOS: background poll tick. Not a reply to anything |
 | `CACHE_HIT_MS:<ms>` | Cache hit, after SD load + transition | Telemetry only |
+| `TIMES:hit look=<ms>,load=<ms>,draw=<ms>` | Cache hit, right after `CACHE_HIT_MS` (1.42) | iOS: Live transfer details. Telemetry only |
+| `TIMES:new air=…,wait=…,dec=…,dith=…,draw=…,save=…,bytes=…` | Fresh frame drawn, before `SUCCESS` (1.42) | iOS: Live transfer details. Telemetry only |
 | `TRANSITION_START:<index>:<seed>:<expectedMs>:<oldBlack>[:<speedPct>]` | Right before every drawn transition starts (cache hit, fresh frame, `0xFD` photo; not `0xFE`) (1.13; `speedPct` since 1.14) | iOS: start the live mirror of the board's transition with the shared core, at that speed |
 | `CAPS:speeds` | Stats request, next to `CAPS:transitions` (1.14) | iOS: may send the transition-speeds write this connection |
 | `CAPS:t128` | Stats request, after `CAPS:speeds` (1.15) | iOS: transitions 52-116 exist; send speeds for all 117 indices |
