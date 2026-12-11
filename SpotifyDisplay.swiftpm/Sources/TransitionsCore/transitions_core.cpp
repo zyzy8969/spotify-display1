@@ -67,6 +67,33 @@ static inline long tx_random(long lo, long hi) {
 // TRANSITION FUNCTIONS (moved verbatim from src/main.cpp)
 // ==================================================
 
+// One row's pixels x0..x1-1 of `buffer` as a single block write (2026-12-11). The older wipes drew their bands a
+// pixel at a time: on the board every drawPixel is its own address window + write, ~10x the bytes on the SPI bus.
+// Same pixels, so the panel is identical at every pause (tools/txbench checks it, step by step).
+static inline void blitRun(const uint16_t* buffer, int width, int y, int x0, int x1) {
+  if (x0 < 0) x0 = 0;
+  if (x1 > width) x1 = width;
+  if (x1 > x0) gfx->draw16bitRGBBitmap((int16_t)x0, (int16_t)y, buffer + y * width + x0, (int16_t)(x1 - x0), 1);
+}
+
+// Columns x0..x0+w-1 (all rows) as one block: copied into a small strip first, since block writes are row-major.
+static void blitColumns(const uint16_t* buffer, int width, int height, int x0, int w) {
+  static uint16_t strip[2 * TX_HEIGHT];
+  if (w > 2) w = 2;
+  for (int y = 0; y < height; y++)
+    for (int c = 0; c < w; c++) strip[y * w + c] = buffer[y * width + x0 + c];
+  gfx->draw16bitRGBBitmap((int16_t)x0, 0, strip, (int16_t)w, (int16_t)height);
+}
+
+// Smallest d >= 0 with d*d >= v (v >= 0), exact in integers.
+static inline int isqrtCeil(int v) {
+  if (v <= 0) return 0;
+  int d = (int)sqrtf((float)v);
+  while (d * d < v) d++;
+  while (d > 0 && (d - 1) * (d - 1) >= v) d--;
+  return d;
+}
+
 void drawWipeBottomToTop(uint16_t* buffer, int width, int height) {
   for (int16_t row = height - 1; row >= 0; row--) {
     gfx->draw16bitRGBBitmap(0, row, buffer + (row * width), width, 1);
@@ -76,24 +103,15 @@ void drawWipeBottomToTop(uint16_t* buffer, int width, int height) {
 
 void drawWipeLeftToRight(uint16_t* buffer, int width, int height) {
   for (int16_t col = 0; col < width; col += 2) {  // 2 pixels at a time
-    for (int16_t row = 0; row < height; row++) {
-      gfx->drawPixel(col, row, buffer[row * width + col]);
-      if (col + 1 < width) {
-        gfx->drawPixel(col + 1, row, buffer[row * width + col + 1]);
-      }
-    }
+    blitColumns(buffer, width, height, col, col + 1 < width ? 2 : 1);
     delayMicroseconds(TRANSITION_WIPE_DELAY_US);  // ~500ms total (120 iterations)
   }
 }
 
 void drawWipeRightToLeft(uint16_t* buffer, int width, int height) {
   for (int16_t col = width - 1; col >= 0; col -= 2) {  // 2 pixels at a time
-    for (int16_t row = 0; row < height; row++) {
-      gfx->drawPixel(col, row, buffer[row * width + col]);
-      if (col - 1 >= 0) {
-        gfx->drawPixel(col - 1, row, buffer[row * width + col - 1]);
-      }
-    }
+    if (col - 1 >= 0) blitColumns(buffer, width, height, col - 1, 2);
+    else blitColumns(buffer, width, height, col, 1);
     delayMicroseconds(TRANSITION_WIPE_DELAY_US);  // ~500ms total (120 iterations)
   }
 }
@@ -104,17 +122,23 @@ void drawCircularWipe(uint16_t* buffer, int width, int height) {
   int maxRadius = CIRCULAR_WIPE_MAX_RADIUS;  // Diagonal distance
 
   for (int radius = 0; radius <= maxRadius; radius += 3) {  // Optimized: 2→3px steps
+    const int rSq = radius * radius;
+    const int rNextSq = (radius + 3) * (radius + 3);  // Match step size
     for (int y = 0; y < height; y++) {
-      for (int x = 0; x < width; x++) {
-        int dx = x - centerX;
-        int dy = y - centerY;
-        int distSq = dx * dx + dy * dy;
-        int rSq = radius * radius;
-        int rNextSq = (radius + 3) * (radius + 3);  // Match step size
-
-        if (distSq >= rSq && distSq < rNextSq) {
-          gfx->drawPixel(x, y, buffer[y * width + x]);
-        }
+      // Ring on this row: rSq <= dx*dx + dy*dy < rNextSq, i.e. lo <= |dx| < hi (2026-12-11: worked out per row
+      // instead of testing all 57,600 pixels per step; drawn as at most two runs).
+      const int dy = y - centerY;
+      const int hiSq = rNextSq - dy * dy;  // dx*dx < hiSq
+      if (hiSq <= 0) continue;
+      const int lo = isqrtCeil(rSq - dy * dy);  // smallest |dx| with dx*dx >= rSq - dy*dy
+      const int hi = isqrtCeil(hiSq);            // smallest |dx| with dx*dx >= hiSq: |dx| < hi
+      if (lo >= hi) continue;
+      // dx in (-hi, -lo] and [lo, hi); the two meet at dx = 0 when lo == 0.
+      if (lo == 0) {
+        blitRun(buffer, width, y, centerX - hi + 1, centerX + hi);
+      } else {
+        blitRun(buffer, width, y, centerX - hi + 1, centerX - lo + 1);
+        blitRun(buffer, width, y, centerX + lo, centerX + hi);
       }
     }
     delayMicroseconds(1000);  // ~500ms total (57 iterations)
@@ -148,14 +172,8 @@ void drawDiagonalWipe(uint16_t* buffer, int width, int height) {
   int maxDist = width + height;
 
   for (int dist = 0; dist < maxDist; dist += 4) {
-    for (int y = 0; y < height; y++) {
-      for (int x = 0; x < width; x++) {
-        int pixelDist = x + y;
-        if (pixelDist >= dist && pixelDist < dist + 4) {
-          gfx->drawPixel(x, y, buffer[y * width + x]);
-        }
-      }
-    }
+    // x + y in [dist, dist + 4): one run per row.
+    for (int y = 0; y < height; y++) blitRun(buffer, width, y, dist - y, dist + 4 - y);
     delayMicroseconds(300);  // ~500ms total (120 iterations)
   }
 }
@@ -165,14 +183,10 @@ void drawDiagonalWipeInverse(uint16_t* buffer, int width, int height) {
   int maxDist = width + height;
 
   for (int dist = 0; dist < maxDist; dist += 4) {
+    // (width-1-x) + (height-1-y) in [dist, dist + 4): one run per row.
     for (int y = 0; y < height; y++) {
-      for (int x = 0; x < width; x++) {
-        // Calculate distance from bottom-right corner
-        int pixelDist = (width - 1 - x) + (height - 1 - y);
-        if (pixelDist >= dist && pixelDist < dist + 4) {
-          gfx->drawPixel(x, y, buffer[y * width + x]);
-        }
-      }
+      const int k = width - 1 + height - 1 - y;  // x = k - pixelDist
+      blitRun(buffer, width, y, k - (dist + 4) + 1, k - dist + 1);
     }
     delayMicroseconds(300);  // ~500ms total (120 iterations)
   }
@@ -201,19 +215,22 @@ void drawFourCornerWipe(uint16_t* buffer, int width, int height) {
   int maxDist = (width / 2) + (height / 2);
 
   for (int dist = 0; dist < maxDist; dist += 3) {  // Optimized: 2→3px steps
+    // Distance from the nearest corner = min(x, width-1-x) + min(y, height-1-y): on each row the band is
+    // min(x, width-1-x) in [dist - dy, dist + 3 - dy), one run from the left edge's side and its mirror.
     for (int y = 0; y < height; y++) {
-      for (int x = 0; x < width; x++) {
-        // Calculate distance from nearest corner
-        int d1 = x + y;  // Top-left
-        int d2 = (width - 1 - x) + y;  // Top-right
-        int d3 = x + (height - 1 - y);  // Bottom-left
-        int d4 = (width - 1 - x) + (height - 1 - y);  // Bottom-right
-
-        int minDist = min(min(d1, d2), min(d3, d4));
-
-        if (minDist >= dist && minDist < dist + 3) {  // Match step size
-          gfx->drawPixel(x, y, buffer[y * width + x]);
-        }
+      const int dy = min(y, height - 1 - y);
+      const int a = dist - dy, b = dist + 3 - dy;  // a <= min(x, width-1-x) < b
+      if (b <= 0) continue;
+      const int lo = a < 0 ? 0 : a;
+      // Left side: x in [lo, b) with x <= width-1-x; right side: x' = width-1-x in the same range.
+      const int half = (width - 1) / 2;  // x <= half  <=>  x <= width-1-x
+      const int l0 = lo, l1 = min(b, half + 1);
+      const int r0 = max(width - b, half + 1), r1 = width - lo;  // x = width-1-m, m in [lo, b), x > half
+      if (l1 > l0 && r1 > r0 && l1 >= r0) {
+        blitRun(buffer, width, y, l0, r1);
+      } else {
+        blitRun(buffer, width, y, l0, l1);
+        blitRun(buffer, width, y, r0, r1);
       }
     }
     delayMicroseconds(TRANSITION_WIPE_DELAY_US);  // Optimized: 800→500μs
