@@ -2856,6 +2856,8 @@ static void txBenchRun() {
   free(oldF);
 }
 
+static void cacheBenchRun();  // below the RAM covers it times
+
 static void serialCommandStep() {
   static char line[16];
   static uint8_t n = 0;
@@ -2864,6 +2866,7 @@ static void serialCommandStep() {
     if (c == '\n' || c == '\r') {
       line[n] = 0;
       if (n && strcmp(line, "bench") == 0) txBenchRun();
+      if (n && strcmp(line, "cachebench") == 0) cacheBenchRun();
       n = 0;
     } else if (n < sizeof(line) - 1) {
       line[n++] = c;
@@ -3115,8 +3118,10 @@ bool removeCacheFileAndIndex(const String& filename, const uint8_t* cacheKey) {
 // /cache each SD.exists searched the whole folder (~330 ms), so every new song's miss took 665 ms
 // (owner's serial log, 2026-12-04). The index is built from the folder at boot and updated on every save
 // and removal, so while it is complete a miss is a miss.
+static int ramcFind(const uint8_t* key);
 bool isCached(uint8_t* cacheKey) {
   if (cacheIndexContains(cacheKey)) return true;
+  if (ramcFind(cacheKey) >= 0) return true;  // kept in RAM (works with no card too)
   if (cacheIndexComplete) return false;
   return SD.exists(getCacheShardFileName(cacheKey));
 }
@@ -3143,9 +3148,141 @@ uint32_t computeCRC32(const uint8_t* data, size_t len) {
   return ~crc32Update(0xFFFFFFFFu, data, len);
 }
 
+// ---- Recent covers in RAM (release audit 2026-12-11: "cache hits 10x faster") ----
+// A hit used to read 115,200 bytes from the card (open + read + CRC, ~75-100 ms). The covers drawn or saved most
+// recently also stay in the unused top of the GIF store (animPacked, 4.5 MiB), so a hit on one is two PSRAM copies
+// and a CRC (a few ms) and never touches the card. Rules, so a GIF is never harmed:
+// - slots only above RAMC_FLOOR (1 MiB) and above every byte the GIF code may still read (ramcGifBytes()); a GIF
+//   that starts arriving during a ~2 ms copy is still far below 1 MiB (it arrives at ~65 KB/s from offset 0);
+// - nothing is written while a GIF is arriving;
+// - a slot is only trusted after its CRC checks on the copy in scratch, so one a GIF wrote over falls back to the card.
+#define RAMC_FLOOR (1024u * 1024u)
+#define RAMC_MAX 40
+struct RamCover { uint8_t key[16]; uint32_t crc; uint32_t used; bool valid; };
+static RamCover ramc[RAMC_MAX];
+static uint32_t ramcTick = 0;
+volatile uint32_t ramcHits = 0, ramcMisses = 0;
+
+static int ramcSlotCount() {
+  if (!animPacked || animPackedCap < RAMC_FLOOR + IMAGE_SIZE) return 0;
+  const size_t n = (animPackedCap - RAMC_FLOOR) / IMAGE_SIZE;
+  return n > RAMC_MAX ? RAMC_MAX : (int)n;
+}
+static size_t ramcOffset(int j) { return animPackedCap - (size_t)(j + 1) * IMAGE_SIZE; }
+// Bytes at the start of animPacked that GIF code may still read: the last GIF prepared, or one finished but not yet
+// taken by loop(). Never shrinks below what a held GIF uses.
+static size_t ramcGifBytes() {
+  size_t used = anim.packedBytes;
+  if (imageTransferComplete && completedAnim && completedImageBytes > used) used = completedImageBytes;
+  return used;
+}
+static bool ramcGifArriving() { return imageState != WAITING_FOR_SIZE && rxAnim; }
+
+static int ramcFind(const uint8_t* key) {
+  const int n = ramcSlotCount();
+  for (int j = 0; j < n; j++)
+    if (ramc[j].valid && memcmp(ramc[j].key, key, 16) == 0) return j;
+  return -1;
+}
+
+// loop() only: keep `src` (a whole cover) under `key`.
+static void ramcPut(const uint8_t* key, const uint16_t* src) {
+  if (!src || ramcGifArriving()) return;
+  const int n = ramcSlotCount();
+  const size_t low = max((size_t)RAMC_FLOOR, ramcGifBytes());
+  int pick = ramcFind(key);
+  if (pick >= 0 && ramcOffset(pick) < low) pick = -1;
+  if (pick < 0) {
+    uint32_t oldest = UINT32_MAX;
+    for (int j = 0; j < n; j++) {
+      if (ramcOffset(j) < low) continue;
+      if (!ramc[j].valid) { pick = j; break; }
+      if (ramc[j].used < oldest) { oldest = ramc[j].used; pick = j; }
+    }
+  }
+  if (pick < 0) return;
+  ramc[pick].valid = false;
+  memcpy(animPacked + ramcOffset(pick), src, IMAGE_SIZE);
+  ramc[pick].crc = computeCRC32((const uint8_t*)src, IMAGE_SIZE);
+  memcpy(ramc[pick].key, key, 16);
+  ramc[pick].used = ++ramcTick;
+  ramc[pick].valid = true;
+}
+
+// loop() only: the cover for `key` into imageBuffer, from RAM. False = not there (or overwritten): use the card.
+static bool ramcLoad(const uint8_t* key) {
+  const int j = ramcFind(key);
+  if (j < 0 || !composeBuffer) { ramcMisses++; return false; }
+  memcpy(composeBuffer, animPacked + ramcOffset(j), IMAGE_SIZE);
+  if (computeCRC32((const uint8_t*)composeBuffer, IMAGE_SIZE) != ramc[j].crc) {
+    ramc[j].valid = false;  // a GIF wrote over it
+    ramcMisses++;
+    return false;
+  }
+  memcpy(imageBuffer, composeBuffer, IMAGE_SIZE);
+  ramc[j].used = ++ramcTick;
+  ramcHits++;
+  return true;
+}
+static void ramcClear() {
+  for (int j = 0; j < RAMC_MAX; j++) ramc[j].valid = false;
+}
+
+// Serial 'cachebench' (2026-12-11): up to 10 cached covers, each loaded once from the card (its RAM copy dropped
+// first) and once from RAM, plus the card's raw read speed. Prints CB lines and a summary; the panel and the cover
+// in imageBuffer are not changed (the cover is put back).
+static void cacheBenchRun() {
+  uint16_t* keep = (uint16_t*)ps_malloc(IMAGE_SIZE);
+  if (!keep || !cacheIdxKeys) { Serial.println("CB: no memory or no index"); free(keep); return; }
+  memcpy(keep, imageBuffer, IMAGE_SIZE);
+  uint32_t sdSum = 0, ramSum = 0, sdMax = 0, ramMax = 0, n = 0;
+  for (size_t i = 0; i < cacheIdxCap && n < 10; i++) {
+    if (cacheIdxState[i] != 1) continue;
+    uint8_t key[16];
+    memcpy(key, cacheIdxKeys[i], 16);
+    const int j = ramcFind(key);
+    if (j >= 0) ramc[j].valid = false;
+    uint32_t t0 = micros();
+    if (!loadFromCache(key)) continue;
+    const uint32_t sdUs = micros() - t0;
+    t0 = micros();
+    const bool ram = ramcLoad(key);
+    const uint32_t ramUs = micros() - t0;
+    Serial.printf("CB %u sd=%lu.%01lums ram=%s%lu.%01lums\n", (unsigned)n, sdUs / 1000, (sdUs / 100) % 10,
+                  ram ? "" : "(none) ", ramUs / 1000, (ramUs / 100) % 10);
+    sdSum += sdUs; sdMax = max(sdMax, sdUs);
+    if (ram) { ramSum += ramUs; ramMax = max(ramMax, ramUs); }
+    n++;
+  }
+  // Raw card speed: one cover file read straight, no CRC (the floor for a cold hit).
+  uint32_t rawUs = 0;
+  for (size_t i = 0; i < cacheIdxCap && cacheIdxKeys; i++) {
+    if (cacheIdxState[i] != 1) continue;
+    File f = SD.open(getCacheShardFileName(cacheIdxKeys[i]), FILE_READ);
+    if (!f) continue;
+    const uint32_t t0 = micros();
+    const size_t got = f.read((uint8_t*)composeBuffer, IMAGE_SIZE);
+    rawUs = micros() - t0;
+    f.close();
+    if (got != IMAGE_SIZE) rawUs = 0;
+    break;
+  }
+  memcpy(imageBuffer, keep, IMAGE_SIZE);
+  free(keep);
+  if (!n) { Serial.println("CB: no cached covers to time"); return; }
+  Serial.printf("CB summary: %u covers, card avg %lu ms max %lu ms, RAM avg %lu.%01lu ms max %lu.%01lu ms, "
+                "raw read %lu KB/s, RAM slots %d\n", (unsigned)n, sdSum / n / 1000, sdMax / 1000,
+                ramSum / n / 1000, (ramSum / n / 100) % 10, ramMax / 1000, (ramMax / 100) % 10,
+                rawUs ? (unsigned long)(IMAGE_SIZE * 1000ULL / rawUs) : 0UL, ramcSlotCount());
+}
+
 // Load image from SD card cache
 bool loadFromCache(uint8_t* cacheKey) {
   unsigned long startTime = millis();
+  if (ramcLoad(cacheKey)) {
+    Serial.printf("Cache HIT (RAM): %lums\n", millis() - startTime);
+    return true;
+  }
 
   // From the index: one open, no exists() search first (each searched the whole folder).
   String filename = getCacheShardFileName(cacheKey);
@@ -3193,6 +3330,7 @@ bool loadFromCache(uint8_t* cacheKey) {
   }
   if (dst != (uint8_t*)imageBuffer) memcpy(imageBuffer, dst, IMAGE_SIZE);
   if (!cacheIndexContains(cacheKey)) cacheIndexInsert(cacheKey);
+  ramcPut(cacheKey, imageBuffer);
 
   unsigned long loadTime = millis() - startTime;
   Serial.printf("Cache HIT: %s (load: %lums)\n", filename.c_str(), loadTime);
@@ -3202,6 +3340,7 @@ bool loadFromCache(uint8_t* cacheKey) {
 // Save image to SD card cache
 bool saveToCache(uint8_t* cacheKey, const uint16_t* src) {
   if (!src) src = imageBuffer;
+  ramcPut(cacheKey, src);  // every cover drawn or saved ahead, even if the card then fails
   const unsigned long saveStart = millis();
   String filename = getCacheShardFileName(cacheKey);
   // The temp file lives in the card's root, not /cache: every create / remove / exists in /cache searches
@@ -3302,6 +3441,7 @@ void publishCacheStats() {
 void enforceCacheCapacityHook() {}
 
 void clearCacheDirectory() {
+  ramcClear();  // the covers kept in RAM go with the card's
   unsigned long start = millis();
   File root = SD.open("/cache");
   if (!root || !root.isDirectory()) {
