@@ -141,6 +141,9 @@ enum BoxScreenKind: Equatable {
     /// Not connected: the app can't see the box, so it may be unplugged or out of range. Its screen is shown
     /// dark (owner, 2026-12-06: unplugged, "that screen should be black"), not the searching screen.
     case off
+    /// A firmware update coming in (main.cpp `showUpdatingScreen`): "updating", "KEEP IT PLUGGED IN", the square
+    /// flashing orange and the percentage under it, so the app shows what the box shows (owner, 2026-12-10).
+    case updating(Int)
 }
 
 /// The box's waiting and ready screens, drawn the way the firmware draws them (main.cpp `boxStatusScreen`:
@@ -186,16 +189,37 @@ struct BoxScreenMirror: View {
     private var sub: Color { night ? Color(hex: 0xFFFFFF) : Color(hex: 0x6B6B6B) }
     private static let blue = Color(hex: 0x0A84FF)
     private static let green = Color(hex: 0x3DDC84)
+    private static let orange = Color(hex: 0xFF8C00)  // main.cpp BOX_ORANGE
 
-    private var title: String { kind == .searching ? "open the app" : "play something" }
-    private var line: String { kind == .searching ? "BLUETOOTH · SEARCHING" : "CONNECTED · ON SPOTIFY" }
+    private var title: String {
+        switch kind {
+        case .searching: return "open the app"
+        case .updating: return "updating"
+        default: return "play something"
+        }
+    }
+    private var line: String {
+        switch kind {
+        case .searching: return "BLUETOOTH · SEARCHING"
+        case .updating: return "KEEP IT PLUGGED IN"
+        default: return "CONNECTED · ON SPOTIFY"
+        }
+    }
+    private var flashes: Bool {
+        if case .updating = kind { return true }
+        return kind == .searching
+    }
+    private var markColour: Color {
+        if case .updating = kind { return Self.orange }
+        return kind == .searching ? Self.blue : Self.green
+    }
 
     var body: some View {
         Group {
             switch kind {
             case .boot: bootScreen
             case .off: Color.black
-            case .searching, .ready: statusScreen
+            case .searching, .ready, .updating: statusScreen
             }
         }
         .frame(width: 240, height: 240)
@@ -205,7 +229,8 @@ struct BoxScreenMirror: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind == .off ? "Your box isn't connected"
             : kind == .searching ? "Your box's screen: open the app, Bluetooth searching"
-            : kind == .ready ? "Your box's screen: play something, connected" : "Your box's screen: the box, connecting")
+            : kind == .ready ? "Your box's screen: play something, connected"
+            : kind == .boot ? "Your box's screen: the box, connecting" : "Your box is updating, \(updatePct) percent")
     }
 
     /// main.cpp: a 54 px mark at y 76 (inner square in the ink colour) and "the box" (22 px) at y 145.
@@ -249,7 +274,19 @@ struct BoxScreenMirror: View {
                 .foregroundStyle(sub)
                 .lineLimit(1)
                 .padding(.top, 168)
+            if case .updating(let pct) = kind {
+                // main.cpp UPDATE_PCT_Y: the percentage in the mono font, under the line.
+                Text("\(pct)%")
+                    .font(.custom(BrandFonts.mono, fixedSize: 12))
+                    .foregroundStyle(sub)
+                    .padding(.top, 196)
+            }
         }
+    }
+
+    private var updatePct: Int {
+        if case .updating(let pct) = kind { return pct }
+        return 0
     }
 
     /// The logo mark: a hollow square (9 % stroke) and a small square (24 %) low right inside it.
@@ -267,14 +304,14 @@ struct BoxScreenMirror: View {
 
     @ViewBuilder
     private func innerSquare(_ side: CGFloat) -> some View {
-        if kind == .searching && !reduceMotion {
-            // The box's searching flash: half a second on, half off.
+        if flashes && !reduceMotion {
+            // The box's searching / updating flash: half a second on, half off.
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let on = Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
-                Rectangle().fill(on ? Self.blue : bg).frame(width: side, height: side)
+                Rectangle().fill(on ? markColour : bg).frame(width: side, height: side)
             }
         } else {
-            Rectangle().fill(kind == .searching ? Self.blue : Self.green).frame(width: side, height: side)
+            Rectangle().fill(markColour).frame(width: side, height: side)
         }
     }
 }

@@ -21,7 +21,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>CFBundleDisplayName</key>
-	<string>Spotify Display</string>
+	<string>the box</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -58,7 +58,7 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save your QR codes to your photo library.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Find and send album art to your Spotify Display over Bluetooth.</string>
+	<string>Find and send album art to the box over Bluetooth.</string>
 	<key>SpotifyClientID</key>
 	<string></string>
 	<key>GiphyAPIKey</key>

@@ -184,6 +184,11 @@ struct NowPlayingScreen: View {
     /// instead of when the keychain confirms. Cleared once the front changes, or the swap fails.
     @State private var swapBack: UIImage?
     @State private var swapFront: UIImage?
+    /// Back from a photo to the song: its words stay hidden until the box puts them up again (its `WORDS`, sent as the
+    /// green light turns to the song's colour; owner, 2026-12-10: "should fully popup once the color changes from
+    /// green"), or 1.5 s past the green if the box never says. Before, they popped in while the cover was still
+    /// changing ("glitchy because the details are trying to pop up while it's supposed to be changing").
+    @State private var wordsHeldSince: Date?
     @State private var swapGen = 0
     /// Taps while a swap is still landing: odd = one more flip is owed once it lands (two cancel out).
     /// Sending each tap at once made the front and back show the same picture for a moment (owner, 2026-12-06).
@@ -463,6 +468,25 @@ struct NowPlayingScreen: View {
         }
         .onChange(of: bleManager.lastPictureIsGIF) { _ in
             photoImage = Self.decode(backPictureJPEG)
+        }
+        .onChange(of: shownIsPhoto) { isPhoto in
+            guard !isPhoto else { wordsHeldSince = nil; return }
+            let since = Date()
+            wordsHeldSince = since
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+                if wordsHeldSince == since { wordsHeldSince = nil }  // nothing ever came: never hide them for good
+            }
+        }
+        .onChange(of: bleManager.drawnAt) { drawn in
+            // The cover is on the box: its green light lasts `songTextDelayMs`; no WORDS 1.5 s after that = show anyway.
+            guard let held = wordsHeldSince, let drawn, drawn >= held else { return }
+            let wait = Double(BLEManager.songTextDelayMs) / 1000 + 1.5
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                if wordsHeldSince == held { wordsHeldSince = nil }
+            }
+        }
+        .onChange(of: bleManager.lastWordsAt) { at in
+            if let held = wordsHeldSince, at > held { wordsHeldSince = nil }
         }
         .onChange(of: shownImage) { _ in
             // The front now shows what the board drew: the swap's stand-ins are no longer needed.
@@ -1293,7 +1317,8 @@ struct NowPlayingScreen: View {
         .opacity(coverFlying && theme.housing == nil ? 0 : 1)
         // The song's name over the cover, as the box draws it (BLE_PROTOCOL 1.36).
         .overlay {
-            if let layout = bleManager.songTextLayout, !shownIsPhoto, boxScreen == nil {
+            if let layout = bleManager.songTextLayout, !shownIsPhoto, boxScreen == nil, wordsHeldSince == nil,
+               swapFront == nil {
                 // The same colours, place and dim the box gets (BLE 1.37, Settings > Song details).
                 SongTextMirror(layout: layout, look: bleManager.songTextLook,
                                style: bleManager.songTextStyle(dark: boxDark), side: side)
@@ -1351,6 +1376,10 @@ struct NowPlayingScreen: View {
     /// The box's own screen, when it shows one instead of a picture: not connected = its waiting screen;
     /// connected with nothing playing and no photo up = its "play something" screen.
     private var boxScreen: BoxScreenKind? {
+        // A firmware update: the box shows its orange updating screen and percentage, so the app does too.
+        if let progress = bleManager.firmwareProgress, bleManager.isConnected {
+            return .updating(Int((min(1, max(0, progress)) * 100).rounded(.down)))
+        }
         if !bleManager.isConnected { return .off }
         // Just connected (or the box just powered on): it shows its logo until it draws this connection's
         // first cover (owner, 2026-12-06: "app should always reflect what's on board").
@@ -1363,6 +1392,9 @@ struct NowPlayingScreen: View {
     private var statusLine: (text: String, color: Color, trailing: String?) {
         if !bleManager.isConnected {
             return ("Looking for your box", Color(hex: 0x0A84FF), nil)
+        }
+        if let progress = bleManager.firmwareProgress {
+            return ("Updating your box", Color(hex: 0xFF8C00), "\(Int((min(1, max(0, progress)) * 100).rounded(.down)))%")
         }
         if stripFailed {
             return ("Couldn't send the cover", theme.destructive, nil)

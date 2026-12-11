@@ -126,6 +126,8 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var boardFirmwareBuild: Int?
     /// BLE_PROTOCOL 1.40: the box takes update pieces as writes without response (`CAPS:fwfast`).
     private var boardSupportsFastFirmware = false
+    /// BLE_PROTOCOL 1.43: update pieces may go over the L2CAP channel (`CAPS:fwl2cap`), record 0x03.
+    private var boardSupportsFirmwareL2CAP = false
     /// 0...1 while the board's firmware is being replaced, else nil. Songs wait meanwhile.
     @Published private(set) var firmwareProgress: Double?
     @Published private(set) var firmwareError: String?
@@ -177,30 +179,38 @@ final class BLEManager: NSObject, ObservableObject {
         // say so and iOS to see the property (a phone that cached the old one uses the replied path).
         let fast = boardSupportsFastFirmware && c.properties.contains(.writeWithoutResponse)
         let epoch = transferEpoch
-        var offset = 0
-        var piece = 0
-        while offset < data.count {
-            let n = min(step, data.count - offset)
-            var packet = Data([0x02])
-            packet.append(Self.littleEndian(offset))
-            packet.append(data.subdata(in: offset..<(offset + n)))
-            piece += 1
-            let last = offset + n >= data.count
-            if fast && piece % 64 != 0 && !last {
-                await awaitWriteWindow(peripheral: p, epochAtStart: epoch)
-                guard isConnected, epoch == transferEpoch else {
-                    firmwareError = "The update stopped: your box disconnected. Nothing changed, try again."
-                    return
-                }
-                p.writeValue(packet, for: c, type: .withoutResponse)
-            } else {
-                guard await writeBox(packet, p, c) else {
-                    firmwareError = "The update stopped: your box disconnected. Nothing changed, try again."
-                    return
-                }
+        // 1.43: over the L2CAP channel when the box takes it (images there ran 60-76 KB/s against ~45 on GATT).
+        if boardSupportsFirmwareL2CAP, l2capLink.isOpen {
+            guard await sendFirmwareOverL2CAP(data, epoch: epoch) else {
+                firmwareError = "The update stopped: the link to your box dropped. Nothing changed, try again."
+                return
             }
-            offset += n
-            firmwareProgress = Double(offset) / Double(data.count)
+        } else {
+            var offset = 0
+            var piece = 0
+            while offset < data.count {
+                let n = min(step, data.count - offset)
+                var packet = Data([0x02])
+                packet.append(Self.littleEndian(offset))
+                packet.append(data.subdata(in: offset..<(offset + n)))
+                piece += 1
+                let last = offset + n >= data.count
+                if fast && piece % 64 != 0 && !last {
+                    await awaitWriteWindow(peripheral: p, epochAtStart: epoch)
+                    guard isConnected, epoch == transferEpoch else {
+                        firmwareError = "The update stopped: your box disconnected. Nothing changed, try again."
+                        return
+                    }
+                    p.writeValue(packet, for: c, type: .withoutResponse)
+                } else {
+                    guard await writeBox(packet, p, c) else {
+                        firmwareError = "The update stopped: your box disconnected. Nothing changed, try again."
+                        return
+                    }
+                }
+                offset += n
+                firmwareProgress = Double(offset) / Double(data.count)
+            }
         }
         firmwareReply = nil
         _ = await writeBox(Data([0x03]), p, c)
@@ -211,6 +221,36 @@ final class BLEManager: NSObject, ObservableObject {
         } else {
             boardFirmwareBuild = nil
         }
+    }
+
+    /// The update as L2CAP records `[0x03][len u16 LE][offset u32 LE][bytes]` (BLE_PROTOCOL 1.43). The commit still
+    /// goes on GATT; the box waits up to 5 s for pieces still in the channel. False if the channel or link drops.
+    private func sendFirmwareOverL2CAP(_ data: Data, epoch: UInt64) async -> Bool {
+        var stream = Data(capacity: data.count + 7 * (data.count / 4000 + 2))
+        let step = Self.l2capRecordMax - 4
+        var o = 0
+        while o < data.count {
+            let n = min(step, data.count - o)
+            stream.append(0x03)
+            stream.append(UInt8((n + 4) & 0xFF))
+            stream.append(UInt8((n + 4) >> 8))
+            stream.append(Self.littleEndian(o))
+            stream.append(data.subdata(in: o..<(o + n)))
+            o += n
+        }
+        l2capSending = true  // heartbeats wake a parked loop too
+        defer { l2capSending = false }
+        var sent = 0
+        while sent < stream.count {
+            guard isConnected, epoch == transferEpoch else { return false }
+            let n = l2capLink.write(stream, from: sent, upTo: stream.count)
+            guard n >= 0 else { return false }
+            sent += n
+            firmwareProgress = Double(sent) / Double(stream.count)
+            if sent < stream.count, n == 0 { await awaitL2CAPRoom() }
+        }
+        log("info    update: \(data.count) B handed to L2CAP", kind: .info)
+        return true
     }
 
     /// [0x01][size u32 LE][MD5 16 bytes]: exactly 21 bytes, or the box ignores it (BLE_PROTOCOL 1.39).
@@ -460,14 +500,15 @@ final class BLEManager: NSObject, ObservableObject {
     /// The timed words wait for the box's green "done" light to finish (owner, 2026-12-08: "the song title stuff
     /// should show once the green light finishes"): firmware `LED_GREEN_PULSE_MS` is 1300 ms from the confirm.
     /// The board also holds them while the green is still up, so a late green never overlaps them.
-    private static let songTextDelayMs = 1300
+    static let songTextDelayMs = 1300
     /// A box without `CAPS:words`: the app's copy comes when the green light is done, by the clock (no margin;
     /// owner, 2026-12-09).
     private static let songTextMirrorDelay = Double(songTextDelayMs) / 1000
     /// Board said `CAPS:words` (BLE_PROTOCOL 1.41): it sends "WORDS" as its words start to appear, and the app's
     /// copy comes on that (owner, 2026-12-09: the words sometimes came on the phone before the box; "no margin").
     private var boardSaysWords = false
-    private var lastWordsAt = Date.distantPast
+    /// When the box last said `WORDS` (1.41). Published: the main screen holds words back after a photo until then.
+    @Published private(set) var lastWordsAt = Date.distantPast
     private var wordsWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     /// Returns when the box says "WORDS" (or said it after `since`), or at `deadline` if it never does.
@@ -2655,6 +2696,7 @@ final class BLEManager: NSObject, ObservableObject {
         boxChar = nil
         boardFirmwareBuild = nil
         boardSupportsFastFirmware = false
+        boardSupportsFirmwareL2CAP = false
         finishBoxWrite(false)
         boardSupportsStatusLed = false
         boardSupportsLights = false
@@ -2990,6 +3032,7 @@ final class BLEManager: NSObject, ObservableObject {
         }
         if text.hasPrefix("CAPS:fw:") { boardFirmwareBuild = Int(text.dropFirst("CAPS:fw:".count)) }
         if text == "CAPS:fwfast" { boardSupportsFastFirmware = true }
+        if text == "CAPS:fwl2cap" { boardSupportsFirmwareL2CAP = true }
         if text.hasPrefix("FW:") { firmwareReply = text }
         if text == "CAPS:speeds" {
             let firstTime = !boardSupportsSpeeds

@@ -3,6 +3,20 @@
 Use this on a physical iPhone + ESP32 display before and after roadmap changes.
 Last updated: 2026-04-15
 
+## Faster covers + updates, app named "the box" (BLE 1.43, branch feat/fast-pipeline, 2026-12-10)
+
+- [ ] Home screen name is "the box"; the Bluetooth permission text says "the box".
+- [ ] New covers: serial `SUCCESS (drawn; the SD save follows …)` then `⚡ Processing: … save …ms (after ACK)`. Skip
+      quickly through 5 new (not saved ahead) songs: every cover whole, no half frames, no old cover after a skip.
+- [ ] Right after a new cover, skip back to it: it comes from the card (blue), not sent again.
+- [ ] Queue prefetch: serial `Prefetch stored (not drawn), save …ms (after ACK)`; those songs then load from the card.
+- [ ] Box update (Settings > Your box): Live log `update: … B handed to L2CAP`; much faster than before (time it).
+      The box restarts on the new build. Unplug mid-update once: the box keeps the old software, a retry works.
+- [ ] During the update the main screen's box shows "updating", KEEP IT PLUGGED IN, the orange flashing square and
+      the percentage, and the line under it says "Updating your box  NN%".
+- [ ] Song details on: photo -> song swap: on the app and the box the words come in as the light turns from green
+      to the song's colour, never during the flip or the transition.
+
 ## Speed baseline: board step times (BLE 1.42, branch feat/fast-pipeline, 2026-12-10)
 
 The speed work starts from numbers, so this build only measures (plus in-app skips are noticed ~50 ms sooner).

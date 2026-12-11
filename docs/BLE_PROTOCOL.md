@@ -2,7 +2,20 @@
 
 **Repository:** `spotify-display1` (root). Keep this file aligned with `src/main.cpp`, `python/spotify_album_sender.py`, and `SpotifyDisplay.swiftpm/Sources/SpotifyDisplay/BLEManager.swift`.
 
-Version: **1.42** (the box reports its step times.)
+Version: **1.43** (faster box updates; the ACK no longer waits for the SD save.)
+
+Changes in 1.43 (2026-12-10; owner: "do everything", "do the big changes … also").
+- **ACK before the SD save.** A fresh cover's `SUCCESS` (image characteristic `0x01` + Message `SUCCESS`) now goes as
+  soon as it is drawn; the board saves it to SD right after. Saved-ahead covers (`0xFE`) ACK first too and save from a
+  copy in the transition scratch buffer. Safe because chunks of the next transfer land in `rxBuffer` and only `loop()`
+  touches `imageBuffer`: a cache check sent right after the ACK is handled once the save is done (so it is a hit).
+  The next cover goes on air ~0.4 s sooner; the queue prefetch saves ~0.4 s per cover. `TIMES:new` loses `save`.
+- **Firmware update over L2CAP.** After `CAPS:fwfast` the board says **`CAPS:fwl2cap`**: the app may send the update's
+  pieces over the L2CAP channel as record kind **`0x03`**, body `[offset u32 LE][bytes]` (at most 4092 bytes). Begin
+  and commit stay on ffe7; on commit the board waits up to 5 s for pieces still in the channel. Without the channel the
+  app uses the 1.40 GATT path.
+- **Flash written while receiving.** On begin the board opens the spare slot (`FW:error:space` now comes here) and
+  writes each 4 KB as it arrives; the commit only writes the tail and checks the MD5. Nothing on the wire changes.
 
 Changes in 1.42 (2026-12-10; owner: "Run it", the speed plan that starts with a timed baseline). Additive, telemetry only.
 - After every drawn fresh frame (cover or `0xFD` photo; not `0xFE` store-only, not GIFs) the board notifies
@@ -765,8 +778,9 @@ message they do not recognise.
 | `HB` | Every ~450 ms while connected (1 s before 1.28) | iOS: background poll tick. Not a reply to anything |
 | `CACHE_HIT_MS:<ms>` | Cache hit, after SD load + transition | Telemetry only |
 | `TIMES:hit look=<ms>,load=<ms>,draw=<ms>` | Cache hit, right after `CACHE_HIT_MS` (1.42) | iOS: Live transfer details. Telemetry only |
-| `TIMES:new air=…,wait=…,dec=…,dith=…,draw=…,save=…,bytes=…` | Fresh frame drawn, before `SUCCESS` (1.42) | iOS: Live transfer details. Telemetry only |
+| `TIMES:new air=…,wait=…,dec=…,dith=…,draw=…,bytes=…` | Fresh frame drawn, before `SUCCESS` (1.42; `save` until 1.43) | iOS: Live transfer details. Telemetry only |
 | `TRANSITION_START:<index>:<seed>:<expectedMs>:<oldBlack>[:<speedPct>]` | Right before every drawn transition starts (cache hit, fresh frame, `0xFD` photo; not `0xFE`) (1.13; `speedPct` since 1.14) | iOS: start the live mirror of the board's transition with the shared core, at that speed |
+| `CAPS:fwl2cap` | Stats request, after `CAPS:fwfast` (1.43) | iOS: update pieces go over L2CAP (record `0x03`) |
 | `CAPS:speeds` | Stats request, next to `CAPS:transitions` (1.14) | iOS: may send the transition-speeds write this connection |
 | `CAPS:t128` | Stats request, after `CAPS:speeds` (1.15) | iOS: transitions 52-116 exist; send speeds for all 117 indices |
 | `CAPS:next` | Stats request, after `CAPS:t128` (1.16) | iOS: may send the one-shot next-draw transition (swap flip) |

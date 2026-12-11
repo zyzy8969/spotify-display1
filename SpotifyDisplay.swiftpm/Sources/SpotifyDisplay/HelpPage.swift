@@ -136,7 +136,7 @@ struct HelpPage: View {
 
     private var details: String {
         """
-        Spotify Display \(appVersion)
+        the box \(appVersion)
         Box software build: \(bleManager.boardFirmwareBuild.map(String.init) ?? "not connected")
         Box connected: \(bleManager.isConnected ? "yes" : "no")
         Spotify signed in: \(spotifyManager.isAuthenticated ? "yes" : "no")

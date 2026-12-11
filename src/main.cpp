@@ -618,6 +618,18 @@ static uint8_t fwMd5[16];
 static bool animSacrificed = false;      // the GIF memory was given up to fit an update: restart after a failure
 static uint8_t bootCrashes = 0;          // crash resets in a row (NVS "boot"), 3 = go back to the other firmware slot
 volatile bool fwBeginPending = false, fwCommitPending = false, fwBad = false;
+// 1.43: the update goes to flash while it is still arriving (it used to wait for the last byte, then write ~1 MB).
+static uint32_t fwFlashed = 0;           // bytes of fwBuf already handed to Update.write
+static bool fwFlashing = false;          // Update.begin succeeded for this attempt
+#define FW_FLASH_STEP 4096               // one flash sector per write
+#define FW_FLASH_PER_PASS 4              // at most 16 KB per loop() pass, so the screen and LED keep going
+
+// One update piece, from ffe7 (op 0x02) or an L2CAP record 0x03 (1.43). NimBLE host task: copy only.
+static void fwPiece(uint32_t offset, const uint8_t* bytes, uint32_t n) {
+    if (!fwBuf || offset != fwGot || offset + n > fwSize) { fwBad = true; return; }
+    memcpy(fwBuf + offset, bytes, n);
+    fwGot = offset + n;
+}
 
 // Server callbacks - handle connection/disconnection events
 class MyServerCallbacks: public NimBLEServerCallbacks {
@@ -1215,6 +1227,7 @@ static void beginAnimReceive(const AnimHeader& a) {
 #define IMG_WRITE_GATT 0
 #define IMG_WRITE_HEADER 1  // L2CAP record 0x01: exactly the bytes an ffe3 header write carries
 #define IMG_WRITE_DATA 2    // L2CAP record 0x02: payload bytes
+#define L2_REC_FW_DATA 3    // L2CAP record 0x03 (1.43): a firmware piece, [offset u32 LE][bytes], as ffe7 op 0x02
 volatile uint32_t l2capStaleChunks = 0;  // data records with no transfer open (after a cache-check reset)
 
 // One image write: an ffe3 write, or one L2CAP record. Runs on the NimBLE host task (both callbacks do):
@@ -1405,7 +1418,8 @@ class L2capCallbacks : public NimBLEL2CAPChannelCallbacks {
                 if (l2RecHdrHave < 3) continue;
                 l2RecKind = l2RecHdr[0];
                 l2RecLen = (uint16_t)(l2RecHdr[1] | (l2RecHdr[2] << 8));
-                if ((l2RecKind != IMG_WRITE_HEADER && l2RecKind != IMG_WRITE_DATA) || l2RecLen == 0 ||
+                if ((l2RecKind != IMG_WRITE_HEADER && l2RecKind != IMG_WRITE_DATA && l2RecKind != L2_REC_FW_DATA) ||
+                    l2RecLen == 0 ||
                     l2RecLen > L2CAP_REC_MAX) {
                     l2capBroken = true;  // loop() reports it; the app falls back to GATT
                     l2capEventPending = true;
@@ -1418,7 +1432,17 @@ class L2capCallbacks : public NimBLEL2CAPChannelCallbacks {
             l2Rec.append(reinterpret_cast<const char*>(data.data() + i), take);
             i += take;
             if (l2Rec.size() == l2RecLen) {
-                imageWrite(l2Rec, l2RecKind);
+                if (l2RecKind == L2_REC_FW_DATA) {
+                    const uint8_t* r = (const uint8_t*)l2Rec.data();
+                    if (l2RecLen > 4) {
+                        fwPiece((uint32_t)r[0] | ((uint32_t)r[1] << 8) | ((uint32_t)r[2] << 16) | ((uint32_t)r[3] << 24),
+                                r + 4, l2RecLen - 4);
+                    } else {
+                        fwBad = true;
+                    }
+                } else {
+                    imageWrite(l2Rec, l2RecKind);
+                }
                 l2RecHdrHave = 0;
             }
         }
@@ -1597,10 +1621,7 @@ class BoxCallbacks: public NimBLECharacteristicCallbacks {
             fwBeginPending = true;
         } else if (v[0] == BOX_OP_FW_DATA && len > 5) {
             const uint32_t offset = (uint32_t)v[1] | ((uint32_t)v[2] << 8) | ((uint32_t)v[3] << 16) | ((uint32_t)v[4] << 24);
-            const uint32_t n = len - 5;
-            if (!fwBuf || offset != fwGot || offset + n > fwSize) { fwBad = true; return; }
-            memcpy(fwBuf + offset, v + 5, n);
-            fwGot = offset + n;
+            fwPiece(offset, v + 5, (uint32_t)(len - 5));
         } else if (v[0] == BOX_OP_FW_COMMIT) {
             fwCommitPending = true;
         } else if (v[0] == BOX_OP_FORGET) {
@@ -4521,6 +4542,8 @@ static void boxManageStep() {
     Serial.println("BLE: owner forgotten");
   }
   if (!deviceConnected && fwBuf && !fwCommitPending) {  // the phone went away mid-send
+    if (fwFlashing) Update.abort();  // the spare slot is half written; the boot slot never changed
+    fwFlashing = false;
     free(fwBuf);
     fwBuf = nullptr;
     fwGot = 0;
@@ -4540,6 +4563,9 @@ static void boxManageStep() {
 
   if (fwBeginPending) {
     fwBeginPending = false;
+    if (fwFlashing) Update.abort();  // a new start replaces an unfinished one
+    fwFlashing = false;
+    fwFlashed = 0;
     free(fwBuf);
     fwBuf = nullptr;
     if (fwSize > 0 && fwSize <= FW_MAX_BYTES) {
@@ -4554,7 +4580,15 @@ static void boxManageStep() {
         fwBuf = (uint8_t*)ps_malloc(fwSize);
       }
     }
-    if (fwBuf) {
+    if (fwBuf && !Update.begin(fwSize)) {  // 1.43: the spare slot is opened now, written as pieces arrive
+      free(fwBuf);
+      fwBuf = nullptr;
+      boxNotify("FW:error:space");
+    } else if (fwBuf) {
+      fwFlashing = true;
+      char hex[33];
+      for (int i = 0; i < 16; i++) snprintf(hex + i * 2, 3, "%02x", fwMd5[i]);
+      Update.setMD5(hex);  // end() refuses the image if the written bytes do not match
       showUpdatingScreen();
       boxNotify("FW:ready");
       Serial.printf("Update: receiving %lu bytes\n", (unsigned long)fwSize);
@@ -4562,22 +4596,29 @@ static void boxManageStep() {
       boxNotify("FW:error:memory");
     }
   }
+  // 1.43: write what has arrived so far, a sector at a time.
+  if (fwFlashing && fwBuf && !fwBad && !fwCommitPending) {
+    for (int k = 0; k < FW_FLASH_PER_PASS && fwGot - fwFlashed >= FW_FLASH_STEP; k++) {
+      if (Update.write(fwBuf + fwFlashed, FW_FLASH_STEP) != FW_FLASH_STEP) { fwBad = true; break; }
+      fwFlashed += FW_FLASH_STEP;
+    }
+  }
   if (fwCommitPending) {
     fwCommitPending = false;
-    const char* err = nullptr;
-    if (!fwBuf || fwBad || fwGot != fwSize) {
-      err = "FW:error:incomplete";
-    } else if (!Update.begin(fwSize)) {
-      err = "FW:error:space";
-    } else {
-      char hex[33];
-      for (int i = 0; i < 16; i++) snprintf(hex + i * 2, 3, "%02x", fwMd5[i]);
-      Update.setMD5(hex);  // end() refuses the image if the written bytes do not match
-      if (Update.write(fwBuf, fwSize) != fwSize || !Update.end(true)) {
-        Update.abort();
-        err = "FW:error:verify";
-      }
+    // Pieces sent over L2CAP may still be in the channel when the commit (GATT) arrives: give them 5 s.
+    for (unsigned long t0 = millis(); fwBuf && !fwBad && fwGot < fwSize && deviceConnected && millis() - t0 < 5000;) {
+      delay(10);
     }
+    const char* err = nullptr;
+    if (!fwBuf || fwBad || fwGot != fwSize || !fwFlashing) {
+      err = "FW:error:incomplete";
+    } else {
+      const uint32_t rest = fwSize - fwFlashed;
+      if (Update.write(fwBuf + fwFlashed, rest) != rest || !Update.end(true)) err = "FW:error:verify";
+    }
+    if (err && fwFlashing) Update.abort();
+    fwFlashing = false;
+    fwFlashed = 0;
     Serial.println(err ? err : "Update: written, restarting");
     boxNotify(err ? err : "FW:ok");
     free(fwBuf);  // 3 MB of PSRAM: never keep it after an attempt
@@ -4797,6 +4838,9 @@ void loop() {
       bleNotify(pMsgChar);
       // BLE_PROTOCOL 1.40: update pieces may come without a reply each.
       pMsgChar->setValue("CAPS:fwfast");
+      bleNotify(pMsgChar);
+      // BLE_PROTOCOL 1.43: update pieces may come over the L2CAP channel (record 0x03); flash is written as they arrive.
+      pMsgChar->setValue("CAPS:fwl2cap");
       bleNotify(pMsgChar);
     }
     // BLE_PROTOCOL 1.14: the board understands the transition-speeds write and appends the speed
@@ -5205,15 +5249,23 @@ void loop() {
       // Prefetched cover for a song that isn't playing yet: save it from rxBuffer, leave the
       // panel and imageBuffer alone. When that song starts, its cache check is a hit.
       pendingTransition = 0xFF;
+      // 1.43: ACK first, then save, so the next cover is already on its way during the ~0.4 s SD write. The next
+      // transfer lands in rxBuffer, so the save reads a copy in composeBuffer (scratch for transitions, which
+      // only run in loop(), and loop() is busy saving). No compose buffer: save first, as before 1.43.
+      const bool ackFirst = composeBuffer != nullptr;
+      if (ackFirst) memcpy(composeBuffer, rxBuffer, IMAGE_SIZE);
+      uint8_t key[16];
+      memcpy(key, (const void*)transferCacheKey, 16);
       unsigned long saveStart = millis();
-      saveToCache(transferCacheKey, rxBuffer);
-      Serial.printf("BLE: Prefetch stored (not drawn), save %lums\n", millis() - saveStart);
+      if (!ackFirst) saveToCache(key, rxBuffer);
       // ACK on the Image characteristic only. No Message "SUCCESS": that string also confirms a
       // cache-hit render in the app, and a late one could be credited to the next real song.
       uint8_t success = 0x01;
       pImageChar->setValue(&success, 1);
       bleNotify(pImageChar);
       completedImageBytes = 0;
+      if (ackFirst) saveToCache(key, composeBuffer);
+      Serial.printf("BLE: Prefetch stored (not drawn), save %lums%s\n", millis() - saveStart, ackFirst ? " (after ACK)" : "");
     } else {
 
     // Do NOT notify the client until display/save finish — otherwise the phone
@@ -5251,11 +5303,10 @@ void loop() {
     ledSetMode(LED_DONE);
     notifyDrawn();
 
-    // saveToCache updates the LED between its writes, so this green pulse plays at its normal length
-    // (the same as a cache hit's) while the cover is saved.
-    unsigned long saveStart = millis();
-    if (!displayOnly) saveToCache(transferCacheKey);
-    unsigned long saveTime = millis() - saveStart;
+    // 1.43: the SD save now comes after the ACK (below). Chunks of the next transfer land in rxBuffer, never in
+    // imageBuffer, and only loop() changes imageBuffer: while loop() saves, nothing can touch it.
+    uint8_t savedKey[16];
+    memcpy(savedKey, (const void*)transferCacheKey, 16);
 
     // 1.12: tell the app which transition just ran (cache hits already do), before the ACK.
     String freshTransitionMsg = "TRANSITION:" + transitionName;
@@ -5263,12 +5314,12 @@ void loop() {
     bleNotify(pMsgChar);
     delay(5);
 
-    Serial.printf("⚡ Processing: %s draw %lums, save %lums\n", transitionName.c_str(), displayTime, saveTime);
     {
       // 1.42: every board step of this cover, for the app's Live log (before SUCCESS, so it is logged first).
+      // 1.43: no `save`: the save runs after the ACK and holds up nothing the app waits for (serial has it).
       char t[112];
-      snprintf(t, sizeof t, "TIMES:new air=%lu,wait=%lu,dec=%lu,dith=%lu,draw=%lu,save=%lu,bytes=%u",
-               (unsigned long)rxLastAirMs, tWait, tDecode, tDither, displayTime, saveTime,
+      snprintf(t, sizeof t, "TIMES:new air=%lu,wait=%lu,dec=%lu,dith=%lu,draw=%lu,bytes=%u",
+               (unsigned long)rxLastAirMs, tWait, tDecode, tDither, displayTime,
                (unsigned)completedImageBytes);
       pMsgChar->setValue(t);
       bleNotify(pMsgChar);
@@ -5276,7 +5327,7 @@ void loop() {
     Serial.println("Image processing complete!");
 
     // Client may send the next image only after this point (imageBuffer exclusive use ends here).
-    Serial.println("BLE: Signaling SUCCESS (post-processing — safe for next transfer)");
+    Serial.println("BLE: Signaling SUCCESS (drawn; the SD save follows — chunks go to rxBuffer, safe)");
     uint8_t success = 0x01;
     pImageChar->setValue(&success, 1);
     bleNotify(pImageChar);
@@ -5285,6 +5336,12 @@ void loop() {
     bleNotify(pMsgChar);
 
     completedImageBytes = 0;
+
+    // 1.43: after the ACK. saveToCache updates the LED between its writes, so the green pulse plays as before.
+    unsigned long saveStart = millis();
+    if (!displayOnly) saveToCache(savedKey);
+    Serial.printf("⚡ Processing: %s draw %lums, save %lums (after ACK)\n", transitionName.c_str(), displayTime,
+                  millis() - saveStart);
     }  // not store-only
     }  // not an animation
   }

@@ -171,8 +171,10 @@ client falls back to a full transfer. Firmware owns filename/version semantics â
 is a hint. Telemetry goes out as `CACHE_COUNT:`/`CACHE_HEALTH:`/`CACHE_HIT_MS:` messages, and
 clients must keep count parsing tolerant of the optional ones.
 
-The ACK is deliberately sent **after** draw and SD save complete, not on last chunk received â€”
-otherwise the phone starts the next image while `imageBuffer` is still being read (half frames).
+The ACK is sent **after the draw**, not on last chunk received (the phone must not start the next image while the
+transition still reads `imageBuffer`). Since BLE 1.43 the SD save comes right after the ACK: the next transfer lands in
+`rxBuffer` and only `loop()` changes `imageBuffer`, so the save cannot be torn; a cache check is handled after it.
+Saved-ahead covers save from a copy in `composeBuffer` (the next transfer overwrites `rxBuffer`).
 
 **Dithering (since BLE 1.27, 2026-12-03):** JPEG covers are dithered **on the board** after decoding,
 by `tx_dither_atkinson` in the shared transition core; the app runs the same function on its own decode

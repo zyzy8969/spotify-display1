@@ -4,6 +4,15 @@
 some bugs i forgot to put in this idk if they r solved  (4-byte cache key truncation, awaitWriteWindow lost-wakeup race, the two timeout-task continuation races, the drawHorizontalSplit/drawBarnDoors comment-vs-code mismatch, the per-pixel SPI in the diagonal/circular transitions)
 ---
 
+## Queued by the owner (2026-12-10) — all three built on feat/fast-pipeline (BLE 1.43), awaiting device check
+- **Rename the app to "the box"** (home-screen name: `CFBundleDisplayName` in `Resources/Info.plist`, plus app
+  wording that says "Spotify Display"). Code/target names and the board's GAP name `Spotify Display` stay unless asked
+  (the app scans for that GAP name).
+- **Make the box's firmware update faster** (BLE 1.40 already moved it to write-without-response; next: measure it,
+  then L2CAP for the image, bigger bursts, fewer flash-write stalls).
+- **Show a firmware update in progress on the app's main screen**, not only on the update page: the app's box mirror
+  says it is updating, with progress, until the box restarts and reconnects.
+
 ## GitHub Current Focus (April 2026)
 
 ### Done recently
