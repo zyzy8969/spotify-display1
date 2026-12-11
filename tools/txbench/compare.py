@@ -52,6 +52,19 @@ def main():
     for t in sorted(agg):
         a = agg[t]
         print(f"{t:>3} {a[6]:>7} {a[0]:>11} {a[1]:>10} {a[2]:>15} {a[3]:>9} {a[4]:>16} {a[5]:>8}")
+    # 52c1720 fixed a transition that was a duplicate of another. Two indices drawing the very same thing at every
+    # step (same seed, speed 1) when neither is a retired slot drawing its twin: fail if this core has more than base.
+    def dupes(runs):
+        seen = defaultdict(set)
+        for (t, seed, speed), r in runs.items():
+            if speed == "1.00" and seed == "1" and r["drawn"] == t and 0 <= int(t):
+                seen[r["hash"]].add(int(t))
+        return sorted(sorted(v) for v in seen.values() if len(v) > 1)
+    bd, hd = dupes(base), dupes(head)
+    if hd:
+        print("identical transitions (same frames at every step):", hd)
+    if len(hd) > len(bd):
+        bad.append(f"new duplicate transitions: {hd} (base had {bd})")
     not_new = sorted({int(k[0]) for k, r in head.items() if r["ends"] != "1"})
     if not_new:
         print("note: these indices do not end exactly on the new picture (as before, if base agrees):", not_new)

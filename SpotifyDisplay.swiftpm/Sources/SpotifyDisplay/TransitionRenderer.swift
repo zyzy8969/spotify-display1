@@ -156,7 +156,7 @@ final class TransitionRenderer {
         withExtendedLifetime(capture) {
             oldPixels.withUnsafeBufferPointer { oldBuf in
                 newPixels.withUnsafeBufferPointer { newBuf in
-                    _ = tx_run(&panel, Int32(index), oldBuf.baseAddress, newBuf.baseAddress, composePointer, seed)
+                    _ = tx_run(&panel, Int32(clamping: index), oldBuf.baseAddress, newBuf.baseAddress, composePointer, seed)
                 }
             }
         }
@@ -421,6 +421,9 @@ struct TransitionStartEvent: Identifiable, Equatable {
             .split(separator: ":", omittingEmptySubsequences: false)
             .map { String($0) }
         guard parts.count >= 2, let index = Int(parts[0]), let seed = UInt32(parts[1]) else { return nil }
+        // The board sends 0-116, or 255 for "none". Anything else is a garbled line: ignored, never turned into an
+        // Int32 later (that traps on huge numbers; found by BoardMessageFuzzTests, 2026-12-11).
+        guard (0...255).contains(index) else { return nil }
         let expected = parts.count > 2 ? max(0, Int(parts[2]) ?? 0) : 0
         let black = parts.count > 3 ? (parts[3] == "1") : false
         let speed = parts.count > 4 ? min(400, max(25, Int(parts[4]) ?? 100)) : 100

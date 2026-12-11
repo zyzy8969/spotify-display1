@@ -99,7 +99,16 @@ int main() {
   bool bad = false;
   for (float speed : speeds) {
     tx_set_speed(speed);
-    for (int t = 0; t < TRANSITION_COUNT; t++) {
+    // Every index, plus garbled ones a bad message could carry (must fall back, never crash or draw outside).
+    int indices[TRANSITION_COUNT + 4];
+    int nIdx = 0;
+    for (int t = 0; t < TRANSITION_COUNT; t++) indices[nIdx++] = t;
+    indices[nIdx++] = -1;
+    indices[nIdx++] = TRANSITION_COUNT;
+    indices[nIdx++] = 255;
+    indices[nIdx++] = 100000;
+    for (int k = 0; k < nIdx; k++) {
+      const int t = indices[k];
       for (uint32_t seed : seeds) {
         panel = Panel();
         memcpy(panel.fb, oldF, sizeof panel.fb);  // the old cover is on the panel

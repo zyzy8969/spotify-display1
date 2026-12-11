@@ -410,7 +410,7 @@ enum AnimationPrep {
                 let w = Int(rect.w), h = Int(rect.h), x0 = Int(rect.x), y0 = Int(rect.y)
                 let crop = rect.isWhole(side) ? src : cropRGBA(src, side: side, x: x0, y: y0, w: w, h: h)
                 if let made = jpegPatch(crop, width: w, height: h) {
-                    var frame = rect.isWhole(side) ? Data(count: side * side * 2) : packed.last!
+                    var frame = rect.isWhole(side) ? Data(count: side * side * 2) : (packed.last ?? Data(count: side * side * 2))
                     ditherBayerRect(made.rgba, width: w, height: h, x: x0, y: y0, into: &frame, side: side)
                     packed.append(frame)
                     jpegs?.append(made.jpeg)

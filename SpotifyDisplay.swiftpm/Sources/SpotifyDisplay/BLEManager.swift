@@ -1053,7 +1053,7 @@ final class BLEManager: NSObject, ObservableObject {
         let timed = !stay && songTextFlashOn && available && trackId != nil && skipTimedFor != trackId
         let dark = UserDefaults.standard.object(forKey: ThemeID.darkStorageKey) as? Bool ?? true
         let style = songTextStyle(dark: dark)
-        let layout = (stay || timed) ? songTextLayoutFor(names!, style: style) : nil
+        let layout = (stay || timed) ? names.flatMap { songTextLayoutFor($0, style: style) } : nil
         let mirrorNow = !(timed && layout != nil && trackId != nil)
         let issuedBefore = ackedWritesIssued
         if !mirrorNow, let layout, let trackId {
