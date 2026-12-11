@@ -6,6 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+// tools/txbench defines this to see every composed frame (it compares them pixel for pixel). Nothing elsewhere.
+#ifndef TX_FRAME_HOOK
+#define TX_FRAME_HOOK() ((void)0)
+#endif
+
 // Everything up to the public API is in an anonymous namespace: internal linkage, so none of
 // these names (drawWipeBottomToTop, gfx, composeBuffer, ...) can clash with the firmware's or the
 // app's own symbols.
@@ -26,11 +31,19 @@ static inline int tx_frames(int n) {
 static inline uint32_t tx_scaled_us(uint32_t us) { return (uint32_t)((float)us / g_speed + 0.5f); }
 
 struct TxGfx {
-  void draw16bitRGBBitmap(int16_t x, int16_t y, const uint16_t* px, int16_t w, int16_t h) {
-    g_panel->bitmap(g_panel->ctx, x, y, px, w, h);
-  }
-  void drawPixel(int16_t x, int16_t y, uint16_t c) { g_panel->pixel(g_panel->ctx, x, y, c); }
+  // Any draw other than pushComposedFrame: the shadow of the panel no longer matches it.
+  void draw16bitRGBBitmap(int16_t x, int16_t y, const uint16_t* px, int16_t w, int16_t h);
+  void drawPixel(int16_t x, int16_t y, uint16_t c);
 };
+static bool g_shadowValid_fwd(bool);  // defined with the shadow below
+void TxGfx::draw16bitRGBBitmap(int16_t x, int16_t y, const uint16_t* px, int16_t w, int16_t h) {
+  g_shadowValid_fwd(false);
+  g_panel->bitmap(g_panel->ctx, x, y, px, w, h);
+}
+void TxGfx::drawPixel(int16_t x, int16_t y, uint16_t c) {
+  g_shadowValid_fwd(false);
+  g_panel->pixel(g_panel->ctx, x, y, c);
+}
 static TxGfx g_gfx;
 static TxGfx* const gfx = &g_gfx;
 
@@ -410,10 +423,38 @@ static void mirrorFrame(uint16_t* b, uint8_t flip) {
 // mirrored back just for the push, so the picture reads correctly and only the motion is reversed.
 static uint8_t composeFlip = 0;
 
+// What this transition last pushed (2026-12-11), so the next push sends only the rows that changed: a full
+// 115,200-byte frame costs ~23 ms at 40 MHz, the panel's ceiling. Invalid at the start of every tx_run (the panel
+// may show words or a GIF frame the old picture doesn't have) and after any other draw, so the first push of a
+// transition is always whole. Same panel pixels either way (tools/txbench checks every step).
+static uint16_t* g_shadow = nullptr;
+static bool g_shadowValid = false;
+static bool g_shadowValid_fwd(bool v) { g_shadowValid = v; return v; }
+
 static inline void pushComposedFrame() {
   if (composeFlip) mirrorFrame(composeBuffer, composeFlip);
-  gfx->draw16bitRGBBitmap(0, 0, composeBuffer, CW, CH);
+  if (!g_shadow) g_shadow = (uint16_t*)tx_alloc_large(sizeof(uint16_t) * CW * CH);
+  if (g_shadow && g_shadowValid) {
+    // Only the band from the first to the last changed row. Scans stop at the first difference, so a frame that
+    // moves everywhere costs one row compare at each end.
+    const size_t rowBytes = sizeof(uint16_t) * CW;
+    int y0 = 0, y1 = CH - 1;
+    while (y0 < CH && memcmp(composeBuffer + y0 * CW, g_shadow + y0 * CW, rowBytes) == 0) y0++;
+    if (y0 < CH) {
+      while (y1 > y0 && memcmp(composeBuffer + y1 * CW, g_shadow + y1 * CW, rowBytes) == 0) y1--;
+      const int n = y1 - y0 + 1;
+      g_panel->bitmap(g_panel->ctx, 0, (int16_t)y0, composeBuffer + y0 * CW, CW, (int16_t)n);
+      memcpy(g_shadow + y0 * CW, composeBuffer + y0 * CW, rowBytes * n);
+    }
+  } else {
+    g_panel->bitmap(g_panel->ctx, 0, 0, composeBuffer, CW, CH);
+    if (g_shadow) {
+      memcpy(g_shadow, composeBuffer, sizeof(uint16_t) * CW * CH);
+      g_shadowValid = true;
+    }
+  }
   if (composeFlip) mirrorFrame(composeBuffer, composeFlip);  // effects may build on the last frame
+  TX_FRAME_HOOK();
 }
 
 static inline float easeInOut(float t) {
@@ -1826,6 +1867,7 @@ extern "C" int tx_run(const TxPanel* panel, int ti, const uint16_t* oldFrame, co
   g_panel = panel;
   composeBuffer = compose;
   g_rng = seed ? seed : 0x9E3779B9u;
+  g_shadowValid = false;  // the panel may show anything before this transition: first push is whole
   TransitionType t = (ti < 0 || ti >= TRANSITION_COUNT) ? TRANSITION_WIPE_BOTTOM : (TransitionType)tx_resolve(ti);
   const bool canCompose = oldFrame && compose;
   if (!canCompose && t >= TRANSITION_CARD_STACK) t = TRANSITION_WIPE_BOTTOM;

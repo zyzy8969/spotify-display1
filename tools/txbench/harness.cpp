@@ -6,7 +6,8 @@
 // thing step for step only if their hashes match. CI builds this twice (the core at a fixed base commit and at
 // HEAD) and fails if a drawing column differs (tools/txbench/compare.py). CPU columns are for ranking only.
 //
-// Build: g++ -O2 -std=c++17 -I <core>/include harness.cpp <core>/transitions_core.cpp -o txbench
+// Build: g++ -O2 -std=c++17 -I <core>/include -include tools/txbench/hook.h '-DTX_FRAME_HOOK()=tx_bench_frame()'
+//        harness.cpp <core>/transitions_core.cpp -o txbench
 #include "transitions_core.h"
 
 #include <chrono>
@@ -69,6 +70,19 @@ void hWait(void*, uint32_t us) {
   P->stepStart = std::chrono::steady_clock::now();
 }
 void* hAlloc(void*, size_t n) { return malloc(n); }
+
+}  // namespace
+
+// Called by the core after every composed frame push (TX_FRAME_HOOK, built with -DTX_FRAME_HOOK()=tx_bench_frame()).
+// A composed transition has no pauses, so this is where its frames are compared; its CPU per frame is the work
+// before each push (the panel then costs ~23 ms per full frame on the board).
+extern "C" void tx_bench_frame() {
+  P->endStep();
+  P->fold();
+  P->stepStart = std::chrono::steady_clock::now();
+}
+
+namespace {
 
 const TxPanel PANEL = { nullptr, hBitmap, hPixel, hWait, hAlloc };
 

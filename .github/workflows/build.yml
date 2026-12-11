@@ -30,8 +30,12 @@ jobs:
           mkdir -p base/include
           git show "$TX_BASE:$CORE/transitions_core.cpp" > base/transitions_core.cpp
           git show "$TX_BASE:$CORE/include/transitions_core.h" > base/include/transitions_core.h
-          g++ -O2 -std=c++17 -Ibase/include tools/txbench/harness.cpp base/transitions_core.cpp -o tx_base
-          g++ -O2 -std=c++17 -I$CORE/include tools/txbench/harness.cpp $CORE/transitions_core.cpp -o tx_head
+          # The base core predates the frame hook: add it after its one full-frame push, so both are compared per frame.
+          test "$(grep -c 'gfx->draw16bitRGBBitmap(0, 0, composeBuffer, CW, CH);' base/transitions_core.cpp)" = 1
+          sed -i 's/^\(  gfx->draw16bitRGBBitmap(0, 0, composeBuffer, CW, CH);\)$/\1 TX_FRAME_HOOK();/' base/transitions_core.cpp
+          HOOK="-include tools/txbench/hook.h -DTX_FRAME_HOOK()=tx_bench_frame()"
+          g++ -O2 -std=c++17 -Ibase/include $HOOK tools/txbench/harness.cpp base/transitions_core.cpp -o tx_base
+          g++ -O2 -std=c++17 -I$CORE/include $HOOK tools/txbench/harness.cpp $CORE/transitions_core.cpp -o tx_head
       - name: Run both
         run: |
           ./tx_base > base.txt
