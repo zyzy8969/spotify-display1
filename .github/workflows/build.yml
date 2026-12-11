@@ -14,6 +14,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Every transition, every pause, three seeds, three speeds: the core at TX_BASE and at this commit must draw
+  # exactly the same panel at every step (tools/txbench). Also prints the host-CPU table used to find slow ones.
+  transitions:
+    runs-on: ubuntu-latest
+    env:
+      TX_BASE: 00d32a3e9aad228121118b5400e16b64902085c7  # last commit before the 2026-12-11 optimisation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build the base core and this one
+        run: |
+          CORE=SpotifyDisplay.swiftpm/Sources/TransitionsCore
+          mkdir -p base/include
+          git show "$TX_BASE:$CORE/transitions_core.cpp" > base/transitions_core.cpp
+          git show "$TX_BASE:$CORE/include/transitions_core.h" > base/include/transitions_core.h
+          g++ -O2 -std=c++17 -Ibase/include tools/txbench/harness.cpp base/transitions_core.cpp -o tx_base
+          g++ -O2 -std=c++17 -I$CORE/include tools/txbench/harness.cpp $CORE/transitions_core.cpp -o tx_head
+      - name: Run both
+        run: |
+          ./tx_base > base.txt
+          ./tx_head > head.txt
+      - name: Same pixels at every step
+        run: |
+          python3 tools/txbench/compare.py base.txt head.txt | tee table.txt
+          { echo '```'; cat table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transition-bench
+          path: |
+            base.txt
+            head.txt
+            table.txt
+          retention-days: 14
+
   ios:
     needs: firmware
     runs-on: macos-15
